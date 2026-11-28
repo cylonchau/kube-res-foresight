@@ -190,7 +190,8 @@ func moduleHealth(m *model.ForecastModule, st *model.ModuleRunState, rec *model.
 			row.Algorithm = rec.Algorithm
 		}
 	}
-	predicts := m.Predicts() && m.Mode != model.ModeObserve
+	// a module that forecasts and one of the recommendation mode are both asked for a recommendation
+	predicts := (m.Predicts() || m.FollowsRule()) && m.Mode != model.ModeObserve
 	switch {
 	case row.ConsecutiveFailures >= MinFailuresToFlag:
 		row.Flags = append(row.Flags, FlagFailing)

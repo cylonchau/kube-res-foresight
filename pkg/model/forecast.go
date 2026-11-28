@@ -227,6 +227,9 @@ type ForecastModule struct {
 	FixedReplicasEnabled bool `gorm:"not null;default:false" json:"fixed_replicas_enabled" column_setting:"false"`
 	// PeriodsEnabled and TriggersEnabled are the switches of the time period strategy and of the metric trigger strategy (the third is FixedReplicasEnabled). At most one of the three is on, and
 	// while one is on the forecast and the recommendation mode are off: a strategy decides the replicas itself (see ActiveStrategy).
+	// RecCaliber is the basis of the recommendation mode: which percentile of the real use the Requests, the Limits and the replicas are worked out of. "" is MAX, the largest of the needs of
+	// P90, P95 and P99; "P90", "P95" and "P99" take that percentile alone. It plays no part in the forecast mode.
+	RecCaliber string `gorm:"type:varchar(8);not null;default:''" json:"rec_caliber" column_setting:"false"`
 	// NodePoolEnabled makes the platform recommend the node pool whose nodes the Pod of the module fills best (see NodePool), with the CPU, the memory and the replicas. The run mode decides
 	// whether the module is moved to it: admission sets the Node Selector of a new Pod, auto adjusts the workload; the other modes only show it.
 	NodePoolEnabled bool `gorm:"not null;default:false" json:"node_pool_enabled" column_setting:"false"`
@@ -421,6 +424,13 @@ func (m *ForecastModule) ValidateDecisionMode() error {
 func (m *ForecastModule) Predicts() bool {
 	return m.PredictEnabled && m.PredictMode != PredictNone && m.ActiveStrategy() == "" && m.DecisionSource != DecisionRule
 }
+
+// The percentiles the recommendation mode of a module can rest on by itself (empty: MAX, the largest of the three).
+const (
+	CaliberP90 = "P90"
+	CaliberP95 = "P95"
+	CaliberP99 = "P99"
+)
 
 // The sources a module can follow.
 const (
@@ -632,6 +642,13 @@ func (m *ForecastModule) Validate() error {
 		if v != 0 && (v < 0.1 || v > 3) {
 			return fmt.Errorf("%s must be 0 (follow the system setting) or between 0.1 and 3", name)
 		}
+	}
+	switch m.RecCaliber {
+	case "", CaliberP90, CaliberP95, CaliberP99:
+	case "MAX", "max":
+		m.RecCaliber = ""
+	default:
+		return fmt.Errorf("rec_caliber must be empty (MAX, the largest of P90, P95 and P99), %s, %s or %s", CaliberP90, CaliberP95, CaliberP99)
 	}
 	if m.RecSustainMinutes < 0 || m.RecSustainMinutes > 720 {
 		return fmt.Errorf("rec_sustain_minutes must be between 0 (follow the system setting) and 720")
@@ -886,6 +903,12 @@ type Recommendation struct {
 	Urgent bool `gorm:"not null;default:false" json:"urgent" column_setting:"false"`
 	// RuleDecisionID is the calculation of the fixed formula this recommendation took its replicas or Pod spec from (0 = none): the way from a calculation to what the operator did with it.
 	RuleDecisionID uint `gorm:"not null;default:0;index" json:"rule_decision_id" column_setting:"false"`
+	// DecisionMode is what decided the module when the recommendation was made (see ForecastModule.DecisionMode).
+	DecisionMode string `gorm:"type:varchar(32);not null;default:''" json:"decision_mode" column_setting:"true"`
+	// Advisory marks a recommendation that shows figures nobody may act on (a calculation of the recommendation mode that is not certain); AdvisoryReason says why. The operator and
+	// admission refuse it.
+	Advisory       bool   `gorm:"not null;default:false" json:"advisory" column_setting:"false"`
+	AdvisoryReason string `gorm:"type:varchar(400);not null;default:''" json:"advisory_reason" column_setting:"false"`
 	// NodePoolID and NodePool are the node pool recommended for the Pod of this recommendation (0 and empty = none: the module does not use pools, or no pool fits).
 	NodePoolID uint   `gorm:"not null;default:0" json:"node_pool_id" column_setting:"false"`
 	NodePool   string `gorm:"type:varchar(100);not null;default:''" json:"node_pool" column_setting:"true"`

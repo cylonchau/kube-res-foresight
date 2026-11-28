@@ -238,36 +238,6 @@ func (s *Service) OverprovisionDetailCached(ctx context.Context, moduleID uint, 
 	})
 }
 
-// OverprovisionResourcesCached is OverprovisionResources with its answer kept for a few minutes (it is read from Prometheus and changes with the cluster). An
-// answer the time limit cut short is given and not kept.
-func (s *Service) OverprovisionResourcesCached(ctx context.Context) (*ResourceList, resultcache.Result, error) {
-	ttl := min(s.cacheTTL(ctx), statsBucket)
-	key := "opresources"
-	modules, err := s.Modules.ListAll(ctx)
-	if err != nil {
-		return nil, resultcache.Result{Source: resultcache.Bypassed}, err
-	}
-	// the modules and their settings are in the version: a module that was added or changed is asked again at once
-	var stamp int64
-	for _, m := range modules {
-		stamp ^= int64(m.ID)*7919 ^ m.UpdatedAt.UnixNano()
-		// what the module reads (its sources and how each is asked) counts as much as the module itself
-		for _, src := range m.Sources {
-			stamp ^= int64(src.ID)*104729 ^ src.UpdatedAt.UnixNano() ^ int64(len(src.Per)+len(src.Purpose))
-		}
-	}
-	version := fmt.Sprintf("b%d|m%d", s.now().Unix()/int64(statsBucket/time.Second), stamp)
-	partial := func(out *ResourceList) time.Duration {
-		if out != nil && out.Partial {
-			return partialKept
-		}
-		return ttl
-	}
-	return resultcache.Within(ctx, s.cache(), key, version, ttl, s.waitFor(ctx), s.backgroundBudget(ctx), partial, func(ctx context.Context) (*ResourceList, error) {
-		return s.OverprovisionResources(ctx)
-	})
-}
-
 // ClusterCapacityCached is ClusterCapacityOf with its answer kept for a few minutes and worked out on its own when it takes longer than a request may (the cluster is
 // asked of Prometheus, whose data changes all the time).
 func (s *Service) ClusterCapacityCached(ctx context.Context, moduleID, datasourceID uint) (*ClusterCapacity, resultcache.Result, error) {

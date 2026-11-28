@@ -139,12 +139,14 @@ type RecommendDetail struct {
 // RuleDetail is the part of a recommendation about the two sources of a decision. Source is what the module follows; for the fixed formula DecisionID is the calculation, Applied says it
 // was taken (replicas, CPU, memory) and Unavailable says why it was not; the figures the forecasts gave are kept beside it, so the two can be read side by side.
 type RuleDetail struct {
-	Source      string `json:"source"`
-	DecisionID  uint   `json:"decision_id,omitempty"`
-	Unavailable string `json:"unavailable,omitempty"`
-	Replicas    bool   `json:"replicas_taken,omitempty"`
-	CPU         bool   `json:"cpu_taken,omitempty"`
-	Memory      bool   `json:"memory_taken,omitempty"`
+	Source     string `json:"source"`
+	DecisionID uint   `json:"decision_id,omitempty"`
+	// Calculation is the calculation of the recommendation mode the figures come from: the percentiles of the use, the basis, the formulas, and whether it is certain.
+	Calculation *model.RuleDecision `json:"calculation,omitempty"`
+	Unavailable string              `json:"unavailable,omitempty"`
+	Replicas    bool                `json:"replicas_taken,omitempty"`
+	CPU         bool                `json:"cpu_taken,omitempty"`
+	Memory      bool                `json:"memory_taken,omitempty"`
 	// what the algorithms said, before the rule took the field (absent when the field did not come from an algorithm)
 	AlgorithmReplicas int64 `json:"algorithm_replicas,omitempty"`
 	AlgorithmCPUMilli int64 `json:"algorithm_cpu_milli,omitempty"`
@@ -734,22 +736,23 @@ func (s *Service) decide(ctx context.Context, moduleID uint, failed map[string]s
 		}
 	}
 
-	// ---- the second source: a module that follows the fixed formula takes its replicas from it, in place of the forecasts (the forecasts above were still made, to be shown beside it)
+	// ---- the recommendation mode: a module that follows the fixed formula takes its replicas and its Pod spec from the newest calculation, and from nothing else
 	ruleDetail := &RuleDetail{Source: m.DecisionSource}
 	if ruleDetail.Source == "" {
 		ruleDetail.Source = model.DecisionAlgorithm
 	}
 	var ruleRow *model.RuleDecision
+	ruleWhy := ""
 	if m.FollowsRule() {
-		var why string
-		if ruleRow, why = s.RuleFollowed(ctx, m); ruleRow != nil {
-			ruleDetail.DecisionID = ruleRow.ID
+		// a calculation that is not certain is shown as it is, and nothing acts on it; with none that is recent there are no figures
+		ruleRow, ruleWhy = s.RuleCurrent(ctx, m)
+		if ruleRow != nil {
+			ruleDetail.DecisionID, ruleDetail.Calculation = ruleRow.ID, ruleRow
 			if m.HasReplicas() {
 				ruleDetail.Replicas = takeRule(&rec, ruleRow, ruleDetail)
 			}
-		} else {
-			ruleDetail.Unavailable = why + "; the forecasts decided"
 		}
+		ruleDetail.Unavailable = ruleWhy
 	}
 	detail.Rule = ruleDetail
 
@@ -839,6 +842,9 @@ func (s *Service) decide(ctx context.Context, moduleID uint, failed map[string]s
 	}
 
 	takeRuleResources(&rec, ruleRow, ruleDetail)
+	if m.FollowsRule() {
+		onlyTheCalculation(&rec, ruleWhy)
+	}
 
 	// a module fixed to one algorithm does not fall back to the default the moment that algorithm has nothing usable: the last result of the
 	// algorithm is held for a while (see holdFixedResult)
@@ -882,6 +888,22 @@ func (s *Service) decide(ctx context.Context, moduleID uint, failed map[string]s
 		conservatism = forecast.ConservatismOf(top.st.bm.model)
 	}
 	detail.Need = s.needOf(ctx, m, bs, detail, rec, recFree, plan0, current, effectiveMax, conservatism, now)
+	if m.FollowsRule() {
+		ruleNeed(detail.Need, ruleRow)
+		if ruleWhy != "" {
+			code := DegradeRuleUnavailable
+			if ruleRow != nil {
+				code = DegradeRuleUncertain
+			}
+			fields := []string{"cpu", "memory"}
+			if m.HasReplicas() {
+				fields = append(fields, "replicas")
+			}
+			for _, field := range fields {
+				detail.Degraded[field], detail.DegradeNotes[field] = code, ruleWhy
+			}
+		}
+	}
 	detail.Policy = map[string]any{"headroom_ratio": m.HeadroomRatio, "pod_capacity_rps": m.PodCapacityRPS, "ttl_seconds": m.TTLSeconds,
 		"timezone": m.Timezone, "min_score": m.MinScore}
 
@@ -897,6 +919,10 @@ func (s *Service) decide(ctx context.Context, moduleID uint, failed map[string]s
 	}
 	// the recommendation says which calculation it considered, taken or outranked (the detail says which fields it took)
 	row.RuleDecisionID = ruleDetail.DecisionID
+	row.DecisionMode = detail.DecisionMode
+	if ruleRow != nil && ruleWhy != "" {
+		row.Advisory, row.AdvisoryReason = true, clip(ruleWhy, 400)
+	}
 	if np := detail.NodePool; np != nil && np.Pool != nil {
 		row.NodePoolID, row.NodePool = np.Pool.PoolID, np.Pool.Name
 	}
@@ -925,12 +951,56 @@ func (s *Service) decide(ctx context.Context, moduleID uint, failed map[string]s
 			return nil, nil, err
 		}
 	}
+	if advance && row.ReplicasSet && !row.Advisory && row.ReplicasSource == string(decision.SourceRule) {
+		if err := s.recordRuleOutcome(ctx, m, row, current, now); err != nil {
+			return nil, nil, err
+		}
+	}
 	if advance && row.ReplicasSet && row.ReplicasSource == string(decision.SourceAlgorithm) {
 		if err := s.recordOutcome(ctx, m, row, detail.Ahead, now); err != nil {
 			return nil, nil, err
 		}
 	}
 	return row, detail, nil
+}
+
+// onlyTheCalculation leaves a module of the recommendation mode with what its calculation gave: a field the calculation did not give is left as the workload has it, not filled with the
+// default of the module (a default that stands where a calculation is expected reads as its result). The floor of an OOM kill stays, it protects the Pod whatever decides.
+func onlyTheCalculation(rec *decision.Recommendation, why string) {
+	if why == "" {
+		why = "the calculation gave no figure for it"
+	}
+	for _, f := range []*decision.Field{&rec.CPUMilli, &rec.MemoryBytes, &rec.Replicas, &rec.GPU} {
+		if f.Source == decision.SourceFallback || f.Source == decision.SourceAlgorithm {
+			*f = decision.Field{Source: decision.SourceOriginal, Reason: "recommendation mode: " + why + "; the value the workload has stays"}
+		}
+	}
+}
+
+// ruleNeed puts what the calculation of the recommendation mode asks for where the need of a forecast is shown (the "need" window of the module).
+func ruleNeed(n *NeedDetail, rd *model.RuleDecision) {
+	if n == nil {
+		return
+	}
+	n.Basis, n.Algorithm = "rule", ""
+	if rd == nil {
+		return
+	}
+	if rd.CPUSet {
+		n.CPU.Needed = rd.CPURecommendedMilli
+		n.CPU.Bound = bounded(n.CPU.Needed, n.CPU.Recommended, n.CPU.Min, n.CPU.Max)
+	}
+	if rd.MemorySet {
+		n.Memory.Needed = rd.MemoryRecommendedBytes
+		n.Memory.Bound = bounded(n.Memory.Needed, n.Memory.Recommended, n.Memory.Min, n.Memory.Max)
+	}
+	if rd.ReplicasSet {
+		n.Replicas.Needed = int64(rd.RecommendedReplicas)
+		n.Replicas.Bound = bounded(n.Replicas.Needed, n.Replicas.Recommended, n.Replicas.Min, n.Replicas.Max)
+		if rd.CurrentReplicas > 0 {
+			n.Replicas.Current = int64(rd.CurrentReplicas)
+		}
+	}
 }
 
 // PipelineResult is what one pipeline run did and what went wrong. Each step reports its own error; a failing step
@@ -1014,6 +1084,10 @@ func (s *Service) RunModule(ctx context.Context, moduleID uint, failed map[strin
 	res := &PipelineResult{Errors: append([]string(nil), cycleErrors...)}
 	health := cycleHealth{Errors: res.Errors}
 	if m.Mode != model.ModeObserve {
+		if err := s.refreshRule(ctx, m); err != nil {
+			res.Errors = append(res.Errors, "recommendation mode calculation: "+err.Error())
+			health.Errors = res.Errors
+		}
 		if rec, detail, err := s.recommend(ctx, m.ID, failed, true); err != nil {
 			res.Errors = append(res.Errors, "recommend: "+err.Error())
 			health.Errors = res.Errors

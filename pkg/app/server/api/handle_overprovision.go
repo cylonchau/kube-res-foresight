@@ -190,21 +190,18 @@ func (r *ForecastRouter) OverprovisionClusters(c *gin.Context) {
 	query.SuccessResponse(c, nil, out)
 }
 
-// OverprovisionResources serves GET /overprovision/resources: the CPU and memory requests and limits of one Pod of every enabled module, each asked of the
-// Prometheus data source of the module's metric mapping now (nothing from the module's own settings), for the table of the resource dashboard. It is kept a few
-// minutes; an answer the time limit cut short is given and not kept.
+// OverprovisionResources serves GET /overprovision/resources: the CPU and memory requests and limits of one Pod of every module, each asked of the
+// Prometheus data source of the module's metric mapping (nothing from the module's own settings), for the table of the resource dashboard. What has been read is
+// answered, with the modules still being read marked pending; a reading is kept a few minutes.
 // @Summary Requests and limits of the modules, from Prometheus
 // @Tags Forecast
 // @Router /api/v1/overprovision/resources [get]
 func (r *ForecastRouter) OverprovisionResources(c *gin.Context) {
-	out, kept, err := r.Service.OverprovisionResourcesCached(c.Request.Context())
+	// the table is answered as it is read: the modules still being read are marked pending, and the page asks again for them
+	out, err := r.Service.OverprovisionResources(c.Request.Context())
 	if err != nil {
-		if answerPending(c, err) {
-			return
-		}
 		r.writeError(c, err)
 		return
 	}
-	cacheHeaders(c, kept)
 	query.SuccessResponse(c, nil, out)
 }

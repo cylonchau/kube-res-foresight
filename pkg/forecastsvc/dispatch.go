@@ -19,7 +19,7 @@ const (
 	DispatchNotFollowed = "not_followed"
 	// DispatchObserveOnly: the module is in observe mode: calculations are made and shown, nothing is recommended or done.
 	DispatchObserveOnly = "observe_only"
-	// DispatchUnavailable: the module follows the formula but there is no calculation it can take (none, too old, or not certain); the forecasts decided.
+	// DispatchUnavailable: the module follows the formula but there is no calculation it can act on (none, too old, or not certain): the workload keeps what it has.
 	DispatchUnavailable = "unavailable"
 	// DispatchPending: a calculation is made, and no recommendation has taken it yet (the run of the module is the next to).
 	DispatchPending = "pending"

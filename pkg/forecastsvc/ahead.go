@@ -182,22 +182,32 @@ func (s *Service) leadCoverMinutes(ctx context.Context, m *model.ForecastModule)
 		return 0
 	}
 	set := s.aheadSettings(ctx)
+	lead := s.leadOf(ctx, m)
+	if lead.Seconds <= 0 {
+		return 0
+	}
+	cover := int(math.Ceil(lead.Seconds * set.LeadCover / 60))
+	if cover > 24*60 {
+		cover = 24 * 60 // the longest forecast period a module may have
+	}
+	return cover
+}
+
+// leadOf is the time from a scale-up decision until the replicas take load, learned from the module's own scale-ups (the configured times until there are some); the zero value
+// when the store cannot be read.
+func (s *Service) leadOf(ctx context.Context, m *model.ForecastModule) decision.Lead {
+	set := s.aheadSettings(ctx)
 	recent, err := s.Predictions.RecentOutcomes(ctx, m.ID, outcomeHistory, true)
 	if err != nil {
-		return 0
+		return decision.Lead{}
 	}
 	ready, late := readyAndLate(recent)
 	step := float64(m.StepSeconds)
 	if step <= 0 {
 		step = 60
 	}
-	lead := decision.ComputeLead(decision.LeadInputs{ReadySeconds: ready, ConfiguredReadySeconds: set.PodReady, NodeSeconds: set.Node, DecisionSeconds: set.DecisionWait,
+	return decision.ComputeLead(decision.LeadInputs{ReadySeconds: ready, ConfiguredReadySeconds: set.PodReady, NodeSeconds: set.Node, DecisionSeconds: set.DecisionWait,
 		LateSeconds: late, Percentile: set.LeadPct, StepSeconds: step})
-	cover := int(math.Ceil(lead.Seconds * set.LeadCover / 60))
-	if cover > 24*60 {
-		cover = 24 * 60 // the longest forecast period a module may have
-	}
-	return cover
 }
 
 // stepOf is the sampling step of the forecasts: the module's own, or the step of the first forecast source.
@@ -554,6 +564,27 @@ func (s *Service) recordOutcome(ctx context.Context, m *model.ForecastModule, re
 	return s.Predictions.SaveOutcome(ctx, &model.ScaleOutcome{
 		ModuleID: m.ID, Version: rec.Version, DecidedAt: now, FromReplicas: d.Current, ToReplicas: rec.Replicas, Emergency: d.Settlement.Emergency,
 		LeadSeconds: d.Lead.Seconds, LeadSource: d.Lead.ReadySource, Algorithm: d.Leader, Votes: string(votes), Verdict: decision.VerdictPending,
+	})
+}
+
+// recordRuleOutcome keeps a scale-up the recommendation mode decided, to be judged like one of the forecast: whether the replicas asked for were ready in time. The same one open at a time.
+func (s *Service) recordRuleOutcome(ctx context.Context, m *model.ForecastModule, rec *model.Recommendation, current int, now time.Time) error {
+	if current <= 0 || rec.Replicas <= current {
+		return nil
+	}
+	lead := s.leadOf(ctx, m)
+	open, err := s.Predictions.OpenOutcomes(ctx, m.ID)
+	if err != nil {
+		return err
+	}
+	for _, o := range open {
+		if o.ToReplicas >= rec.Replicas && o.FromReplicas <= current && now.Sub(o.DecidedAt) < decision.ObservationSpan(o.LeadSeconds) {
+			return nil
+		}
+	}
+	return s.Predictions.SaveOutcome(ctx, &model.ScaleOutcome{
+		ModuleID: m.ID, Version: rec.Version, DecidedAt: now, FromReplicas: current, ToReplicas: rec.Replicas,
+		LeadSeconds: lead.Seconds, LeadSource: lead.ReadySource, Algorithm: "recommendation mode", Verdict: decision.VerdictPending,
 	})
 }
 
