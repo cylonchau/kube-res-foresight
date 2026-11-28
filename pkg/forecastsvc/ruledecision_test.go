@@ -168,6 +168,16 @@ func TestTheBasisOfTheModuleDecidesWhichPercentileTheCalculationRestsOn(t *testi
 	require.NotNil(t, detail.Rule.Calculation)
 	assert.Equal(t, model.CaliberP99, detail.Rule.Calculation.Caliber)
 	assert.Equal(t, byBasis[model.CaliberP99].ID, rec.RuleDecisionID)
+	assert.Equal(t, RoundCPUMilli(byBasis[model.CaliberP99].CPURecommendedMilli), rec.CPUMilli)
+	// recommend only applies nothing: a change of the basis shows at once, no earlier figure is held
+	f.setModule(t, func(m *model.ForecastModule) { m.RecCaliber = model.CaliberP90 })
+	low, err := f.svc.RuleDecide(ctx, f.module.ID)
+	require.NoError(t, err)
+	rec, _, err = f.svc.Recommend(ctx, f.module.ID)
+	require.NoError(t, err)
+	assert.Equal(t, RoundCPUMilli(low.CPURecommendedMilli), rec.CPUMilli)
+	assert.Equal(t, RoundMemoryBytes(low.MemoryRecommendedBytes), rec.MemoryBytes)
+	assert.False(t, rec.ResourceHeld)
 
 	bad := &model.ForecastModule{Name: "x", Namespace: "n", Workload: "w", Mode: model.ModeObserve, RecCaliber: "P50"}
 	assert.ErrorContains(t, bad.Validate(), "rec_caliber")

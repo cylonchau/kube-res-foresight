@@ -93,13 +93,14 @@ var menuAPIs = map[string][]string{
 	"node-pool":                              apiList2(both("/api/v1/node-pools", writeMethods...), get("/api/v1/clusters")),
 	"resource-analysis_cluster-dashboard": apiList2(get("/api/v1/overprovision/cluster", "/api/v1/overprovision/clusters", "/api/v1/grafana/settings", "/api/v1/grafana/dashboard"),
 		both("/api/v1/inventory", readMethods...)),
-	"forecast-results_algorithm-runs":  apiList2(moduleReads(), both("/api/v1/training-runs", readMethods...), both("/api/v1/algorithms", readMethods...)),
-	"forecast-actions_recommendations": apiList2(moduleReads(), get("/api/v1/recommendations", "/api/v1/resource-analysis"), both("/api/v1/snapshots", readMethods...)),
-	"forecast-actions_executions":      apiList2(moduleReads(), get("/api/v1/scaling-decisions", "/api/v1/scale-outcomes")),
-	"forecast-actions_fallbacks":       apiList2(moduleReads(), get("/api/v1/fallbacks"), both("/api/v1/snapshots", readMethods...)),
-	"forecast-actions_admissions":      apiList2(moduleReads(), get("/api/v1/admissions")),
-	"ai-config_chat":                   chatAPIs(),
-	"assistant:chat":                   chatAPIs(),
+	"forecast-results_algorithm-runs": apiList2(moduleReads(), both("/api/v1/training-runs", readMethods...), both("/api/v1/algorithms", readMethods...)),
+	"forecast-actions_recommendations": apiList2(moduleReads(), get("/api/v1/recommendations", "/api/v1/resource-analysis"), both("/api/v1/snapshots", readMethods...),
+		[]string{"POST /api/v1/modules/:id/rule-decisions/run"}),
+	"forecast-actions_executions": apiList2(moduleReads(), get("/api/v1/scaling-decisions", "/api/v1/scale-outcomes")),
+	"forecast-actions_fallbacks":  apiList2(moduleReads(), get("/api/v1/fallbacks"), both("/api/v1/snapshots", readMethods...)),
+	"forecast-actions_admissions": apiList2(moduleReads(), get("/api/v1/admissions")),
+	"ai-config_chat":              chatAPIs(),
+	"assistant:chat":              chatAPIs(),
 }
 
 // applyMenuAPIs writes the APIs into the menus they belong to (the seed rows carry the menus, this carries what each one needs). It runs after

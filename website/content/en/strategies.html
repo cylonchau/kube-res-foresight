@@ -15,16 +15,36 @@
 <p>An upgrade tidies up once: a module with enabled periods or triggers gets the switch of that strategy on; with several, the fixed count wins, then the periods, then the triggers; a module with a strategy on has its forecast and recommendation mode off; a module in bypass is switched off (the bypass is retired: a module that does nothing is a module that is off).</p>
 <h2 id="params">Each mode shows only its own parameters</h2>
 <table><thead><tr><th>Mode that is on</th><th>Settings shown in the form</th></tr></thead><tbody>
-<tr><td>Forecast</td><td>The forecast mode (dynamic, fixed algorithm, none), data and forecast period, capacity and replicas, coefficients, the lowest score.</td></tr>
-<tr><td>Recommendation mode</td><td>The coefficients (target shares of P90, P95, P99, the margins, the Limits multiple, the sustain window) and the resource floor and cap.</td></tr>
+<tr><td>Forecast</td><td>The forecast mode (dynamic, fixed algorithm, none), data and forecast period, capacity and replicas, the coefficients of the forecast mode, the lowest score.</td></tr>
+<tr><td>Recommendation mode</td><td>The coefficients of the recommendation mode: the basis (MAX, P90, P95, P99), the target shares, the sustain window, margins, Limits coefficients and the peak guard; and the resource floor and cap.</td></tr>
 <tr><td>Time period strategy</td><td>The time zone, the periods, and the replica pace.</td></tr>
 <tr><td>Metric trigger strategy</td><td>The time zone, the triggers, and the replica pace.</td></tr>
 <tr><td>Fixed replicas strategy</td><td>The fixed replicas; no pace, because the replicas do not move.</td></tr>
 </tbody></table>
 <p>Settings every mode has: basic information and the run mode, the metrics, the replica bounds (minimum and maximum), the OOM and JVM protections, the fallback defaults, the node pool. The bounds always have the last word over the result.</p>
 <h2 id="recommend">Recommendation mode</h2>
-<p>A background task, every 10 minutes by default (it can be changed in the task center), reads the real CPU and memory use of the module, takes the P90, P95, P99 and the maximum, and works the Requests of one Pod out with the target shares and margins of "Coefficients"; the Limits are the use times a multiple. The total use of all the Pods over the Requests of one Pod gives the recommended replicas and how many more or fewer than now. The result is stored in the database and the operator and admission read it, so nobody has to open the resource dashboard. With too little data the result is marked uncertain and the operator does not follow it.</p>
-<p>Read it under "Recommendations and Execution &gt; Resource Recommendations", each figure with its basis; the resource dashboard lists the latest background calculation at the top of its page. The data comes from Prometheus with the same basis as the resource dashboard, see <a href="resource-dashboard.html">Resource dashboard</a>.</p>
+<p>No forecast: the fixed formula works on the real use. The data comes from Prometheus with the same basis as the resource dashboard (see <a href="resource-dashboard.html">Resource dashboard</a>).</p>
+<h3 id="recommend-flow">How it is worked out</h3>
+<ol><li>A background task (every 10 minutes by default, changed in the task center) reads the CPU and memory use of one Pod over the recommendation period and takes the P90, P95 and P99; with a sustain window set, of the use held that long.</li><li>The Requests of one Pod at the <strong>basis</strong> of the module: <code>need = use at the percentile / its target share x (1 + margin)</code>. MAX does it for P90, P95 and P99 and takes the largest.</li><li>After an OOM kill (memory) or CPU throttling it is not below the safety floor; at MAX an over-provisioned resource is never recommended above what runs, a short one never below. The figures are rounded to readable steps.</li><li><code>Limits = max(recommended Requests, P99 use x Limits coefficient)</code>.</li><li>Recommended replicas = the summed use of all Pods at the same basis over the Requests of one Pod, through the Limits guard, within the minimum and maximum of the module.</li><li>The result, with the percentiles and formulas, is stored; the run of the module makes the recommendation that the operator and admission read. "Calculate now", and a recommendation asked for by hand, calculate first.</li></ol>
+<h3 id="recommend-basis">Basis</h3>
+<table><thead><tr><th>Basis</th><th>What the recommended figures come from</th></tr></thead><tbody>
+<tr><td>MAX (default)</td><td>The largest of the needs of P90, P95 and P99; the replicas take the most the three ask for.</td></tr>
+<tr><td>P90 / P95 / P99</td><td>That percentile and its target share alone; the Limits and replicas use the same basis.</td></tr>
+</tbody></table>
+<h3 id="recommend-uncertain">When it is not certain, or there is none</h3>
+<ul><li>With too little data or an incomplete reading the result is "not certain": <strong>the figures are still shown</strong>, the recommendation is marked "Shown only", and neither the operator nor admission acts on it.</li><li>With no usable calculation (none yet, older than 30 minutes, or the basis just changed) the CPU, memory and replicas stay as they are: no fallback default stands in, and the recommendation says why. The memory floor after an OOM kill still holds.</li></ul>
+<h3 id="field-mapping">The fields of the two modes</h3>
+<table><thead><tr><th>Field of a recommendation</th><th>Forecast mode</th><th>Recommendation mode</th></tr></thead><tbody>
+<tr><td>CPU, memory Requests</td><td>Forecast peak x headroom / capacity reserve, over the metrics</td><td>Use at the basis over its target share, plus the margin</td></tr>
+<tr><td>CPU, memory Limits</td><td>Recommended Requests x the module's Limits ratio (modules that manage Limits)</td><td>The calculation shows P99 x Limits coefficient; admission writes by the module's Limits ratio too</td></tr>
+<tr><td>Replicas</td><td>Fixed capacity formula or dynamic constraints</td><td>Summed use of all Pods over the Requests of one Pod, same basis</td></tr>
+<tr><td>Source label</td><td>Algorithm</td><td>Recommendation mode</td></tr>
+<tr><td>Basis shown</td><td>Algorithms, scores, forecast curves</td><td>Percentiles, target shares, formulas, time</td></tr>
+<tr><td>Acted on when</td><td>Score and data quality suffice</td><td>The calculation is "usable"</td></tr>
+<tr><td>Coefficients</td><td>Coefficients of the forecast mode</td><td>Coefficients of the recommendation mode</td></tr>
+<tr><td>Scale-up outcomes, need estimate, home page flags</td><td colspan="2">Both</td></tr>
+<tr><td>Forecast curves, backtests, accuracy, algorithm ranking</td><td>Yes</td><td>No (nothing is forecast)</td></tr>
+</tbody></table>
 <h2 id="fixed">Fixed replicas strategy</h2>
 <p>Once on, the replicas stay at the number given; the forecast, the recommendation mode, the triggers and the periods do not decide them. The minimum and maximum still hold, so a number outside them is pulled back and says so. 0 cannot be switched on.</p>
 <h2 id="periods">Time period strategy</h2>
