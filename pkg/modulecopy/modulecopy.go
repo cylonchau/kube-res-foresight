@@ -121,6 +121,7 @@ func Apply(dst, src *model.ForecastModule, groups []string) {
 			dst.RecP90Target, dst.RecP95Target, dst.RecP99Target, dst.RecLimitGuard = src.RecP90Target, src.RecP95Target, src.RecP99Target, src.RecLimitGuard
 			dst.RecCPURequestHeadroom, dst.RecMemoryRequestHeadroom = src.RecCPURequestHeadroom, src.RecMemoryRequestHeadroom
 			dst.RecCPULimitFactor, dst.RecMemoryLimitFactor, dst.RecSustainMinutes = src.RecCPULimitFactor, src.RecMemoryLimitFactor, src.RecSustainMinutes
+			dst.RecCaliber = src.RecCaliber
 		case GroupPredict:
 			dst.PredictMode, dst.PredictAlgorithm, dst.MinScore = src.PredictMode, src.PredictAlgorithm, src.MinScore
 		}

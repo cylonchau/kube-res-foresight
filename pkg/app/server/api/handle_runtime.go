@@ -259,6 +259,9 @@ func (r *RuntimeRouter) Decision(c *gin.Context) {
 	case !r.now().Before(rec.ValidUntil):
 		deny("the latest recommendation has expired")
 		return
+	case rec.Advisory:
+		deny("the latest recommendation is shown only and not acted on: " + rec.AdvisoryReason)
+		return
 	case !rec.ReplicasSet || rec.Replicas < 1:
 		deny("the latest recommendation keeps the original replicas")
 		return
@@ -588,6 +591,10 @@ func (r *RuntimeRouter) Admission(c *gin.Context) {
 	}
 	if !r.now().Before(rec.ValidUntil) {
 		deny("the latest recommendation has expired")
+		return
+	}
+	if rec.Advisory {
+		deny("the latest recommendation is shown only and not acted on: " + rec.AdvisoryReason)
 		return
 	}
 	validUntil := rec.ValidUntil.UTC()

@@ -105,6 +105,8 @@ type ModuleCreateReq struct {
 	// recommendation mode are then off).
 	PeriodsEnabled  *bool `json:"periods_enabled"`
 	TriggersEnabled *bool `json:"triggers_enabled"`
+	// RecCaliber is the basis of the recommendation mode: "" (MAX, the largest of P90, P95 and P99), "P90", "P95" or "P99".
+	RecCaliber string `json:"rec_caliber"`
 	// NodePoolEnabled makes the platform recommend a node pool for the Pod of the module (see model.NodePool).
 	NodePoolEnabled *bool `json:"node_pool_enabled"`
 	// DecisionSource is what the module follows: "algorithm" (the forecasts, the default) or "rule" (the fixed formula of the resource analysis).
@@ -201,6 +203,7 @@ type ModuleUpdateReq struct {
 	PeriodsEnabled       *bool   `json:"periods_enabled"`
 	TriggersEnabled      *bool   `json:"triggers_enabled"`
 	NodePoolEnabled      *bool   `json:"node_pool_enabled"`
+	RecCaliber           *string `json:"rec_caliber"`
 	DecisionSource       *string `json:"decision_source"`
 }
 

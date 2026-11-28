@@ -34,6 +34,9 @@ var (
 	OPP99High = Param{Key: "analysis.rec_p99_high_percent", Default: 120, Min: 10, Max: 400,
 		Name:   "Recommendation P99 Reasonable Up To (percent of Requests)",
 		Remark: "The tail is above its range over this share of the Requests. With a steady use that is a real one the Requests is under-provisioned; with a low steady use it is a burst that comes now and then, and the Requests is not lowered for it (10-400)."}
+	OPNodeMemoryHeavy = Param{Key: "analysis.node_memory_heavy_gib_per_core", Default: 4, Min: 1, Max: 64,
+		Name:   "Node Type: Memory-intensive From (GiB of memory per core)",
+		Remark: "A Pod whose recommended memory over its recommended CPU is at least this many GiB per core is told to suit memory-intensive nodes, below it CPU-intensive ones (1-64). 8 cores and 16 GiB is 2 per core, 4 cores and 32 GiB is 8."}
 	OPLimitFactor = Param{Key: "analysis.rec_limit_factor_percent", Default: 120, Min: 100, Max: 500,
 		Name:   "Recommendation Limits Coefficient (percent of the P99 use)",
 		Remark: "The recommended Limits is the P99 use times this coefficient (120 = P99 x 1.2), and never below the recommended Requests (100-500). The Limits of a module that admission sets from the Requests are the Requests times its limit ratio, not this."}

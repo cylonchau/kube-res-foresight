@@ -69,6 +69,9 @@ type Service struct {
 	// FetchOptions overrides the request budget; the datasource concurrency is applied on top.
 	FetchOptions collector.Options
 
+	// resources holds the readings of the table of the resource dashboard (see OverprovisionResources).
+	resources resourceReads
+
 	// refreshes and pipelines are per module (see FreshRecommendation and pipelineLock); the zero value is ready to use.
 	refreshes sync.Map
 	pipelines sync.Map

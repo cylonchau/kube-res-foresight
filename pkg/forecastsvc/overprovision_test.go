@@ -561,7 +561,7 @@ func TestTheResourceTableIsTheRequestsAndLimitsPrometheusAnswers(t *testing.T) {
 	assert.InDelta(t, 4*float64(costGiB), *row.MemoryRequest, 1)
 	assert.Nil(t, row.MemoryLimit, "the memory limit metric is still not declared")
 	assert.Contains(t, row.Errors, "memory_limit")
-	assert.False(t, got.Partial)
+	assert.Zero(t, got.Pending)
 
 	// the module says what its query answers: a query of one Pod is not divided by the replicas, a query of all of them is
 	require.NoError(t, f.db.Model(&model.MetricSource{}).Where("kind = ?", "k8s_cpu_requests").Update("per", model.PerPod).Error)

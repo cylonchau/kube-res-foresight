@@ -1124,13 +1124,16 @@ func (s *Service) OverprovisionDetail(ctx context.Context, moduleID uint, window
 	mo.Metrics = l.metrics(fromTS, toTS)
 	mo.Datasource = l.live.datasource
 	mo.Queries, mo.Partial, mo.Skipped = l.liveSummary()
-	return &DetailOverprovision{ModuleOverprovision: mo, Params: p}, nil
+	return &DetailOverprovision{ModuleOverprovision: mo, Params: p, Caliber: m.RecCaliber, Node: s.nodeAdviceOf(ctx, m, mo.Recommend)}, nil
 }
 
 // DetailOverprovision is the answer of the detail: the analysis and the numbers it was made with.
 type DetailOverprovision struct {
 	*ModuleOverprovision
 	Params overprovision.Params `json:"params"`
+	// Caliber is the basis of the recommendation mode of the module ("" = MAX); Node the kind of node (and the pool) the recommended Pod suits.
+	Caliber string      `json:"caliber"`
+	Node    *NodeAdvice `json:"node,omitempty"`
 }
 
 // opChart downsamples the use of a Pod to at most opMaxPoints, in the step of the window.

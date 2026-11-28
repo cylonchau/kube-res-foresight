@@ -26,6 +26,8 @@ const (
 	DegradeLowScore        = "low_score"            // every usable algorithm scored below the module minimum (or has no score yet)
 	DegradePredictTimeout  = "predict_timeout"      // the forecast did not finish in time
 	DegradeHeldLast        = "held_last"            // a fixed algorithm has nothing usable now: its last result is held for a while
+	DegradeRuleUnavailable = "rule_unavailable"     // recommendation mode: there is no recent calculation to take
+	DegradeRuleUncertain   = "rule_uncertain"       // recommendation mode: the calculation is shown and not acted on
 )
 
 // OOMFloor is what the OOM protection decided for a module.

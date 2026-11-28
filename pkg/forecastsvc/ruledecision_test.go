@@ -90,8 +90,9 @@ func TestAModuleThatFollowsTheFixedFormulaTakesItsReplicasAndPodSpecFromIt(t *te
 	assert.Equal(t, model.DecisionAlgorithm, detail.Rule.Source)
 }
 
-// A calculation that is old, or not certain, is not followed: the forecasts decide and the detail says why.
-func TestACalculationThatIsOldOrNotCertainIsNotFollowed(t *testing.T) {
+// A calculation that is old gives nothing, and the module keeps what the workload has: no default stands where a result is expected. One that is not certain is shown as it came out and
+// nothing acts on it (the operator and admission refuse it); the detail carries the calculation and says why.
+func TestACalculationThatIsOldOrNotCertainIsNotActedOn(t *testing.T) {
 	f := ruleFixture(t)
 	ctx := context.Background()
 	rule, err := f.svc.RuleDecide(ctx, f.module.ID)
@@ -99,20 +100,77 @@ func TestACalculationThatIsOldOrNotCertainIsNotFollowed(t *testing.T) {
 	f.setModule(t, func(m *model.ForecastModule) {
 		m.Mode = model.ModeRecommend
 		m.DecisionSource = model.DecisionRule
+		m.PredictEnabled = false
 		m.MinReplicas, m.MaxReplicas = 1, 100
+		m.FallbackCPUMilli, m.FallbackMemoryBytes, m.FallbackReplicas = 500, 1<<30, 3
 	})
 
 	require.NoError(t, f.db.Model(&model.RuleDecision{}).Where("id = ?", rule.ID).Update("checked_at", f.svc.now().Add(-RuleMaxAge-time.Minute)).Error)
 	rec, detail, err := f.svc.Recommend(ctx, f.module.ID)
 	require.NoError(t, err)
-	assert.NotEqual(t, string(decision.SourceRule), rec.ReplicasSource)
+	assert.False(t, rec.ReplicasSet || rec.CPUSet || rec.MemorySet, "no default of the module stands where the calculation is expected")
+	assert.Equal(t, string(decision.SourceOriginal), rec.CPUSource)
 	assert.Contains(t, detail.Rule.Unavailable, "older than")
+	assert.Nil(t, detail.Rule.Calculation)
+	assert.Equal(t, DegradeRuleUnavailable, detail.Degraded["cpu"])
+	assert.False(t, rec.Advisory)
 
 	require.NoError(t, f.db.Model(&model.RuleDecision{}).Where("id = ?", rule.ID).Updates(map[string]any{"checked_at": f.svc.now(), "certain": false, "caution": "low confidence"}).Error)
 	rec, detail, err = f.svc.Recommend(ctx, f.module.ID)
 	require.NoError(t, err)
-	assert.NotEqual(t, string(decision.SourceRule), rec.ReplicasSource)
+	assert.Equal(t, string(decision.SourceRule), rec.ReplicasSource, "the figures of the calculation are shown")
+	assert.True(t, rec.Advisory, "and marked as not to be acted on")
+	assert.Contains(t, rec.AdvisoryReason, "not certain: low confidence")
 	assert.Contains(t, detail.Rule.Unavailable, "not certain: low confidence")
+	require.NotNil(t, detail.Rule.Calculation)
+	assert.Equal(t, rule.ID, detail.Rule.Calculation.ID)
+	assert.Equal(t, DegradeRuleUncertain, detail.Degraded["replicas"])
+	assert.Equal(t, "recommend", rec.DecisionMode)
+	require.NotNil(t, detail.Need)
+	assert.Equal(t, "rule", detail.Need.Basis)
+	assert.EqualValues(t, rule.RecommendedReplicas, detail.Need.Replicas.Needed)
+}
+
+// The basis of a module picks the percentile its calculation rests on: MAX takes the largest need of P90, P95 and P99, a percentile alone takes that one; the stored calculation says
+// which, and a calculation of another basis is not taken.
+func TestTheBasisOfTheModuleDecidesWhichPercentileTheCalculationRestsOn(t *testing.T) {
+	f := ruleFixture(t)
+	ctx := context.Background()
+	f.setModule(t, func(m *model.ForecastModule) {
+		m.Mode = model.ModeRecommend
+		m.DecisionSource = model.DecisionRule
+		m.PredictEnabled = false
+		m.MinReplicas, m.MaxReplicas = 1, 100
+	})
+	top, err := f.svc.RuleDecide(ctx, f.module.ID)
+	require.NoError(t, err)
+	assert.Empty(t, top.Caliber)
+	assert.Contains(t, top.Formula, "MAX:")
+
+	byBasis := map[string]*model.RuleDecision{}
+	for _, basis := range []string{model.CaliberP90, model.CaliberP95, model.CaliberP99} {
+		f.setModule(t, func(m *model.ForecastModule) { m.RecCaliber = basis })
+		m, err := f.svc.Modules.Get(ctx, f.module.ID)
+		require.NoError(t, err)
+		_, why := f.svc.RuleCurrent(ctx, m)
+		assert.NotEmpty(t, why, "a calculation of another basis is not taken")
+		row, err := f.svc.RuleDecide(ctx, f.module.ID)
+		require.NoError(t, err)
+		assert.Equal(t, basis, row.Caliber)
+		assert.Contains(t, row.Formula, basis+": use")
+		byBasis[basis] = row
+	}
+	assert.LessOrEqual(t, byBasis[model.CaliberP90].CPURecommendedMilli, byBasis[model.CaliberP99].CPURecommendedMilli+byBasis[model.CaliberP99].CPURecommendedMilli, "a higher percentile asks no less than the figures allow")
+
+	// the recommendation takes the figures of the basis
+	rec, detail, err := f.svc.Recommend(ctx, f.module.ID)
+	require.NoError(t, err)
+	require.NotNil(t, detail.Rule.Calculation)
+	assert.Equal(t, model.CaliberP99, detail.Rule.Calculation.Caliber)
+	assert.Equal(t, byBasis[model.CaliberP99].ID, rec.RuleDecisionID)
+
+	bad := &model.ForecastModule{Name: "x", Namespace: "n", Workload: "w", Mode: model.ModeObserve, RecCaliber: "P50"}
+	assert.ErrorContains(t, bad.Validate(), "rec_caliber")
 }
 
 // What outranks a computed value outranks the formula too: a bypass, a fixed period and a fixed count keep their replicas.

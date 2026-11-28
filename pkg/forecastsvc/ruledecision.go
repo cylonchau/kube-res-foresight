@@ -44,7 +44,7 @@ func ruleRowOf(m *model.ForecastModule, d *DetailOverprovision, at time.Time) *m
 		row.Caution = "no analysis"
 		return row
 	}
-	row.Period, row.Partial = rec.Label, d.Partial
+	row.Period, row.Partial, row.Caliber = rec.Label, d.Partial, m.RecCaliber
 	var formulas []string
 	certain, read := true, false
 	resource := func(r *overprovision.Result, a *AdviceResource) (set bool, current, recommended, limit int64, p90, p95, p99 float64, status string) {
@@ -58,14 +58,21 @@ func ruleRowOf(m *model.ForecastModule, d *DetailOverprovision, at time.Time) *m
 				row.Caution = r.Resource + ": " + a.Caution
 			}
 		}
-		if r.Formula != "" {
-			formulas = append(formulas, r.Resource+": "+r.Formula)
+		suggested, suggestedLimit, formula := atCaliber(r, m.RecCaliber)
+		if formula != "" {
+			formulas = append(formulas, r.Resource+": "+formula)
+		}
+		if suggested <= 0 && r.Suggested > 0 {
+			certain = false
+			if row.Caution == "" {
+				row.Caution = r.Resource + ": there is no figure for " + m.RecCaliber + " (its share of the Requests is not set)"
+			}
 		}
 		scale := 1000.0
 		if r.Resource == overprovision.Memory {
 			scale = 1
 		}
-		return r.Suggested > 0, int64(math.Round(r.Request * scale)), int64(math.Round(r.Suggested * scale)), int64(math.Round(r.SuggestedLimit * scale)),
+		return suggested > 0, int64(math.Round(r.Request * scale)), int64(math.Round(suggested * scale)), int64(math.Round(suggestedLimit * scale)),
 			r.Usage.P90, r.Usage.P95, r.Usage.P99, string(r.Status)
 	}
 	row.CPUSet, row.CPUCurrentMilli, row.CPURecommendedMilli, row.CPULimitMilli, row.CPUP90, row.CPUP95, row.CPUP99, row.CPUStatus = resource(rec.CPU, advice.CPU)
@@ -81,13 +88,17 @@ func ruleRowOf(m *model.ForecastModule, d *DetailOverprovision, at time.Time) *m
 			reasons = append(reasons, r.Reasons...)
 		}
 	}
-	if plan := rec.ReplicaPlan; plan != nil && plan.Needed > 0 {
+	plan := rec.ReplicaPlan
+	if plan != nil && m.RecCaliber != "" {
+		plan = plan.ByCaliber[m.RecCaliber]
+	}
+	if plan != nil && plan.Needed > 0 {
 		row.ReplicasSet = true
 		row.CurrentReplicas, row.RecommendedReplicas, row.ReplicasDelta = plan.Current, plan.Needed, plan.Needed-plan.Current
 		if plan.Current == 0 {
 			row.ReplicasDelta = 0 // the workload's replicas are not known: there is no difference to speak of
 		}
-		row.Direction, row.Binding, row.ThisRound, row.Caliber = plan.Direction, plan.Binding, plan.ThisRound, plan.Caliber
+		row.Direction, row.Binding, row.ThisRound = plan.Direction, plan.Binding, plan.ThisRound
 		row.ReplicasFormula = clip(plan.Formula, 600)
 		reasons = append(reasons, plan.Reasons...)
 	}
@@ -107,6 +118,73 @@ func ruleRowOf(m *model.ForecastModule, d *DetailOverprovision, at time.Time) *m
 	row.Reasons = clip(overprovision.JoinReasons(reasons), 400)
 	row.Formula = clip(strings.Join(formulas, "\n"), 1200)
 	return row
+}
+
+// atCaliber is the Requests and the Limits of a resource at the basis of the module, with the formula that gave them: MAX ("") is the recommendation of the analysis itself, which takes the
+// largest need of P90, P95 and P99 and then holds it to the Requests that run (never raised for an over-provisioned resource, never lowered for one that is short); a percentile alone is what
+// that percentile asks for, held to the floors of an OOM kill and of throttling only.
+func atCaliber(r *overprovision.Result, caliber string) (suggested, limit float64, formula string) {
+	if caliber == "" {
+		if r.Formula == "" {
+			return r.Suggested, r.SuggestedLimit, ""
+		}
+		return r.Suggested, r.SuggestedLimit, "MAX: " + r.Formula
+	}
+	for _, c := range r.Candidates {
+		if c.Name != caliber || r.Suggested <= 0 {
+			continue
+		}
+		value := func(v float64) string {
+			if r.Resource == overprovision.Memory {
+				return fmt.Sprintf("%.0f MiB", v/(1<<20))
+			}
+			return fmt.Sprintf("%.3f cores", v)
+		}
+		formula = fmt.Sprintf("%s: use %s / target %.0f%% = need %s; Requests %s, Limits %s", c.Name, value(c.Use), c.Target*100, value(c.Needed), value(c.Suggested), value(c.SuggestedLimit))
+		return c.Suggested, c.SuggestedLimit, formula
+	}
+	return 0, 0, ""
+}
+
+// RuleCurrent is the newest calculation of a module that is recent enough to be shown as what the recommendation mode says, certain or not, and why nothing may act on it ("" when it may). nil
+// when there is none that is recent; why then says so.
+func (s *Service) RuleCurrent(ctx context.Context, m *model.ForecastModule) (*model.RuleDecision, string) {
+	if !m.FollowsRule() {
+		return nil, ""
+	}
+	last, err := s.Rules.Latest(ctx, m.ID)
+	switch {
+	case err != nil:
+		return nil, "the calculation could not be read: " + err.Error()
+	case last == nil:
+		return nil, "no calculation of the fixed formula has been made for the module yet"
+	case s.now().Sub(last.CheckedAt) > RuleMaxAge:
+		return nil, fmt.Sprintf("the newest calculation of the fixed formula is %s old, older than %s", s.now().Sub(last.CheckedAt).Round(time.Minute), RuleMaxAge)
+	case last.Caliber != m.RecCaliber:
+		return nil, "the basis of the module changed after the newest calculation: the next calculation uses the new one"
+	case !last.Certain:
+		return last, "the newest calculation of the fixed formula is not certain: " + last.Caution
+	}
+	return last, ""
+}
+
+// refreshRule makes the calculation of a module of the recommendation mode when the newest one is missing, old or of another basis, so that the decision made right after has figures to take.
+// A failure is returned for the log; the decision then says there is no calculation.
+func (s *Service) refreshRule(ctx context.Context, m *model.ForecastModule) error {
+	if !m.FollowsRule() || s.Rules == nil {
+		return nil
+	}
+	last, err := s.Rules.Latest(ctx, m.ID)
+	if err != nil {
+		return err
+	}
+	if last != nil && last.Caliber == m.RecCaliber && s.now().Sub(last.CheckedAt) < RuleMaxAge/2 {
+		return nil
+	}
+	readCtx, cancel := context.WithTimeout(ctx, adviceModuleTimeout)
+	defer cancel()
+	_, err = s.RuleDecide(readCtx, m.ID)
+	return err
 }
 
 // sameRule says a calculation came out as the one before it: nothing a decision is made of changed.
