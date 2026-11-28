@@ -174,6 +174,14 @@ func takeRule(rec *decision.Recommendation, rd *model.RuleDecision, d *RuleDetai
 	return true
 }
 
+// basisName is the basis of a calculation in words.
+func basisName(caliber string) string {
+	if caliber == "" {
+		return "MAX"
+	}
+	return caliber
+}
+
 // takeRuleResources puts the Pod CPU and memory of the fixed formula in the recommendation. The bounds and the rounding of the Pod spec apply to them afterwards, as to any value.
 func takeRuleResources(rec *decision.Recommendation, rd *model.RuleDecision, d *RuleDetail) {
 	if rd == nil {
@@ -187,7 +195,7 @@ func takeRuleResources(rec *decision.Recommendation, rd *model.RuleDecision, d *
 			d.AlgorithmCPUMilli = rec.CPUMilli.Value
 		}
 		rec.CPUMilli = decision.Field{Set: true, Value: rd.CPURecommendedMilli, Source: decision.SourceRule, Detail: "rule#" + fmt.Sprint(rd.ID),
-			Reason: fmt.Sprintf("the fixed formula over %s: P95 %.3g cores of one Pod", rd.Period, rd.CPUP95)}
+			Reason: fmt.Sprintf("the fixed formula over %s at %s: %.3g cores of one Pod", rd.Period, basisName(rd.Caliber), float64(rd.CPURecommendedMilli)/1000)}
 		d.CPU = true
 	}
 	if rd.MemorySet && rd.MemoryRecommendedBytes > 0 && !outranked(rec.MemoryBytes) {
@@ -195,7 +203,7 @@ func takeRuleResources(rec *decision.Recommendation, rd *model.RuleDecision, d *
 			d.AlgorithmMemory = rec.MemoryBytes.Value
 		}
 		rec.MemoryBytes = decision.Field{Set: true, Value: rd.MemoryRecommendedBytes, Source: decision.SourceRule, Detail: "rule#" + fmt.Sprint(rd.ID),
-			Reason: fmt.Sprintf("the fixed formula over %s: P95 %.0f bytes of one Pod", rd.Period, rd.MemoryP95)}
+			Reason: fmt.Sprintf("the fixed formula over %s at %s: %.0f MiB of one Pod", rd.Period, basisName(rd.Caliber), float64(rd.MemoryRecommendedBytes)/(1<<20))}
 		d.Memory = true
 	}
 }

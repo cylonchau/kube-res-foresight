@@ -28,7 +28,8 @@
 <tr><td>推荐值系数</td><td>预测峰值乘以它。</td><td>默认 1。</td></tr>
 </tbody></table>
 <div data-screenshot="form-capacity">计算参数里的“容量与副本”。</div>
-<h2 id="coefficients">计算参数：资源大盘的推荐系数</h2>
+<h2 id="coefficients">计算参数：两种模式各自的系数</h2>
+<p>编辑页只显示启用中方式的系数：算法预测启用时是“预测模式计算系数”（容量保留系数、推荐值系数、缺口上限）；推荐模式启用时是“推荐模式计算系数”，第一项是<strong>计算口径</strong>（MAX、P90、P95、P99，见<a href="strategies.html#recommend">推荐模式</a>），其余如下表。资源大盘分析这个模块时也用推荐模式的系数。</p>
 <p>下面是大盘推荐 Requests、Limits 和副本数的全部系数。模块填 0 跟随系统设置，括号里是系统默认。</p>
 <table><thead><tr><th>配置项</th><th>含义</th><th>怎么配</th></tr></thead><tbody>
 <tr><td>P90、P95、P99 目标占比（80%、85%、110%）</td><td>推荐后这个百分位的使用量占 Requests 的比例，推荐 Requests = 使用量 ÷ 它。</td><td>占比越小推荐越大。P99 可以大于 100%：短时超出 Requests 由 Limits 承担。</td></tr>
@@ -39,7 +40,7 @@
 <tr><td>保底系数</td><td>大于 0 时，推荐不低于模块填写的 Pod Requests × 它。</td><td>0 关闭。</td></tr>
 </tbody></table>
 <p>三个百分位的合理区间、超配分级、CPU 限流界限、分析周期只在系统设置里改；模块列表的“参数”窗口里能看到它们，标“系统设置”。</p>
-<div data-screenshot="form-coefficients">计算参数里的“计算系数”：资源大盘的 P90、P95、P99 目标占比、持续时间窗口、Requests 余量、Limits 系数和峰值占比上限，填 0 表示跟随系统设置；下面的公式随填写的值变化，“系统”标出还在用系统设置的位置。</div>
+<div data-screenshot="form-coefficients">推荐模式计算系数：计算口径、P90、P95、P99 目标占比、持续时间窗口、Requests 余量、Limits 系数和峰值占比上限，填 0 表示跟随系统设置；下面的公式随填写的值变化。</div>
 <div class="callout"><strong>两个“Limits 系数”不是一回事</strong><p>“CPU、内存 Limits 系数”只影响资源大盘<em>推荐</em>的 Limits。基础信息里的“CPU limit 系数、内存 limit 系数”是准入给新 Pod 设置的 Limits = 推荐 Requests × 系数，见<a href="scaling.html#limit-ratios">Request、Limit 比例与 OOM 地板</a>。</p></div>
 <h2 id="oom-jvm">计算参数：OOM 与 JVM</h2>
 <table><thead><tr><th>配置项</th><th>含义</th><th>默认与怎么配</th></tr></thead><tbody>

@@ -193,6 +193,16 @@ func (s *Service) pinResources(ctx context.Context, m *model.ForecastModule, now
 	if m.Mode == model.ModeRecommend {
 		prevCPU, prevMem = inForce(prevCPU, m.PodCPURequestMilli), inForce(prevMem, m.PodMemoryRequestBytes)
 	}
+	// The recommendation mode that applies nothing shows its calculation as it is: a figure held at an earlier one would not be the calculation of the basis the module chose. The spec is
+	// held for the modes that write it on the Pods (admission and auto), where every change rolls them.
+	if m.Mode == model.ModeRecommend {
+		if rec.CPUMilli.Source == decision.SourceRule {
+			prevCPUAlgo = false
+		}
+		if rec.MemoryBytes.Source == decision.SourceRule {
+			prevMemAlgo = false
+		}
+	}
 	var heldCPU, heldMem bool
 	rec.CPUMilli, heldCPU, detail.Reasons["cpu"] = pinOne(rec.CPUMilli, prevCPU, prevCPUAlgo, bounds.MinCPUMilli, bounds.MaxCPUMilli, now, changedAt, ratio, hold)
 	rec.MemoryBytes, heldMem, detail.Reasons["memory"] = pinOne(rec.MemoryBytes, prevMem, prevMemAlgo, bounds.MinMemoryBytes, bounds.MaxMemoryBytes, now, changedAt, ratio, hold)

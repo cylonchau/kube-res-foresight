@@ -16,6 +16,7 @@ import (
 	"github.com/cylonchau/kube-res-foresight/pkg/forecast"
 	"github.com/cylonchau/kube-res-foresight/pkg/forecastsvc"
 	"github.com/cylonchau/kube-res-foresight/pkg/job/tasks/asyncrun"
+	"github.com/cylonchau/kube-res-foresight/pkg/logger"
 	"github.com/cylonchau/kube-res-foresight/pkg/model"
 	"github.com/cylonchau/kube-res-foresight/pkg/modulecopy"
 	"github.com/gin-gonic/gin"
@@ -792,6 +793,10 @@ func (r *ForecastRouter) Recommend(c *gin.Context) {
 	id, ok := parseUintParam(c, "id")
 	if !ok {
 		return
+	}
+	// a module of the recommendation mode is given a recent calculation first, as the scheduled run gives it one: a recommendation asked for by hand is made of the use as it is now
+	if err := r.Service.RefreshRule(c.Request.Context(), id); err != nil {
+		logger.Warn("calculating for the recommendation mode failed", logger.Int("module", int(id)), logger.Err(err))
 	}
 	rec, detail, err := r.Service.Recommend(c.Request.Context(), id)
 	if err != nil {

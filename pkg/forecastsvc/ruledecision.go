@@ -72,8 +72,13 @@ func ruleRowOf(m *model.ForecastModule, d *DetailOverprovision, at time.Time) *m
 		if r.Resource == overprovision.Memory {
 			scale = 1
 		}
+		// the percentiles kept are the ones the formula is worked out of: of the use held for the sustain window when one is set, so the figures and the formulas agree
+		used := r.Usage
+		if r.Sustained != nil {
+			used = *r.Sustained
+		}
 		return suggested > 0, int64(math.Round(r.Request * scale)), int64(math.Round(suggested * scale)), int64(math.Round(suggestedLimit * scale)),
-			r.Usage.P90, r.Usage.P95, r.Usage.P99, string(r.Status)
+			used.P90, used.P95, used.P99, string(r.Status)
 	}
 	row.CPUSet, row.CPUCurrentMilli, row.CPURecommendedMilli, row.CPULimitMilli, row.CPUP90, row.CPUP95, row.CPUP99, row.CPUStatus = resource(rec.CPU, advice.CPU)
 	row.MemorySet, row.MemoryCurrentBytes, row.MemoryRecommendedBytes, row.MemoryLimitBytes, row.MemoryP90, row.MemoryP95, row.MemoryP99, row.MemoryStatus = resource(rec.Memory, advice.Memory)
@@ -185,6 +190,15 @@ func (s *Service) refreshRule(ctx context.Context, m *model.ForecastModule) erro
 	defer cancel()
 	_, err = s.RuleDecide(readCtx, m.ID)
 	return err
+}
+
+// RefreshRule is refreshRule for a module named by its id (nothing is done for a module of another mode).
+func (s *Service) RefreshRule(ctx context.Context, moduleID uint) error {
+	m, err := s.Modules.Get(ctx, moduleID)
+	if err != nil || m.Mode == model.ModeObserve {
+		return err
+	}
+	return s.refreshRule(ctx, m)
 }
 
 // sameRule says a calculation came out as the one before it: nothing a decision is made of changed.
