@@ -10,7 +10,6 @@ import (
 	"time"
 
 	"github.com/cylonchau/kube-res-foresight/pkg/collector"
-	"github.com/cylonchau/kube-res-foresight/pkg/cost"
 	"github.com/cylonchau/kube-res-foresight/pkg/dao/rdb"
 	"github.com/cylonchau/kube-res-foresight/pkg/model"
 	"github.com/cylonchau/kube-res-foresight/pkg/overprovision"
@@ -518,23 +517,19 @@ func (v vectorFn) QueryVector(_ context.Context, query string, _ time.Time) ([]p
 // metric says which one is missing instead of showing what the platform holds.
 func TestTheResourceTableIsTheRequestsAndLimitsPrometheusAnswers(t *testing.T) {
 	f := opFixture(t)
-	f.svc.NewCostQuerier = func(*model.Datasource) (cost.Querier, error) {
-		return vectorFn(func(q string) []promclient.VectorSample {
-			value := 0.0
-			switch {
-			case strings.Contains(q, "kube_deployment"):
-				value = 4
-			case strings.Contains(q, "k8s_cpu_requests_series{"):
-				value = 16
-			case strings.Contains(q, "k8s_cpu_limits_series{"):
-				value = 24
-			case strings.Contains(q, "k8s_mem_requests_series{"):
-				value = 16 * float64(costGiB)
-			default:
-				return nil
-			}
-			return []promclient.VectorSample{{Value: value}}
-		}), nil
+	inner := f.querier.value
+	f.querier.value = func(query string, ts time.Time) float64 {
+		switch {
+		case strings.Contains(query, "kube_deployment"):
+			return 4
+		case strings.Contains(query, "k8s_cpu_requests_series{"):
+			return 16
+		case strings.Contains(query, "k8s_cpu_limits_series{"):
+			return 24
+		case strings.Contains(query, "k8s_mem_requests_series{"):
+			return 16 * float64(costGiB)
+		}
+		return inner(query, ts)
 	}
 	ctx := context.Background()
 	// nothing declared on the module: no figure, and the table says what to add
@@ -641,18 +636,6 @@ func TestTheRequestsAreReadFromTheTemplateTheModuleBoundAndEveryMetricIsListed(t
 		}
 		return inner(query, ts)
 	}
-	f.svc.NewCostQuerier = func(*model.Datasource) (cost.Querier, error) {
-		return vectorFn(func(q string) []promclient.VectorSample {
-			switch {
-			case strings.Contains(q, "kube_deployment"):
-				return []promclient.VectorSample{{Value: 4}}
-			case strings.Contains(q, "k8s_cpu_requests_series{"):
-				return []promclient.VectorSample{{Value: 16}}
-			}
-			return nil
-		}), nil
-	}
-
 	got, err := f.svc.OverprovisionResources(ctx)
 	require.NoError(t, err)
 	row := got.Rows[0]

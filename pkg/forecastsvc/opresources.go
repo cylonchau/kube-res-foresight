@@ -3,18 +3,16 @@ package forecastsvc
 import (
 	"context"
 	"fmt"
-	"math"
 	"strings"
 	"sync"
 	"time"
 
-	"github.com/cylonchau/kube-res-foresight/pkg/collector"
 	"github.com/cylonchau/kube-res-foresight/pkg/model"
 )
 
-// The CPU and memory requests and limits of each module for the table of the resource dashboard: each is the answer of the Prometheus data source of the module's
-// metric mapping (the kinds k8s_cpu_requests, k8s_cpu_limits, k8s_mem_requests and k8s_mem_limits) to an instant query now. Nothing is taken from the module's
-// own settings or from what the platform stored: a module without such a metric has no figure, and the table says which metric is missing.
+// The CPU and memory requests and limits of one Pod of each module for the table of the resource dashboard, taken the way the analysis of a module takes them, so the two pages
+// agree: the Pod template Kubernetes has, as the operator last reported it, and where there is no recent report the Prometheus data source of the module's metrics (the kinds
+// k8s_cpu_requests, k8s_cpu_limits, k8s_mem_requests and k8s_mem_limits) over the last hour. Nothing is taken from the module's own settings.
 //
 // The table is read module by module and answered as it comes: a request waits a short while and gives every module that has been read, with the others marked as being read;
 // the page asks again until none is. What was read is kept for a few minutes, and a module that is slow to answer holds back its own row only, never the table.
@@ -27,6 +25,8 @@ type ModuleResources struct {
 	MemoryRequest *float64          `json:"memory_request"`
 	MemoryLimit   *float64          `json:"memory_limit"`
 	Errors        map[string]string `json:"errors"`
+	// Sources says where each figure came from: "kubernetes" (the Pod template) or "prometheus".
+	Sources map[string]string `json:"sources"`
 	// Pending is true while the module is still being read and nothing of it is known yet; ReadAt is when the figures were read.
 	Pending bool       `json:"pending,omitempty"`
 	ReadAt  *time.Time `json:"read_at,omitempty"`
@@ -155,7 +155,7 @@ wait:
 			out.Rows[i] = &row
 			continue
 		}
-		out.Rows[i] = &ModuleResources{ModuleID: m.ID, Errors: map[string]string{}, Pending: true}
+		out.Rows[i] = &ModuleResources{ModuleID: m.ID, Errors: map[string]string{}, Sources: map[string]string{}, Pending: true}
 		out.Pending++
 	}
 	return out, nil
@@ -170,7 +170,7 @@ func (s *Service) readModuleResources(ctx context.Context, m *model.ForecastModu
 	readCtx, cancel := context.WithTimeout(ctx, budget)
 	defer cancel()
 	at := s.now()
-	row := &ModuleResources{ModuleID: m.ID, Errors: map[string]string{}}
+	row := &ModuleResources{ModuleID: m.ID, Errors: map[string]string{}, Sources: map[string]string{}}
 	s.moduleResources(readCtx, m, at, row)
 	reads.mu.Lock()
 	defer reads.mu.Unlock()
@@ -179,40 +179,16 @@ func (s *Service) readModuleResources(ctx context.Context, m *model.ForecastModu
 	}
 }
 
-// moduleResources fills the four figures of a module. A metric of the workload level is the sum over the Pods and is divided by the replicas (the module's
-// replicas metric, asked the same way), one of the container level is already of one Pod.
+// resourceWindow is the stretch of Prometheus the figures of a module are read over: the newest point of it is the figure now. An instant query would find nothing for a metric
+// that is sampled rarely (a recording rule, a scrape that is minutes apart).
+const resourceWindow = time.Hour
+
+// moduleResources fills the four figures of a module: from the Pod template of the operator's report, else from Prometheus (see the comment at the top).
 func (s *Service) moduleResources(ctx context.Context, m *model.ForecastModule, at time.Time, row *ModuleResources) {
-	run := &model.AlgorithmRun{ID: m.ID, AllSources: true, Sources: m.Sources, Namespace: m.Namespace, Workload: m.Workload, Service: m.Service, Container: m.Container}
-	replicas := math.NaN()
-	for _, f := range resourceKinds {
-		value, level, err := s.instantOfKind(ctx, run, f.kind, at)
-		if err != nil {
-			row.Errors[f.field] = err.Error()
-			continue
-		}
-		if level == model.PerTotal {
-			if math.IsNaN(replicas) {
-				r, _, rerr := s.instantOfKind(ctx, run, "replicas", at)
-				if rerr != nil || !(r >= 1) {
-					row.Errors[f.field] = "the metric is of the whole workload: the module needs a replicas metric to give one Pod's figure"
-					replicas = 0
-					continue
-				}
-				replicas = r
-			}
-			if replicas < 1 {
-				row.Errors[f.field] = "the metric is of the whole workload: the module needs a replicas metric to give one Pod's figure"
-				continue
-			}
-			// the Pods the sum was made over are not always the ready replicas (see podsOfTotal)
-			unit := "cores"
-			if f.field == "memory_request" || f.field == "memory_limit" {
-				unit = "bytes"
-			}
-			value /= podsOfTotal(value, replicas, unit)
-		}
+	w := s.workloadReplicas(ctx, m, at)
+	set := func(field string, value float64, from string) {
 		v := value
-		switch f.field {
+		switch field {
 		case "cpu_request":
 			row.CPURequest = &v
 		case "cpu_limit":
@@ -222,34 +198,58 @@ func (s *Service) moduleResources(ctx context.Context, m *model.ForecastModule, 
 		case "memory_limit":
 			row.MemoryLimit = &v
 		}
+		row.Sources[field] = from
+	}
+	if w.OK && w.Spec != nil {
+		for field, value := range map[string]float64{"cpu_request": w.Spec.CPURequest, "cpu_limit": w.Spec.CPULimit, "memory_request": w.Spec.MemoryRequest, "memory_limit": w.Spec.MemoryLimit} {
+			if value > 0 {
+				set(field, value, "kubernetes")
+			} else {
+				row.Errors[field] = notInPodSpec
+			}
+		}
+		return
+	}
+	l := s.newLiveLoader(ctx, m, at.Add(-resourceWindow), at)
+	l.only = map[string]bool{"replicas": true}
+	for _, f := range resourceKinds {
+		l.only[f.kind] = true
+	}
+	if w.OK {
+		l.podsHint, l.desired = w.PodsCounted(), w.Desired
+	}
+	l.readLive()
+	for _, f := range resourceKinds {
+		if series := l.get(f.kind); series != nil {
+			if v := lastValue(series.pod); v > 0 {
+				set(f.field, v, "prometheus")
+				continue
+			}
+		}
+		row.Errors[f.field] = l.whyNoFigure(f.kind)
 	}
 }
 
-// instantOfKind asks the data source of the module's source of a kind for its value now; what the query answers (one Pod or all the replicas) comes with it.
-func (s *Service) instantOfKind(ctx context.Context, run *model.AlgorithmRun, kind string, at time.Time) (float64, string, error) {
-	src := run.FirstOfKind(kind)
+// notInPodSpec is the note of a figure the Pod template does not set.
+const notInPodSpec = "the Pod template sets none for it"
+
+// whyNoFigure says why a kind of Requests or Limits gave nothing in a reading: the module has no such metric, its query failed or answered nothing, or a total cannot be divided
+// because the replicas are not known.
+func (l *opLoader) whyNoFigure(kind string) string {
+	src := l.run.FirstOfKind(kind)
 	if src == nil {
-		return 0, "", fmt.Errorf("the module has no %s metric: add it to the module (metric template kind %s)", kind, kind)
+		return fmt.Sprintf("the module has no %s metric and the operator reports no Pod template: add the metric to the display metrics of the module (metric template kind %s)", kind, kind)
 	}
-	setup, err := s.setup(ctx, run, src.Key)
-	if err != nil {
-		return 0, "", err
+	for _, q := range l.live.queries {
+		if q.Key != src.Key {
+			continue
+		}
+		switch {
+		case q.Error != "":
+			return q.Error
+		case q.Per == model.PerTotal:
+			return "the metric is of the whole workload: the module needs a replicas metric to give one Pod's figure"
+		}
 	}
-	q, err := s.vectorQuerierOf(ctx, setup.ds)
-	if err != nil {
-		return 0, "", err
-	}
-	expr, err := collector.RenderMapping(setup.mapping, target(run))
-	if err != nil {
-		return 0, "", err
-	}
-	value, err := scalarOf(ctx, q, strings.TrimSpace(expr), at)
-	if err != nil {
-		return 0, "", err
-	}
-	scale := src.Scale
-	if scale <= 0 {
-		scale = 1
-	}
-	return value * scale, src.PerOf(setup.mapping.Level), nil
+	return "Prometheus has no data for it in the last hour"
 }

@@ -57,8 +57,48 @@ var livePriority = []string{"cpu", "memory", "replicas", "k8s_cpu_requests", "k8
 
 // newLiveLoader is a loader that reads Prometheus, for the window [from, to].
 func (s *Service) newLiveLoader(ctx context.Context, m *model.ForecastModule, from, to time.Time) *opLoader {
-	run := &model.AlgorithmRun{ID: m.ID, AllSources: true, Sources: m.Sources, Namespace: m.Namespace, Workload: m.Workload, Service: m.Service, Container: m.Container}
+	run := &model.AlgorithmRun{ID: m.ID, AllSources: true, Sources: s.withStandIns(ctx, m.Sources), Namespace: m.Namespace, Workload: m.Workload, Service: m.Service, Container: m.Container}
 	return &opLoader{s: s, ctx: ctx, m: m, run: run, from: from, to: to, cache: map[string]*opSeries{}, byKey: map[string]*opSeries{}, live: &liveRead{repMaxAge: costReplicaMaxAge}}
+}
+
+// withStandIns lets a Requests or a Limits that was bound under the CPU or the memory usage be read as what its query asks for. A module with no metric of one of the four kinds
+// that has a second CPU or memory metric whose query reads resource_requests (or resource_limits) is given that metric as the kind, in this reading only: nothing is changed in the
+// module. The first metric of a usage kind is never taken, it is the usage.
+func (s *Service) withStandIns(ctx context.Context, sources []*model.MetricSource) []*model.MetricSource {
+	run := &model.AlgorithmRun{AllSources: true, Sources: sources}
+	out := sources
+	taken := map[string]bool{}
+	for _, want := range []struct{ kind, usage, word string }{
+		{"k8s_cpu_requests", "cpu", "resource_requests"}, {"k8s_cpu_limits", "cpu", "resource_limits"},
+		{"k8s_mem_requests", "memory", "resource_requests"}, {"k8s_mem_limits", "memory", "resource_limits"},
+	} {
+		if run.FirstOfKind(want.kind) != nil {
+			continue
+		}
+		first := run.FirstOfKind(want.usage)
+		for _, src := range run.ActiveSources() {
+			if src.Kind != want.usage || src == first || taken[src.Key] {
+				continue
+			}
+			mapping, err := s.Mappings.GetByID(ctx, src.MappingID)
+			if err != nil || !strings.Contains(strings.ToLower(mapping.Query), want.word) {
+				continue
+			}
+			stand := *src
+			stand.Kind, stand.Purpose = want.kind, model.PurposeDisplay
+			if len(taken) == 0 {
+				out = append([]*model.MetricSource(nil), sources...)
+			}
+			for i := range out {
+				if out[i].Key == src.Key {
+					out[i] = &stand
+				}
+			}
+			taken[src.Key] = true
+			break
+		}
+	}
+	return out
 }
 
 // liveSources are the enabled sources of the module, every one of them (the display ones, the Requests and the Limits, too): the page is made of what the
