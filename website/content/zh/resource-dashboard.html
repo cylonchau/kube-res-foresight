@@ -2,9 +2,9 @@
 <p>在“预测结果 &gt; 资源大盘”里按命名空间或关键词找到模块，进入“模块资源分析”。页面回答三件事：每个 Pod 的 CPU、内存现在用了多少；Requests 与 Limits 是否合适；副本数需要多少。集群级的节点、Pod 总量见<a href="cluster-inventory.html">集群大盘与 Operator 上报</a>。</p>
 <p>本页的图片取自用模拟数据搭建的演示环境（三个模块、一个模拟的 Prometheus 和 Operator 上报），数字只用来说明界面，不代表任何真实负载。</p>
 <div data-screenshot="dashboard-list">资源大盘的模块列表：每个模块一行，显示单 Pod 的 CPU、内存 Requests 与 Limits，点“分析”进入模块资源分析。</div>
-<p>列表里的数是向 Prometheus 现查的，读到一个模块就显示一个：还在读的格子写“读取中”，页面每隔几秒再取一次；一个慢的模块不会挡住别的模块。读不到的格子直接写原因：模块没绑定对应指标是“未配置指标”，查询失败是“读取失败”，鼠标停上去看详细原因。读到的结果保留几分钟。</p>
+<p>模块名称旁标出资源类型（CPU 密集型或内存密集型）。四列数字和模块分析页读法相同：Operator 上报了 Pod 模板时用模板的值，否则查模块的 Prometheus 指标；鼠标停在数字上看来源。读到一个模块就显示一个，还在读的格子写“读取中”。读不到的格子写原因：Pod 模板没写是“未设置”，模块没绑定指标是“未配置指标”，查询失败是“读取失败”，鼠标停上去看详情。读到的结果保留几分钟。</p>
 <table><thead><tr><th>列</th><th>来源</th></tr></thead><tbody>
-<tr><td>CPU Requests、CPU Limits、Memory Requests、Memory Limits</td><td>模块“监控展示指标”里绑定的四个指标（<code>k8s_cpu_requests</code> 等）；指标是全副本合计时除以副本数得到单 Pod 的值。</td></tr>
+<tr><td>CPU Requests、CPU Limits、Memory Requests、Memory Limits</td><td>Operator 上报的 Pod 模板；没有上报时用模块的指标（<code>k8s_cpu_requests</code> 等，近 1 小时的最新值，全副本合计时除以副本数）。</td></tr>
 </tbody></table>
 <p>大盘是只读分析：不预测、不改配置，也不使用平台已存的样本。每个数字都由模块指标来源里写的 PromQL 当场向 Prometheus 查询，再由平台计算；某个指标超时或没有数据时，页面标出原因，其余部分照常显示。</p>
 <h2 id="sources">使用量、当前配置、推荐值：三者分开</h2>

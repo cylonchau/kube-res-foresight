@@ -25,12 +25,13 @@
 <h2 id="recommend">推荐模式</h2>
 <p>不预测，只按实际使用量用固定公式计算。数据来自 Prometheus，口径和资源大盘一致（见<a href="resource-dashboard.html">资源大盘</a>）。</p>
 <h3 id="recommend-flow">计算流程</h3>
-<ol><li>后台任务（默认每 10 分钟，可在任务中心调整）读模块在推荐周期内单个 Pod 的 CPU、内存使用量，得出 P90、P95、P99；设了持续时间窗口时，用持续这么久的使用量。</li><li>按模块选的<strong>计算口径</strong>算单个 Pod 的 Requests：<code>需要 = 该百分位使用量 ÷ 它的目标占比 ×（1 + 余量）</code>。MAX 把 P90、P95、P99 各算一次，取最大的一个。</li><li>发生过 OOM（内存）或 CPU 限流时不低于安全地板；MAX 口径下超配的资源不会推荐高于现状，不足的不会推荐低于现状。结果按可读的步长取整。</li><li><code>Limits = max(推荐 Requests, P99 使用量 × Limits 系数)</code>。</li><li>推荐副本数 = 全部 Pod 使用量之和按同一口径除以单个 Pod 的 Requests，并过 Limits 护栏，落在模块的最小、最大副本数内。</li><li>结果连同百分位、公式存进数据库；模块运行时生成推荐，Operator 和准入读它。手动点“立即计算”或手动生成推荐时先算一次最新的。</li></ol>
+<ol><li>后台任务（默认每 10 分钟，可在任务中心调整）读模块在推荐周期内单个 Pod 的 CPU、内存使用量，得出 P90、P95、P99；设了持续时间窗口时，用持续这么久的使用量。</li><li>按模块选的<strong>计算口径</strong>算单个 Pod 的 Requests：<code>需要 = 该百分位使用量 ÷ 它的目标占比 ×（1 + 余量）</code>。MAX 把 P90、P95、P99 各算一次，取最大的一个。</li><li>发生过 OOM（内存）或 CPU 限流时不低于安全地板；MAX 口径下超配的资源不会推荐高于现状，不足的不会推荐低于现状。结果按可读的步长取整。</li><li><code>Limits = max(推荐 Requests, P99 使用量 × Limits 系数)</code>。</li><li>推荐副本数 = 全部 Pod 使用量之和按同一口径除以单个 Pod 的 Requests，并过 Limits 护栏，落在模块的最小、最大副本数内。</li><li>每个周期保存 P90、P95、P99、MAX 四种结果，模块所选口径标为“采用”；模块运行时按采用的结果生成推荐，Operator 和准入读它。手动点“立即计算”或手动生成推荐时先算一次最新的。字段、取值优先级和失效规则见<a href="recommendation-mode.html">推荐模式的记录与决策</a>。</li></ol>
 <h3 id="recommend-basis">计算口径</h3>
 <table><thead><tr><th>口径</th><th>推荐值由什么得出</th></tr></thead><tbody>
 <tr><td>MAX（默认）</td><td>P90、P95、P99 三个需求里最大的一个；副本数取三者要求最多的。</td></tr>
 <tr><td>P90 / P95 / P99</td><td>只按这一个百分位和它的目标占比；Limits 和副本数用同一个口径。</td></tr>
 </tbody></table>
+<p>百分位取自模块的<strong>统计时间窗口</strong>：可选最近 1、7、15、30 天，不选时跟随系统参数“推荐分析周期”。改口径或窗口后，旧结果不再采用，下一次计算用新设置。</p>
 <h3 id="recommend-uncertain">算不准、算不出时</h3>
 <ul><li>数据覆盖不够或读取不完整时结果标为“不确定”：<strong>照样显示算出的数</strong>，推荐标“仅展示”，Operator 和准入都不执行。</li><li>一次可用的计算都没有（还没算过、超过 30 分钟、刚改过口径）：CPU、内存、副本数保持现状，不用降级默认值顶替，推荐里写明原因。发生过 OOM 的内存地板照常生效。</li></ul>
 <h3 id="field-mapping">两种模式的字段对应</h3>

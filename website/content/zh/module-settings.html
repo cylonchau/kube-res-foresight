@@ -1,11 +1,11 @@
 <h2 id="where">配置在哪里，怎么看生效值</h2>
-<p>在“模块管理 &gt; 模块列表”里新建或编辑模块。编辑页分四组：<strong>基础配置</strong>、<strong>计算参数</strong>、<strong>安全边界</strong>、<strong>模块策略</strong>；运行模式在基础信息里选。模块列表的操作栏有“参数”按钮，不进入编辑页就能按分组看到每项参数当前的生效值、单位、来源（本模块、系统设置或未设置）和含义。</p>
+<p>在“模块管理 &gt; 模块列表”里新建或编辑模块。编辑页分四组：<strong>基础配置</strong>、<strong>计算参数</strong>、<strong>扩缩容保护与降级</strong>、<strong>模块策略</strong>；运行模式在基础信息里选。模块列表的操作栏有“参数”按钮，不进入编辑页就能按分组看到每项参数当前的生效值、单位、来源（本模块、系统设置或未设置）和含义。</p>
 <p>本页的图片取自用模拟数据搭建的演示环境（三个模块、一个模拟的 Prometheus 和 Operator 上报），数字只用来说明界面，不代表任何真实负载。</p>
 <div data-screenshot="module-list">模块列表：每个模块一行，“决策方式”一列写明现在由什么决定副本数和资源；操作栏有编辑、删除、克隆、需求和参数。</div>
 <div data-screenshot="module-params">“参数”窗口：按分组列出每项参数的当前生效值、来源（本模块、系统设置或未设置）和含义，只读。</div>
 <p>大多数计算系数填 0 表示“跟随系统设置”（系统管理 &gt; 系统设置 &gt; 资源分析与推荐）。需要整体调整时改系统设置，某个模块要特殊对待时才在模块里单独填。</p>
 <h2 id="quick-start">一次配置的顺序</h2>
-<ol><li><strong>工作负载与指标。</strong>填命名空间、Kind、名称；在“算法计算指标”里选 CPU、内存等指标模板，在“监控展示指标”里选 Requests、Limits 等只展示的指标，模板由<a href="metrics.html">指标接入</a>里的数据源与指标模板提供。</li><li><strong>运行模式。</strong>先选 Observe 或 Recommend，看资源大盘的结果是否可信，再考虑 Admission 或 Auto。</li><li><strong>计算参数。</strong>多数模块保持默认即可；有明确的余量要求时再改系数。</li><li><strong>安全边界。</strong>至少填最小、最大副本数；要限制动作快慢时填调整节奏。</li><li><strong>模块策略。</strong>需要时再加时间周期、指标触发或固定副本数。</li><li><strong>回到资源大盘</strong>，在“计算依据”里确认每个数字用的是你设的系数。</li></ol>
+<ol><li><strong>工作负载与指标。</strong>填命名空间、Kind、名称；在“算法计算指标”里选 CPU、内存等指标模板，在“监控展示指标”里选 Requests、Limits 等只展示的指标，模板由<a href="metrics.html">指标接入</a>里的数据源与指标模板提供。</li><li><strong>运行模式。</strong>先选 Observe 或 Recommend，看资源大盘的结果是否可信，再考虑 Admission 或 Auto。</li><li><strong>计算参数。</strong>多数模块保持默认即可；有明确的余量要求时再改系数。</li><li><strong>扩缩容保护。</strong>至少填最小、最大副本数；按工作负载大小调整时间窗口限额、步长和冷却。</li><li><strong>模块策略。</strong>需要时再加时间周期、指标触发或固定副本数。</li><li><strong>回到资源大盘</strong>，在“计算依据”里确认每个数字用的是你设的系数。</li></ol>
 <h2 id="base">基础配置</h2>
 <table><thead><tr><th>配置项</th><th>含义</th><th>怎么配</th></tr></thead><tbody>
 <tr><td>名称、命名空间、Kind、工作负载</td><td>这个模块管哪个工作负载。命名空间、Kind、名称合起来不能重复。</td><td>Kind 支持 Deployment、StatefulSet、DaemonSet。</td></tr>
@@ -29,7 +29,7 @@
 </tbody></table>
 <div data-screenshot="form-capacity">计算参数里的“容量与副本”。</div>
 <h2 id="coefficients">计算参数：两种模式各自的系数</h2>
-<p>编辑页只显示启用中方式的系数：算法预测启用时是“预测模式计算系数”（容量保留系数、推荐值系数、缺口上限）；推荐模式启用时是“推荐模式计算系数”，第一项是<strong>计算口径</strong>（MAX、P90、P95、P99，见<a href="strategies.html#recommend">推荐模式</a>），其余如下表。资源大盘分析这个模块时也用推荐模式的系数。</p>
+<p>编辑页只显示启用中方式的系数：算法预测启用时是“预测模式计算系数”（容量保留系数、推荐值系数、缺口上限）；推荐模式启用时是“推荐模式计算系数”，前两项是<strong>计算口径</strong>（MAX、P90、P95、P99）和<strong>统计时间窗口</strong>（跟随系统，或最近 1、7、15、30 天），见<a href="strategies.html#recommend">推荐模式</a>，其余如下表。资源大盘分析这个模块时也用推荐模式的系数。</p>
 <p>下面是大盘推荐 Requests、Limits 和副本数的全部系数。模块填 0 跟随系统设置，括号里是系统默认。</p>
 <table><thead><tr><th>配置项</th><th>含义</th><th>怎么配</th></tr></thead><tbody>
 <tr><td>P90、P95、P99 目标占比（80%、85%、110%）</td><td>推荐后这个百分位的使用量占 Requests 的比例，推荐 Requests = 使用量 ÷ 它。</td><td>占比越小推荐越大。P99 可以大于 100%：短时超出 Requests 由 Limits 承担。</td></tr>
@@ -51,18 +51,22 @@
 <tr><td>JVM 堆压力阈值</td><td>堆已用 ÷ 堆上限超过它视为堆压力：动态约束里多一项“JVM 堆”副本约束，指标触发的缩容退出比较，也可以直接用“JVM 堆占用率”作触发指标。看的是 Used，不看 Committed（Committed 只是 JVM 向系统预留的内存）。</td><td>默认 0.85；0 关闭，需要同时绑定 jvm_heap_used 和 jvm_heap_max 两个指标，没有它们时这条规则不起作用。</td></tr>
 </tbody></table>
 <div data-screenshot="form-oom">计算参数里的“OOM 保护”：OOM 保护系数、回溯天数、是否让 OOM 扣算法评分，以及 OOM 计算系数。</div>
-<h2 id="bounds">安全边界</h2>
-<table><thead><tr><th>配置项</th><th>含义</th><th>怎么配</th></tr></thead><tbody>
-<tr><td>最小、最大副本数</td><td>所有策略给出的结果最后都要落在这个区间，永远在最后一步。最大副本数是允许扩容到的唯一上限，没有“硬上限”，也没有会自己抬高的上限。</td><td>至少填最大副本数；不填就没有这一侧的限制。</td></tr>
-
+<h2 id="bounds">扩缩容保护与降级</h2>
+<table><thead><tr><th>配置项</th><th>含义</th><th>默认与怎么配</th></tr></thead><tbody>
+<tr><td>最小、最大副本数</td><td>副本数唯一的上下限，任何来源给出的结果都落在其间。</td><td>至少填最大副本数；0 表示这一侧不限制。</td></tr>
+<tr><td>时间窗口（秒）</td><td>累计限额按多长时间计算，向前滑动。</td><td>默认 600，范围 60–86400。</td></tr>
+<tr><td>窗口内最多增加、最多减少</td><td>一个时间窗口内同一方向所有动作累计能调整的副本数。</td><td>默认增加 10、减少 2。大模块按实际需要调高。</td></tr>
+<tr><td>单次最小调整量</td><td>少于这个数量的变化不做；把副本数调回上下限除外。</td><td>默认 1。不能大于步长和窗口限额。</td></tr>
+<tr><td>扩容、缩容单次最大步长</td><td>一次动作最多增减几个副本。</td><td>0 不另设限制，仍受时间窗口限制。</td></tr>
+<tr><td>扩容、缩容冷却（秒）</td><td>距上一次扩缩容动作至少隔多久。</td><td>0 不设。缩容 300 秒是常见起点。</td></tr>
 <tr><td>CPU、内存的最小、最大值</td><td>推荐的 Requests 不会越过它。</td><td>按节点规格和业务底线填。</td></tr>
-<tr><td>扩容、缩容单次最多增减，扩容、缩容冷却</td><td>一次动作最多动几个副本、同方向动作的间隔。限制动作快慢，不限制数量上下限。</td><td>0 不限制。缩容单次 1 个是常见的稳健起点。</td></tr>
-<tr><td>推荐有效期（900 秒）、算法最低评分</td><td>一份推荐多久内可用；评分低于它的算法不被采用。</td><td>过短时推荐会在下一轮预测前过期。</td></tr>
-<tr><td>降级 CPU、内存、副本数</td><td>预测不可用时的默认值，经过上面的边界。</td><td>可选；不填则保持原值。</td></tr>
+<tr><td>推荐有效期（900 秒）、算法最低评分</td><td>一份推荐多久内可用；评分低于它的算法不被采用。</td><td>过短时推荐会在下一轮计算前过期。</td></tr>
+<tr><td>降级 CPU、内存、副本数</td><td>预测不可用时的默认值。</td><td>可选；不填则保持原值。</td></tr>
 <tr><td>恢复观察周期数（2）</td><td>降级恢复后要连续健康这么多个周期才解除。</td><td>避免在异常边缘频繁切换。</td></tr>
 </tbody></table>
-<div data-screenshot="form-bounds">安全边界里的“副本边界”：最小、最大副本数和最大副本数方式，下面一行写出当前设置的结果。</div>
-<div data-screenshot="form-pace">“副本调整节奏”：扩容、缩容每次最多增减的个数和冷却时间。</div>
+<p>限制怎样依次生效见<a href="scaling.html#protection">准入与伸缩</a>。</p>
+<div data-screenshot="form-bounds">副本边界：最小、最大副本数，下面写出当前设置的结果和各项限制的生效顺序。</div>
+<div data-screenshot="form-pace">扩缩容保护：步长、冷却、时间窗口限额和最小调整量，下面几行按填写的值写出两个方向的限制。</div>
 <h2 id="run-mode">运行模式</h2>
 <table><thead><tr><th>模式</th><th>资源推荐</th><th>改 Requests / Limits 和节点池</th><th>改副本数</th></tr></thead><tbody>
 <tr><td>仅观察</td><td>不给出推荐</td><td>不改</td><td>不改</td></tr>
@@ -73,9 +77,10 @@
 <p>准入和自动要系统设置里对应的开关打开才生效；模块的任何调整都受它的运行模式约束，运行模式不允许的事平台不会做。</p>
 <h2 id="strategies">决策方式与策略</h2>
 <p>算法预测、推荐模式，以及时间周期、指标触发、固定副本数三种策略，一次只启用一种，每种只显示自己的参数，见<a href="strategies.html">决策方式与策略</a>。</p>
-<h2 id="node-pool">节点池</h2>
-<p>在“节点池”一节打开“推荐节点池”，平台会按这个模块单个 Pod 的 CPU、内存推荐适合的节点池，和 CPU、内存、副本数一起展示；节点池在“节点池管理”里配置，见<a href="node-pools.html">节点池管理</a>。</p>
-<div data-screenshot="form-nodepool">节点池：打开推荐后，下面一行按当前运行模式说明会不会真的调到推荐的池子。</div>
+<h2 id="node-pool">资源类型与节点池推荐</h2>
+<p><strong>资源类型</strong>可选自动识别、CPU 密集型、内存密集型。自动识别按推荐的单个 Pod 判断：每核内存（GiB）达到系统参数 <code>analysis.node_memory_heavy_gib_per_core</code>（默认 4）为内存密集型。资源大盘的模块列表在名称旁显示它。</p>
+<p><strong>节点池推荐</strong>启用后，推荐按资源类型匹配节点池，节点池在“节点池管理”里配置，见<a href="node-pools.html">节点池管理</a>。</p>
+<div data-screenshot="form-nodepool">资源类型与节点池推荐：下面一行按当前运行模式说明会不会真的调到推荐的池子。</div>
 <h2 id="example">示例：一个 12 副本的 Deployment</h2>
 <p>单 Pod Requests 4 核、6 GiB，Limits 8 核、16 GiB。目标：先观察，再逐步收紧。</p>
 <table><thead><tr><th>步骤</th><th>配置</th><th>在资源大盘上看到什么</th></tr></thead><tbody>

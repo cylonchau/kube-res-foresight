@@ -1,6 +1,11 @@
 <h2 id="replicas">Let the Operator adjust replicas</h2>
-<p>Configure the target workload, replica bounds, step limits, and cooldowns. Auto requires authorization at both module and global levels before the Operator applies valid advice.</p>
+<p>Configure the target workload, replica bounds and the <a href="#protection">scaling protection</a>. Auto requires authorization at both module and global levels before the Operator applies valid advice.</p>
 <p>Manage everything on the platform modules: the operator reads them and writes the replicas, and creates no resource of its own in the cluster. A target has exactly one replica owner.</p>
+<h2 id="protection">Scaling protection</h2>
+<p>Every action of the operator passes these limits in turn, without exception: forecasts, recommendations, time periods, metric triggers, urgent scale-ups, the fallback, the decisions after an outage, and corrections back into the bounds.</p>
+<ol><li><strong>Scaling down needs every replica Ready</strong> (not above the maximum).</li><li><strong>Cooldown:</strong> nothing moves until enough time has passed since the last scaling action.</li><li><strong>Step:</strong> one action adds or removes at most the set number.</li><li><strong>Time window:</strong> within any window the replicas added, or removed, stay within the limit; once used up, the next change waits for the oldest to leave the window.</li><li><strong>Least change:</strong> smaller changes are not made, except back into the bounds.</li></ol>
+<p>The operator remembers its actions within the window; the platform also counts them from the execution records and sends the count with the decision, and the larger of the two counts, so a restart or a change of leader gives no new allowance.</p>
+<p>The flag <code>--state-file</code> writes the module settings, the last decisions and the actions of the window to a mounted file and reads them back after a container restart; the manifests put it on the same emptyDir as the report queue.</p>
 <h2 id="one-controller">One replica owner per target</h2>
 <p>Do not let the Operator, HPA, KEDA, or duplicate scalers write the same workload. Stop the previous controller and release ownership before reviewing the new controller in Observe.</p>
 <h2 id="admission">Apply resource advice to new Pods</h2>
