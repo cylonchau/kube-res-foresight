@@ -153,6 +153,7 @@ func (r *ForecastRouter) CreateModule(c *gin.Context) {
 		FixedReplicasEnabled: req.FixedReplicasEnabled == nil && req.FixedReplicas > 0 || req.FixedReplicasEnabled != nil && *req.FixedReplicasEnabled,
 		PeriodsEnabled:       req.PeriodsEnabled != nil && *req.PeriodsEnabled, TriggersEnabled: req.TriggersEnabled != nil && *req.TriggersEnabled,
 		NodePoolEnabled: req.NodePoolEnabled != nil && *req.NodePoolEnabled, RecCaliber: req.RecCaliber,
+		RecWindowMinutes: req.RecWindowMinutes, ResourceClass: req.ResourceClass,
 		DecisionSource: decisionSourceOf(req.DecisionSource),
 		Namespace:      strings.TrimSpace(req.Namespace), WorkloadKind: req.WorkloadKind, Workload: strings.TrimSpace(req.Workload), Service: req.Service, Container: req.Container,
 		LookbackHours: req.LookbackHours, HorizonMinutes: req.HorizonMinutes, MaxFillSteps: req.MaxFillSteps,
@@ -248,6 +249,7 @@ func applyModuleUpdate(m *model.ForecastModule, req *apis.ModuleUpdateReq) {
 	set(&m.ReplicaMode, req.ReplicaMode)
 	set(&m.CapacityMode, req.CapacityMode)
 	set(&m.RecCaliber, req.RecCaliber)
+	set(&m.ResourceClass, req.ResourceClass)
 	if req.Description != nil {
 		m.Description = *req.Description
 	}
@@ -292,6 +294,7 @@ func applyModuleUpdate(m *model.ForecastModule, req *apis.ModuleUpdateReq) {
 		&m.OOMLookbackDays: req.OOMLookbackDays, &m.RecoverCycles: req.RecoverCycles, &m.RecSustainMinutes: req.RecSustainMinutes,
 		&m.ScaleUpMaxStep: req.ScaleUpMaxStep, &m.ScaleDownMaxStep: req.ScaleDownMaxStep,
 		&m.ScaleUpCooldownSeconds: req.ScaleUpCooldownSeconds, &m.ScaleDownCooldownSeconds: req.ScaleDownCooldownSeconds,
+		&m.RecWindowMinutes:   req.RecWindowMinutes,
 		&m.ScaleWindowSeconds: req.ScaleWindowSeconds, &m.ScaleWindowMaxUp: req.ScaleWindowMaxUp, &m.ScaleWindowMaxDown: req.ScaleWindowMaxDown, &m.ScaleMinStep: req.ScaleMinStep,
 	} {
 		if src != nil {

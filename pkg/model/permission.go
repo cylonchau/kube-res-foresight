@@ -43,7 +43,7 @@ func IsPlatformRoute(code string) bool {
 	if code == "system_coins" || retiredMenuCodes[code] {
 		return false
 	}
-	for _, module := range []string{"system", "authorization", "task-center", "datasource", "forecast", "forecast-modules", "resource-analysis", "forecast-results", "forecast-actions", "monitoring", "ai-config"} {
+	for _, module := range []string{"system", "authorization", "task-center", "datasource", "forecast", "forecast-modules", "resource-analysis", "forecast-results", "recommendation-mode", "forecast-actions", "monitoring", "ai-config"} {
 		if code == module || strings.HasPrefix(code, module+"_") {
 			return true
 		}

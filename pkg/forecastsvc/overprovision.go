@@ -1011,7 +1011,7 @@ func (s *Service) OverprovisionDetail(ctx context.Context, moduleID uint, window
 		label = "custom"
 	} else {
 		if windowMinutes == 0 {
-			windowMinutes = s.OverprovisionBaseline(ctx)
+			windowMinutes = s.recMinutes(ctx, m)
 		}
 		w, ok := overprovision.WindowByMinutes(windowMinutes)
 		if !ok {
@@ -1029,7 +1029,7 @@ func (s *Service) OverprovisionDetail(ctx context.Context, moduleID uint, window
 	}
 	// the recommendation has a period of its own: when it is longer than the window of the page it is read apart (the window would be read in a coarser step to
 	// reach it), and when it is not the window's own series is cut to it
-	recMinutes := s.OverprovisionBaseline(ctx)
+	recMinutes := s.recMinutes(ctx, m)
 	recLoader := l
 	var wg sync.WaitGroup
 	if recMinutes > windowMinutes {
@@ -1051,7 +1051,7 @@ func (s *Service) OverprovisionDetail(ctx context.Context, moduleID uint, window
 	} else if replicas > 0 {
 		// Prometheus counts the Pods that exist, and during a rollout that is the old ones and the new ones: a figure far above what the period usually had is not the replicas
 		// of the workload, and a recommendation made from it would take replicas away that are needed
-		if stable, ok := l.stableReplicas(to.Add(-time.Duration(s.OverprovisionBaseline(ctx)) * time.Minute).Unix()); ok && replicas >= stable+2 && float64(replicas) > 1.25*float64(stable) {
+		if stable, ok := l.stableReplicas(to.Add(-time.Duration(recMinutes) * time.Minute).Unix()); ok && replicas >= stable+2 && float64(replicas) > 1.25*float64(stable) {
 			latest, replicas, repFrom = replicas, stable, "estimated"
 		}
 	}

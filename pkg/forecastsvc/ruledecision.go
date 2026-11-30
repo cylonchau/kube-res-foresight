@@ -167,6 +167,8 @@ func (s *Service) RuleCurrent(ctx context.Context, m *model.ForecastModule) (*mo
 		return nil, fmt.Sprintf("the newest calculation of the fixed formula is %s old, older than %s", s.now().Sub(last.CheckedAt).Round(time.Minute), RuleMaxAge)
 	case last.Caliber != m.RecCaliber:
 		return nil, "the basis of the module changed after the newest calculation: the next calculation uses the new one"
+	case last.Period != periodLabel(s.recMinutes(ctx, m)):
+		return nil, "the statistics window of the module changed after the newest calculation: the next calculation uses the new one"
 	case !last.Certain:
 		return last, "the newest calculation of the fixed formula is not certain: " + last.Caution
 	}
@@ -183,7 +185,7 @@ func (s *Service) refreshRule(ctx context.Context, m *model.ForecastModule) erro
 	if err != nil {
 		return err
 	}
-	if last != nil && last.Caliber == m.RecCaliber && s.now().Sub(last.CheckedAt) < RuleMaxAge/2 {
+	if last != nil && last.Caliber == m.RecCaliber && last.Period == periodLabel(s.recMinutes(ctx, m)) && s.now().Sub(last.CheckedAt) < RuleMaxAge/2 {
 		return nil
 	}
 	readCtx, cancel := context.WithTimeout(ctx, adviceModuleTimeout)
@@ -206,31 +208,42 @@ func sameRule(a, b *model.RuleDecision) bool {
 	return a.ReplicasSet == b.ReplicasSet && a.CurrentReplicas == b.CurrentReplicas && a.RecommendedReplicas == b.RecommendedReplicas &&
 		a.CPUSet == b.CPUSet && a.CPURecommendedMilli == b.CPURecommendedMilli && a.CPUCurrentMilli == b.CPUCurrentMilli &&
 		a.MemorySet == b.MemorySet && a.MemoryRecommendedBytes == b.MemoryRecommendedBytes && a.MemoryCurrentBytes == b.MemoryCurrentBytes &&
-		a.Certain == b.Certain && a.Mode == b.Mode && a.Caliber == b.Caliber
+		a.Certain == b.Certain && a.Mode == b.Mode && a.Caliber == b.Caliber && a.Period == b.Period
 }
 
 // RuleDecide makes the calculation of the fixed formula for a module now, from Prometheus (the same reading as the dashboard) and the Pod spec from Kubernetes, and stores it. A calculation
-// that came out as the newest stored one is not stored again: the newest one is marked as checked now.
+// that came out as the newest stored one is not stored again: the newest one is marked as checked now. For a module of the recommendation mode every call is also a cycle of its history:
+// the results at every basis and the record of how it went are kept (see storeCycle).
 func (s *Service) RuleDecide(ctx context.Context, moduleID uint) (*model.RuleDecision, error) {
 	m, err := s.Modules.Get(ctx, moduleID)
 	if err != nil {
 		return nil, err
 	}
+	started, minutes := s.now(), s.recMinutes(ctx, m)
 	d, err := s.OverprovisionDetail(ctx, moduleID, 0, time.Time{}, time.Time{})
 	if err != nil {
+		s.failedCycle(ctx, m, minutes, started, err)
 		return nil, err
 	}
 	row := ruleRowOf(m, d, s.now())
-	if last, err := s.Rules.Latest(ctx, moduleID); err != nil {
+	last, err := s.Rules.Latest(ctx, moduleID)
+	if err != nil {
 		return nil, err
-	} else if last != nil && sameRule(last, row) {
+	}
+	if last != nil && sameRule(last, row) {
 		if err := s.Rules.Touch(ctx, last.ID, row.CheckedAt); err != nil {
 			return nil, err
 		}
 		last.CheckedAt = row.CheckedAt
+		if err := s.storeCycle(ctx, m, d, last, minutes, started); err != nil {
+			return nil, err
+		}
 		return last, nil
 	}
 	if err := s.Rules.Create(ctx, row); err != nil {
+		return nil, err
+	}
+	if err := s.storeCycle(ctx, m, d, row, minutes, started); err != nil {
 		return nil, err
 	}
 	return row, nil
@@ -283,6 +296,9 @@ func (s *Service) RuleDecideAll(ctx context.Context) (int, error) {
 	wg.Wait()
 	if _, err := s.Rules.Prune(ctx, now.Add(-ruleRetention), 5000); err != nil {
 		failed = append(failed, "pruning: "+err.Error())
+	}
+	if err := s.pruneResults(ctx); err != nil {
+		failed = append(failed, "pruning the results: "+err.Error())
 	}
 	if len(failed) > 0 {
 		return done, errors.New(strings.Join(failed, "; "))

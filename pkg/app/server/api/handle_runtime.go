@@ -121,6 +121,8 @@ type OperatorDecision struct {
 	// Urgent says the replicas come from the load measured now, because the forecast was behind it. The cooldown, the step and the time window of the module hold for it
 	// as for any other change.
 	Urgent bool `json:"urgent,omitempty"`
+	// Calculation is set for a decision made of the recommendation mode: the basis it was calculated at and the cycle that last confirmed it.
+	Calculation *OperatorCalculation `json:"calculation,omitempty"`
 	// MinReplicas is the floor and MaxReplicas the most the module may be scaled out to: the two bounds of the module, nothing else. The operator refuses a decision outside them.
 	MinReplicas int `json:"min_replicas,omitempty"`
 	MaxReplicas int `json:"max_replicas,omitempty"`
@@ -132,6 +134,12 @@ type OperatorDecision struct {
 	// PodSpec is what the module asks the operator to put on the Pod template of the workload besides the replicas: the CPU and memory Requests (and the Limits the module
 	// manages) and the Node Selector of the recommended node pool. It is there only for a module in auto mode; an operator that is not set to adjust the Pod spec ignores it.
 	PodSpec *OperatorPodSpec `json:"pod_spec,omitempty"`
+}
+
+// OperatorCalculation says which calculation of the recommendation mode a decision is made of.
+type OperatorCalculation struct {
+	Caliber string    `json:"caliber"`
+	CycleAt time.Time `json:"cycle_at"`
 }
 
 // OperatorPodSpec is the Pod spec of the recommendation as the operator is to write it. A figure that is 0 is left as the workload has it.
@@ -283,6 +291,9 @@ func (r *RuntimeRouter) Decision(c *gin.Context) {
 	out.Reason = storedDetail(rec).Replicas.Reason
 	out.Algorithm, out.Score = rec.Algorithm, rec.Score
 	out.Urgent = rec.Urgent
+	if rec.RuleCycleAt != nil {
+		out.Calculation = &OperatorCalculation{Caliber: rec.RuleCaliber, CycleAt: rec.RuleCycleAt.UTC()}
+	}
 	out.MinReplicas, out.MaxReplicas = m.MinReplicas, m.MaxReplicas
 	out.PodSpec = r.podSpecOf(c.Request.Context(), m, rec)
 	if err := r.scalingSoFar(c.Request.Context(), m, &out); err != nil {

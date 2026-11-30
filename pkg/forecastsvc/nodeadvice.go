@@ -7,15 +7,15 @@ import (
 
 	"github.com/cylonchau/kube-res-foresight/pkg/model"
 	"github.com/cylonchau/kube-res-foresight/pkg/nodepool"
-	"github.com/cylonchau/kube-res-foresight/pkg/timing"
 )
 
 // NodeAdvice is the kind of node the Pod of a module suits, beside the recommendation of the resource dashboard: from the CPU and memory the recommendation asks of one Pod (the use it was
 // worked out of, at the basis of the module). A Pod with a lot of memory for its CPU suits memory-intensive nodes, else CPU-intensive ones; with node pools configured, the pool whose
 // nodes the Pod fills best is named too.
 type NodeAdvice struct {
-	// Kind is model.NodePoolCPU or model.NodePoolMemory.
+	// Kind is model.NodePoolCPU or model.NodePoolMemory; Set says it is the resource class set on the module, else it is worked out of the Pod.
 	Kind string `json:"kind"`
+	Set  bool   `json:"set"`
 	// GiBPerCore is the memory of the recommended Pod over its CPU, Threshold the ratio from which a Pod counts as memory-intensive (a system parameter).
 	GiBPerCore  float64 `json:"gib_per_core"`
 	Threshold   float64 `json:"threshold"`
@@ -37,11 +37,9 @@ func (s *Service) nodeAdviceOf(ctx context.Context, m *model.ForecastModule, rec
 	if cores <= 0 || bytes <= 0 {
 		return nil
 	}
-	out := &NodeAdvice{Kind: model.NodePoolCPU, GiBPerCore: bytes / (1 << 30) / cores, Threshold: float64(s.Count(ctx, timing.OPNodeMemoryHeavy)),
-		CPUMilli: int64(math.Ceil(cores * 1000)), MemoryBytes: int64(math.Ceil(bytes)), Caliber: m.RecCaliber}
-	if out.GiBPerCore >= out.Threshold {
-		out.Kind = model.NodePoolMemory
-	}
+	out := &NodeAdvice{GiBPerCore: bytes / (1 << 30) / cores, Threshold: s.memoryHeavyFrom(ctx),
+		CPUMilli: int64(math.Ceil(cores * 1000)), MemoryBytes: int64(math.Ceil(bytes)), Caliber: m.RecCaliber, Set: m.ResourceClass != ""}
+	out.Kind = resourceClass(m, out.CPUMilli, out.MemoryBytes, out.Threshold)
 	if s.NodePools != nil {
 		pools, err := s.NodePools.Enabled(ctx)
 		if err != nil {
@@ -50,7 +48,7 @@ func (s *Service) nodeAdviceOf(ctx context.Context, m *model.ForecastModule, rec
 		}
 		for _, p := range pools {
 			if p.Cluster == "" || p.Cluster == m.Cluster {
-				choice := nodepool.Pick(pools, m.Cluster, nodepool.Demand{CPUMilli: out.CPUMilli, MemoryBytes: out.MemoryBytes})
+				choice := nodepool.Pick(pools, m.Cluster, nodepool.Demand{CPUMilli: out.CPUMilli, MemoryBytes: out.MemoryBytes, Class: out.Kind})
 				out.Pools = &choice
 				break
 			}

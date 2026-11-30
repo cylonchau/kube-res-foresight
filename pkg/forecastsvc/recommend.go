@@ -927,6 +927,10 @@ func (s *Service) decide(ctx context.Context, moduleID uint, failed map[string]s
 	}
 	// the recommendation says which calculation it considered, taken or outranked (the detail says which fields it took)
 	row.RuleDecisionID = ruleDetail.DecisionID
+	if ruleRow != nil && ruleRow.ID == row.RuleDecisionID {
+		at := ruleRow.CheckedAt
+		row.RuleCaliber, row.RuleCycleAt = model.CaliberName(ruleRow.Caliber), &at
+	}
 	row.DecisionMode = detail.DecisionMode
 	if ruleRow != nil && ruleWhy != "" {
 		row.Advisory, row.AdvisoryReason = true, clip(ruleWhy, 400)

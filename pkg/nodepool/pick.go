@@ -14,6 +14,9 @@ type Demand struct {
 	CPUMilli    int64
 	MemoryBytes int64
 	GPU         int
+	// Class is the resource class of the module (model.ResourceClassCPU or ResourceClassMemory): only pools of that kind are recommended, and general pools when none of them fits.
+	// "" considers every pool that is not for GPUs.
+	Class string
 }
 
 // Fit is how a Pod fills the nodes of one pool: how many Pods one node holds, and how much of its CPU and memory (and GPUs) they take.
@@ -39,13 +42,39 @@ type Choice struct {
 
 func gib(b int64) float64 { return float64(b) / (1 << 30) }
 
-// Pick chooses the pool of the cluster whose nodes the Pod of the demand fills best. A pool that is switched off, in another cluster, or whose node is smaller than the Pod is left out; a
-// GPU pool is considered only for a Pod that asks for GPUs, and such a Pod is only given a GPU pool. Among the rest the pool with the highest efficiency wins (a Pod of 200m and 4 GiB
+// Pick chooses the pool for the Pod of the demand. A pool that is switched off, in another cluster, or whose node is smaller than the Pod is left out; a GPU pool is considered only for
+// a Pod that asks for GPUs, and such a Pod is only given a GPU pool. For a Pod with a resource class the pools of that kind are considered, and the general pools only when none of the
+// kind takes the Pod. Among the pools considered the one with the highest efficiency wins (a Pod of 200m and 4 GiB
 // leaves a 4-core 32-GiB node full on memory and a 8-core 16-GiB node nearly empty on CPU, so the first), then the higher priority, then the smaller node.
 func Pick(pools []*model.NodePool, cluster string, d Demand) Choice {
 	if d.CPUMilli <= 0 || d.MemoryBytes <= 0 {
 		return Choice{Reason: "the recommendation has no CPU and memory for the Pod, so no pool can be fitted"}
 	}
+	if d.GPU > 0 || d.Class == "" {
+		return pickAmong(pools, cluster, d, func(string) bool { return true }, "")
+	}
+	own := pickAmong(pools, cluster, d, func(kind string) bool { return kind == d.Class }, classWords(d.Class)+" ")
+	if own.Pool != nil {
+		return own
+	}
+	general := pickAmong(pools, cluster, d, func(kind string) bool { return kind == model.NodePoolGeneral }, "general ")
+	if general.Pool != nil {
+		general.Reason = fmt.Sprintf("%s; so a general pool is recommended. %s", own.Reason, general.Reason)
+		return general
+	}
+	return own
+}
+
+// classWords is how a resource class is said in a reason.
+func classWords(class string) string {
+	if class == model.ResourceClassMemory {
+		return "memory-intensive"
+	}
+	return "CPU-intensive"
+}
+
+// pickAmong chooses among the pools of the kinds wanted; named says what they are in a reason ("" for all).
+func pickAmong(pools []*model.NodePool, cluster string, d Demand, wanted func(kind string) bool, named string) Choice {
 	type scored struct {
 		fit  Fit
 		prio int
@@ -57,7 +86,7 @@ func Pick(pools []*model.NodePool, cluster string, d Demand) Choice {
 		if !p.Enabled || (p.Cluster != "" && p.Cluster != cluster) {
 			continue
 		}
-		if (d.GPU > 0) != (p.Kind == model.NodePoolGPU) {
+		if (d.GPU > 0) != (p.Kind == model.NodePoolGPU) || !wanted(p.Kind) {
 			continue
 		}
 		candidates++
@@ -87,9 +116,9 @@ func Pick(pools []*model.NodePool, cluster string, d Demand) Choice {
 		case candidates == 0 && d.GPU > 0:
 			return Choice{Reason: pod + ": no GPU pool is switched on for this cluster"}
 		case candidates == 0:
-			return Choice{Reason: pod + ": no pool is switched on for this cluster"}
+			return Choice{Reason: fmt.Sprintf("%s: no %spool is switched on for this cluster", pod, named)}
 		}
-		return Choice{Reason: pod + ": it does not fit a node of any pool"}
+		return Choice{Reason: fmt.Sprintf("%s: it does not fit a node of any %spool", pod, named)}
 	}
 	sort.SliceStable(fits, func(i, j int) bool {
 		a, b := fits[i], fits[j]

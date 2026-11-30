@@ -34,7 +34,7 @@ func forecastTestRouter(t *testing.T) (*gin.Engine, *model.MetricMapping) {
 	gin.SetMode(gin.TestMode)
 	db := apiTestDB(t)
 	require.NoError(t, db.AutoMigrate(&model.NodePool{}, &model.Datasource{}, &model.MetricMapping{}, &model.ForecastModule{PredictEnabled: true}, &model.AlgorithmConfig{},
-		&model.ModulePeriod{}, &model.ModuleTrigger{}, &model.MetricSeries{}, &model.MetricSample{}, &model.Prediction{}, &model.BacktestRun{}, &model.Recommendation{}, &model.PredictionEvaluation{}, &model.ScalingExecution{}, &model.MetricSource{}, &model.AlgorithmScore{}, &model.AdmissionDecision{}, &model.TrainingRun{}, &model.ScaleOutcome{}, &model.RuleDecision{}, &model.ModuleRunState{}, &model.SysConfig{}, &model.TaskDefinition{}, &model.Job{}, &model.OverprovisionAnalysis{}, &model.RegistrationTombstone{}))
+		&model.ModulePeriod{}, &model.ModuleTrigger{}, &model.MetricSeries{}, &model.MetricSample{}, &model.Prediction{}, &model.BacktestRun{}, &model.Recommendation{}, &model.PredictionEvaluation{}, &model.ScalingExecution{}, &model.MetricSource{}, &model.AlgorithmScore{}, &model.AdmissionDecision{}, &model.TrainingRun{}, &model.ScaleOutcome{}, &model.RuleDecision{}, &model.RecommendationResult{}, &model.RecommendationRun{}, &model.RecommendationEvaluation{}, &model.ModuleRunState{}, &model.SysConfig{}, &model.TaskDefinition{}, &model.Job{}, &model.OverprovisionAnalysis{}, &model.RegistrationTombstone{}))
 	previous := model.DB
 	model.DB = db
 	t.Cleanup(func() { model.DB = previous })
@@ -100,6 +100,11 @@ func forecastTestRouter(t *testing.T) (*gin.Engine, *model.MetricMapping) {
 	r.GET("/modules/:id/dispatch", h.ModuleDispatch)
 	r.GET("/modules/:id/rule-decisions", h.ModuleRuleDecisions)
 	r.GET("/rule-decisions", h.RuleDecisions)
+	r.GET("/recommendation-mode/history", h.RecommendationHistory)
+	r.GET("/recommendation-mode/effect", h.RecommendationEffect)
+	r.GET("/recommendation-mode/evaluations", h.RecommendationEvaluations)
+	r.GET("/recommendation-mode/leaderboard", h.RecommendationLeaderboard)
+	r.GET("/recommendation-mode/runs", h.RecommendationRuns)
 	r.GET("/overprovision", h.OverprovisionBoard)
 	r.POST("/overprovision/run", h.OverprovisionRun)
 	r.POST("/modules/:id/change-preview", h.ModuleChangePreview)
