@@ -15,6 +15,14 @@ type ScaleRule struct {
 	MaxStep int32
 	// Cooldown is the minimum time since the last scaling action before this direction may act again; 0 means none.
 	Cooldown time.Duration
+	// WindowMax is the most replicas added or removed within the time window (Spec.Window), all actions together; 0 means no limit.
+	WindowMax int32
+}
+
+// ScaleEvent is a change the operator made: Delta is positive for replicas added, negative for replicas removed.
+type ScaleEvent struct {
+	At    time.Time `json:"at"`
+	Delta int32     `json:"delta"`
 }
 
 // Behavior holds the per-direction rules.
@@ -31,6 +39,10 @@ type Spec struct {
 	// fallback below the current replicas never scales down.
 	FallbackReplicas *int32
 	Behavior         Behavior
+	// Window is the time window the changes are counted in; 0 means none.
+	Window time.Duration
+	// MinStep is the smallest change acted on; 0 and 1 act on any change.
+	MinStep int32
 }
 
 // Scaler is one workload the operator scales. It is built from a module of the platform at every round and lives only in memory: the
@@ -44,6 +56,20 @@ type Scaler struct {
 	Module string
 	Target TargetRef
 	Spec   Spec
-	// LastScale is when the operator last scaled the target, nil when it has not since it started.
+	// LastScale is when the operator last scaled the target, nil when it is not known to have; Recent the changes it made within the time window.
 	LastScale *time.Time
+	Recent    []ScaleEvent
+}
+
+// scaled records a change the operator made, and forgets the ones that have left the time window.
+func (s *Scaler) scaled(at time.Time, delta int32) {
+	t := at
+	s.LastScale = &t
+	kept := make([]ScaleEvent, 0, len(s.Recent)+1)
+	for _, e := range s.Recent {
+		if e.At.After(at.Add(-s.Spec.Window)) {
+			kept = append(kept, e)
+		}
+	}
+	s.Recent = append(kept, ScaleEvent{At: at, Delta: delta})
 }

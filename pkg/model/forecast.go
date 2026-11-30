@@ -209,6 +209,14 @@ type ForecastModule struct {
 	ScaleUpCooldownSeconds   int `gorm:"not null;default:0" json:"scale_up_cooldown_seconds" column_setting:"false"`
 	ScaleDownCooldownSeconds int `gorm:"not null;default:0" json:"scale_down_cooldown_seconds" column_setting:"false"`
 
+	// The time window every scaling action is counted in: within any ScaleWindowSeconds the operator adds at most ScaleWindowMaxUp replicas and removes at most ScaleWindowMaxDown,
+	// whatever asks for the change (the forecast, the recommendation, a strategy, a load above the forecast, the fallback or the bounds). ScaleMinStep is the smallest change
+	// acted on (a change back inside the bounds is made whatever its size). Every module has all four: 0 takes the default.
+	ScaleWindowSeconds int `gorm:"not null;default:600" json:"scale_window_seconds" column_setting:"false"`
+	ScaleWindowMaxUp   int `gorm:"not null;default:10" json:"scale_window_max_up" column_setting:"false"`
+	ScaleWindowMaxDown int `gorm:"not null;default:2" json:"scale_window_max_down" column_setting:"false"`
+	ScaleMinStep       int `gorm:"not null;default:1" json:"scale_min_step" column_setting:"false"`
+
 	// LimitCPURatio and LimitMemoryRatio make admission set the limits of a new Pod too: limit = recommended request x
 	// ratio (at least 1). 0 leaves the limit as the workload declares it. Memory is the one to watch: a ratio of 1
 	// makes the request the OOM line.
@@ -553,6 +561,9 @@ func (m *ForecastModule) Validate() error {
 			return fmt.Errorf("%s must be between 0 and 86400", name)
 		}
 	}
+	if err := m.validateScaleWindow(); err != nil {
+		return err
+	}
 	if m.MinPoints < 0 || m.MinPoints > 100000 {
 		return fmt.Errorf("min_points must be between 0 and 100000")
 	}
@@ -751,6 +762,53 @@ func (m *ForecastModule) Validate() error {
 		return fmt.Errorf("decision_source must be %q or %q", DecisionAlgorithm, DecisionRule)
 	}
 	return m.ValidateDecisionMode()
+}
+
+// The scaling time window a module has when it states none, and the limits of what may be set.
+const (
+	DefaultScaleWindowSeconds = 600
+	DefaultScaleWindowMaxUp   = 10
+	DefaultScaleWindowMaxDown = 2
+	DefaultScaleMinStep       = 1
+	MinScaleWindowSeconds     = 60
+	MaxScaleWindowSeconds     = 86400
+)
+
+// FillScaleWindow gives the four figures of the scaling time window their defaults where they are 0.
+func (m *ForecastModule) FillScaleWindow() {
+	for _, f := range []struct {
+		field *int
+		def   int
+	}{{&m.ScaleWindowSeconds, DefaultScaleWindowSeconds}, {&m.ScaleWindowMaxUp, DefaultScaleWindowMaxUp}, {&m.ScaleWindowMaxDown, DefaultScaleWindowMaxDown}, {&m.ScaleMinStep, DefaultScaleMinStep}} {
+		if *f.field == 0 {
+			*f.field = f.def
+		}
+	}
+}
+
+// validateScaleWindow checks the time window, and that the least change fits in what one action and one window may move: a least change above them would hold every change.
+func (m *ForecastModule) validateScaleWindow() error {
+	m.FillScaleWindow()
+	if m.ScaleWindowSeconds < MinScaleWindowSeconds || m.ScaleWindowSeconds > MaxScaleWindowSeconds {
+		return fmt.Errorf("scale_window_seconds must be between %d and %d", MinScaleWindowSeconds, MaxScaleWindowSeconds)
+	}
+	for _, f := range []struct {
+		name  string
+		value int
+	}{{"scale_window_max_up", m.ScaleWindowMaxUp}, {"scale_window_max_down", m.ScaleWindowMaxDown}, {"scale_min_step", m.ScaleMinStep}} {
+		if f.value < 1 || f.value > 1000 {
+			return fmt.Errorf("%s must be between 1 and 1000", f.name)
+		}
+	}
+	for _, limit := range []struct {
+		name  string
+		value int
+	}{{"scale_window_max_up", m.ScaleWindowMaxUp}, {"scale_window_max_down", m.ScaleWindowMaxDown}, {"scale_up_max_step", m.ScaleUpMaxStep}, {"scale_down_max_step", m.ScaleDownMaxStep}} {
+		if limit.value > 0 && m.ScaleMinStep > limit.value {
+			return fmt.Errorf("scale_min_step (%d) is above %s (%d): no change could ever be made", m.ScaleMinStep, limit.name, limit.value)
+		}
+	}
+	return nil
 }
 
 // ModulePeriod is an administrator fixed-value window (see decision.FixedPeriod).

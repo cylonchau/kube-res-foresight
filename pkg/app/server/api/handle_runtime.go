@@ -118,12 +118,17 @@ type OperatorDecision struct {
 	// Refreshed says the platform made this recommendation again for this request, because the stored one was older than the
 	// operator should act on (the decision comes before the action).
 	Refreshed bool `json:"refreshed,omitempty"`
-	// Urgent says the replicas come from the load measured now, because the forecast was behind it: the operator raises to them
-	// at once, without the cooldown or the step limit of a scale-up.
+	// Urgent says the replicas come from the load measured now, because the forecast was behind it. The cooldown, the step and the time window of the module hold for it
+	// as for any other change.
 	Urgent bool `json:"urgent,omitempty"`
 	// MinReplicas is the floor and MaxReplicas the most the module may be scaled out to: the two bounds of the module, nothing else. The operator refuses a decision outside them.
 	MinReplicas int `json:"min_replicas,omitempty"`
 	MaxReplicas int `json:"max_replicas,omitempty"`
+	// WindowUsedUp and WindowUsedDown are the replicas the reports of the operator say were added and removed within the time window of the module that ends now, and LastScaledAt
+	// the time of the latest action within that window (or within the longer of its cooldowns): an operator that has just started counts them, so a restart gives no new allowance.
+	WindowUsedUp   int        `json:"window_used_up,omitempty"`
+	WindowUsedDown int        `json:"window_used_down,omitempty"`
+	LastScaledAt   *time.Time `json:"last_scaled_at,omitempty"`
 	// PodSpec is what the module asks the operator to put on the Pod template of the workload besides the replicas: the CPU and memory Requests (and the Limits the module
 	// manages) and the Node Selector of the recommended node pool. It is there only for a module in auto mode; an operator that is not set to adjust the Pod spec ignores it.
 	PodSpec *OperatorPodSpec `json:"pod_spec,omitempty"`
@@ -280,7 +285,39 @@ func (r *RuntimeRouter) Decision(c *gin.Context) {
 	out.Urgent = rec.Urgent
 	out.MinReplicas, out.MaxReplicas = m.MinReplicas, m.MaxReplicas
 	out.PodSpec = r.podSpecOf(c.Request.Context(), m, rec)
+	if err := r.scalingSoFar(c.Request.Context(), m, &out); err != nil {
+		query.InternalError(c, err)
+		return
+	}
 	query.SuccessResponse(c, nil, out)
+}
+
+// scalingSoFar fills what the module has already used of its time window, from the actions the operator reported.
+func (r *RuntimeRouter) scalingSoFar(ctx context.Context, m *model.ForecastModule, out *OperatorDecision) error {
+	pace := *m
+	pace.FillScaleWindow()
+	now := r.now()
+	window := time.Duration(pace.ScaleWindowSeconds) * time.Second
+	back := max(window, time.Duration(pace.ScaleUpCooldownSeconds)*time.Second, time.Duration(pace.ScaleDownCooldownSeconds)*time.Second)
+	done, err := r.Predictions.ScalingSince(ctx, m.ID, now.Add(-back))
+	if err != nil {
+		return err
+	}
+	for _, e := range done {
+		if out.LastScaledAt == nil || e.CreatedAt.After(*out.LastScaledAt) {
+			at := e.CreatedAt.UTC()
+			out.LastScaledAt = &at
+		}
+		if !e.CreatedAt.After(now.Add(-window)) {
+			continue
+		}
+		if e.Desired > e.Current {
+			out.WindowUsedUp += e.Desired - e.Current
+		} else {
+			out.WindowUsedDown += e.Current - e.Desired
+		}
+	}
+	return nil
 }
 
 // OperatorModule is one workload the operator scales, read from the module configuration: the platform is the only place
@@ -299,6 +336,11 @@ type OperatorModule struct {
 	ScaleDownMaxStep         int `json:"scale_down_max_step"`
 	ScaleUpCooldownSeconds   int `json:"scale_up_cooldown_seconds"`
 	ScaleDownCooldownSeconds int `json:"scale_down_cooldown_seconds"`
+	// The time window every action is counted in, the most replicas added and removed within it, and the smallest change acted on.
+	ScaleWindowSeconds int `json:"scale_window_seconds"`
+	ScaleWindowMaxUp   int `json:"scale_window_max_up"`
+	ScaleWindowMaxDown int `json:"scale_window_max_down"`
+	ScaleMinStep       int `json:"scale_min_step"`
 }
 
 // OperatorModules answers GET /operator/modules with the workloads the operator may scale now: enabled modules in auto
@@ -330,10 +372,12 @@ func (r *RuntimeRouter) OperatorModules(c *gin.Context) {
 		if m.Mode != model.ModeAuto || m.Bypass || !m.HasReplicas() || (m.WorkloadKind != model.KindDeployment && m.WorkloadKind != model.KindStatefulSet) {
 			continue
 		}
+		m.FillScaleWindow()
 		out.Modules = append(out.Modules, OperatorModule{Name: m.Name, Namespace: m.Namespace, WorkloadKind: m.WorkloadKind, Workload: m.Workload,
 			MinReplicas: m.MinReplicas, MaxReplicas: m.MaxReplicas, FallbackReplicas: m.FallbackReplicas,
 			ScaleUpMaxStep: m.ScaleUpMaxStep, ScaleDownMaxStep: m.ScaleDownMaxStep,
-			ScaleUpCooldownSeconds: m.ScaleUpCooldownSeconds, ScaleDownCooldownSeconds: m.ScaleDownCooldownSeconds})
+			ScaleUpCooldownSeconds: m.ScaleUpCooldownSeconds, ScaleDownCooldownSeconds: m.ScaleDownCooldownSeconds,
+			ScaleWindowSeconds: m.ScaleWindowSeconds, ScaleWindowMaxUp: m.ScaleWindowMaxUp, ScaleWindowMaxDown: m.ScaleWindowMaxDown, ScaleMinStep: m.ScaleMinStep})
 	}
 	query.SuccessResponse(c, nil, out)
 }

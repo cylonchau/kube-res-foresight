@@ -111,13 +111,16 @@ func TestCooldownHoldsAThatDirectionOnly(t *testing.T) {
 	assert.Equal(t, ActionDown, MakePlan(pi).Action, "the up cooldown does not hold a scale-down")
 }
 
-func TestCooldownDoesNotBlockBoundsEnforcement(t *testing.T) {
+func TestBoundsEnforcementKeepsToTheCooldownAndTheStep(t *testing.T) {
 	last := now.Add(-time.Second)
 	pi := in(30, 30, fresh(10))
 	pi.LastScale = &last
-	pi.Spec.Behavior.ScaleDown.Cooldown = time.Hour
+	pi.Spec.Behavior.ScaleDown = ScaleRule{Cooldown: time.Hour, MaxStep: 4}
 	p := MakePlan(pi)
-	assert.Equal(t, ActionDown, p.Action)
+	assert.Equal(t, ActionNone, p.Action)
+	assert.Contains(t, p.Blocked, "cooldown")
+	last = now.Add(-time.Hour)
+	assert.EqualValues(t, 26, MakePlan(pi).Desired, "back toward the bounds, a step at a time")
 }
 
 func TestMaxStepLimitsEachAction(t *testing.T) {
@@ -172,22 +175,91 @@ func TestThePlatformsBoundsHoldEvenWhenTheSpecIsWider(t *testing.T) {
 	assert.False(t, MakePlan(in(8, 8, d)).DecisionValid)
 }
 
-func TestAnUrgentScaleUpIgnoresTheCooldownAndTheStepLimit(t *testing.T) {
+func TestAnUrgentScaleUpKeepsToTheCooldownTheStepAndTheTimeWindow(t *testing.T) {
 	s := spec()
-	s.Behavior.ScaleUp = ScaleRule{MaxStep: 2, Cooldown: 5 * time.Minute}
+	s.Behavior.ScaleUp = ScaleRule{MaxStep: 2, Cooldown: 5 * time.Minute, WindowMax: 3}
+	s.Window = 10 * time.Minute
 	last := now.Add(-time.Minute)
-	pi := PlanInput{Now: now, Spec: s, Current: 4, Ready: 4, LastScale: &last, Decision: fresh(14)}
+	urgent := fresh(14)
+	urgent.Urgent = true
+	pi := PlanInput{Now: now, Spec: s, Current: 4, Ready: 4, LastScale: &last, Decision: urgent}
 	held := MakePlan(pi)
-	assert.Equal(t, ActionNone, held.Action, "a normal scale-up waits for its cooldown")
+	assert.Equal(t, ActionNone, held.Action, "urgency does not skip the cooldown")
+	assert.Contains(t, held.Blocked, "cooldown")
 
-	pi.Decision.Urgent = true
+	last = now.Add(-5 * time.Minute)
 	p := MakePlan(pi)
-	assert.Equal(t, ActionUp, p.Action)
-	assert.EqualValues(t, 14, p.Desired, "all the way, not by the step")
+	assert.EqualValues(t, 6, p.Desired, "nor the step")
 	assert.Contains(t, p.Reason, "urgent")
 
-	// urgency never loosens a scale-down
-	pi.Current, pi.Ready, pi.Decision = 14, 14, &Decision{Replicas: 4, Urgent: true, ValidUntil: fresh(4).ValidUntil}
-	pi.Spec.Behavior.ScaleDown = ScaleRule{MaxStep: 1}
-	assert.EqualValues(t, 13, MakePlan(pi).Desired)
+	pi.Current, pi.Ready, pi.Recent = 6, 6, []ScaleEvent{{At: last, Delta: 2}}
+	assert.EqualValues(t, 7, MakePlan(pi).Desired, "nor the window: one replica of the three is left")
+}
+
+func TestTheTimeWindowCountsEveryChangeOfItsDirection(t *testing.T) {
+	s := spec()
+	s.Window = 10 * time.Minute
+	s.Behavior = Behavior{ScaleUp: ScaleRule{WindowMax: 6}, ScaleDown: ScaleRule{WindowMax: 2}}
+	pi := PlanInput{Now: now, Spec: s, Current: 8, Ready: 8, Decision: fresh(20)}
+	assert.EqualValues(t, 14, MakePlan(pi).Desired, "an empty window gives its whole limit")
+
+	pi.Recent = []ScaleEvent{{At: now.Add(-9 * time.Minute), Delta: 4}, {At: now.Add(-3 * time.Minute), Delta: -1}}
+	p := MakePlan(pi)
+	assert.EqualValues(t, 10, p.Desired, "four of the six are used; a removal does not count against additions")
+	assert.Contains(t, p.Reason, "left of the time window")
+
+	pi.Recent[0].Delta = 6
+	p = MakePlan(pi)
+	assert.Equal(t, ActionNone, p.Action)
+	assert.Contains(t, p.Blocked, "time window: 6 replicas added")
+
+	pi.Recent[0].At = now.Add(-10 * time.Minute)
+	assert.EqualValues(t, 14, MakePlan(pi).Desired, "a change that left the window is forgotten")
+
+	// down: one of two is used
+	pi.Current, pi.Ready, pi.Decision = 8, 8, fresh(2)
+	assert.EqualValues(t, 7, MakePlan(pi).Desired)
+
+	// no window, no limit
+	pi.Spec.Window = 0
+	assert.EqualValues(t, 2, MakePlan(pi).Desired)
+}
+
+func TestARestartedOperatorCountsWhatThePlatformWasToldWasChanged(t *testing.T) {
+	s := spec()
+	s.Window = 10 * time.Minute
+	s.Behavior.ScaleUp = ScaleRule{WindowMax: 6, Cooldown: 2 * time.Minute}
+	at := now.Add(-time.Minute)
+	d := fresh(20)
+	d.WindowUsedUp, d.LastScaledAt = 5, &at
+	pi := PlanInput{Now: now, Spec: s, Current: 8, Ready: 8, Decision: d}
+	p := MakePlan(pi)
+	assert.Equal(t, ActionNone, p.Action, "it has no memory of its own, the platform has: the cooldown holds")
+	assert.Contains(t, p.Blocked, "cooldown")
+
+	at = now.Add(-3 * time.Minute)
+	assert.EqualValues(t, 9, MakePlan(pi).Desired, "one of the six is left")
+
+	// the greater of the two counts, never their sum
+	pi.Recent = []ScaleEvent{{At: at, Delta: 4}}
+	assert.EqualValues(t, 9, MakePlan(pi).Desired)
+
+	// a remembered answer's count is as old as the answer: the operator's own memory stands
+	d.Cached = true
+	assert.EqualValues(t, 10, MakePlan(pi).Desired)
+
+	// a time far ahead of the operator's clock is not believed
+	ahead := now.Add(time.Hour)
+	d.Cached, d.LastScaledAt = false, &ahead
+	assert.Equal(t, ActionUp, MakePlan(pi).Action)
+}
+
+func TestAChangeBelowTheLeastIsNotMadeUnlessItBringsTheReplicasBackInsideTheBounds(t *testing.T) {
+	s := spec()
+	s.MinStep = 3
+	p := MakePlan(PlanInput{Now: now, Spec: s, Current: 8, Ready: 8, Decision: fresh(10)})
+	assert.Equal(t, ActionNone, p.Action)
+	assert.Contains(t, p.Blocked, "below the least change of 3")
+	assert.EqualValues(t, 11, MakePlan(PlanInput{Now: now, Spec: s, Current: 8, Ready: 8, Decision: fresh(11)}).Desired)
+	assert.EqualValues(t, 20, MakePlan(PlanInput{Now: now, Spec: s, Current: 21, Ready: 21}).Desired, "one above the maximum is corrected")
 }
