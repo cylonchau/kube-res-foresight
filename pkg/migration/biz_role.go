@@ -66,6 +66,21 @@ func apiList2(groups ...[]string) []string {
 	return out
 }
 
+// moduleSettingReads are the system parameters module management and the page of a module read to show what a module follows where it states no figure of its own: the
+// coefficients of the analysis and the times of the operator's rules in an outage. Each is named, so a role that holds the menu reads these and no other parameter.
+func moduleSettingReads() []string {
+	keys := []string{"analysis.baseline_window_days", "analysis.grade_moderate_percent", "analysis.grade_severe_percent", "analysis.rec_limit_factor_percent", "analysis.rec_limit_guard_percent",
+		"analysis.rec_p90_high_percent", "analysis.rec_p90_low_percent", "analysis.rec_p90_target_percent", "analysis.rec_p95_high_percent", "analysis.rec_p95_low_percent",
+		"analysis.rec_p95_target_percent", "analysis.rec_p99_high_percent", "analysis.rec_p99_low_percent", "analysis.rec_p99_target_percent", "analysis.rec_sustain_minutes",
+		"analysis.throttle_percent", "operator.decision_cache_ttl_seconds", "operator.degrade_cooldown_seconds", "operator.degrade_hold_seconds", "operator.recover_answers",
+		"operator.recover_stable_seconds"}
+	out := make([]string, len(keys))
+	for i, key := range keys {
+		out[i] = "GET /api/v1/configs/" + key
+	}
+	return out
+}
+
 // moduleReads are the reads every forecast page makes about modules.
 func moduleReads() []string { return both("/api/v1/modules", readMethods...) }
 
@@ -80,6 +95,7 @@ var menuAPIs = map[string][]string{
 		both("/api/v1/forecast-metrics", readMethods...),
 		both("/api/v1/algorithms", readMethods...),
 		[]string{"POST /api/v1/metric-queries/test", "POST /api/v1/controls/*"},
+		moduleSettingReads(),
 	),
 	"forecast-results_history": apiList2(moduleReads(), get("/api/v1/predictions"), both("/api/v1/forecast-metrics", readMethods...), both("/api/v1/algorithms", readMethods...)),
 	"forecast-results_effect":  apiList2(moduleReads(), get("/api/v1/dataset/catalog")),
@@ -89,23 +105,22 @@ var menuAPIs = map[string][]string{
 		both("/api/v1/algorithms", readMethods...)),
 	"resource-analysis_overprovision": apiList2(moduleReads(), get("/api/v1/overprovision/resources", "/api/v1/overprovision/ai-advice", "/api/v1/grafana/settings", "/api/v1/grafana/dashboard")),
 	// the page of one module (the second level of the resource dashboard) and the cluster dashboard (its own page, with its own clusters)
-	"resource-analysis_overprovision-detail": apiList2(moduleReads(), get("/api/v1/grafana/settings", "/api/v1/grafana/dashboard"), []string{"POST /api/v1/modules/:id/rule-decisions/run"}),
-	"node-pool":                              apiList2(both("/api/v1/node-pools", writeMethods...), get("/api/v1/clusters")),
+	"resource-analysis_overprovision-detail": apiList2(moduleReads(), get("/api/v1/grafana/settings", "/api/v1/grafana/dashboard"), []string{"POST /api/v1/modules/:id/rule-decisions/run"},
+		moduleSettingReads()),
+	// the monitoring metrics are read: changing a metric of a module is a button of its own (see pageButtons)
+	"monitoring_datasets": apiList2(moduleReads(), get("/api/v1/dataset/catalog"), both("/api/v1/metric-mappings", readMethods...)),
+	"monitoring_curves":   apiList2(moduleReads()),
+	"node-pool":           apiList2(both("/api/v1/node-pools", writeMethods...), get("/api/v1/clusters")),
 	"resource-analysis_cluster-dashboard": apiList2(get("/api/v1/overprovision/cluster", "/api/v1/overprovision/clusters", "/api/v1/grafana/settings", "/api/v1/grafana/dashboard"),
 		both("/api/v1/inventory", readMethods...)),
-	"forecast-results_algorithm-runs": apiList2(moduleReads(), both("/api/v1/training-runs", readMethods...), both("/api/v1/algorithms", readMethods...)),
-	"recommendation-mode_history":     apiList2(moduleReads(), get("/api/v1/recommendation-mode/history")),
-	"recommendation-mode_effect":      apiList2(moduleReads(), get("/api/v1/recommendation-mode/effect")),
-	"recommendation-mode_evaluations": apiList2(moduleReads(), get("/api/v1/recommendation-mode/evaluations")),
-	"recommendation-mode_leaderboard": apiList2(moduleReads(), get("/api/v1/recommendation-mode/leaderboard")),
-	"recommendation-mode_runs":        apiList2(moduleReads(), get("/api/v1/recommendation-mode/runs")),
-	"forecast-actions_recommendations": apiList2(moduleReads(), get("/api/v1/recommendations", "/api/v1/resource-analysis"), both("/api/v1/snapshots", readMethods...),
-		[]string{"POST /api/v1/modules/:id/rule-decisions/run"}),
-	"forecast-actions_executions": apiList2(moduleReads(), get("/api/v1/scaling-decisions", "/api/v1/scale-outcomes")),
-	"forecast-actions_fallbacks":  apiList2(moduleReads(), get("/api/v1/fallbacks"), both("/api/v1/snapshots", readMethods...)),
-	"forecast-actions_admissions": apiList2(moduleReads(), get("/api/v1/admissions")),
-	"ai-config_chat":              chatAPIs(),
-	"assistant:chat":              chatAPIs(),
+	"forecast-results_algorithm-runs":  apiList2(moduleReads(), both("/api/v1/training-runs", readMethods...), both("/api/v1/algorithms", readMethods...)),
+	"recommendation-mode":              apiList2(moduleReads(), get("/api/v1/recommendation-mode/modules", "/api/v1/recommendation-mode/runs")),
+	"forecast-actions_recommendations": apiList2(moduleReads(), get("/api/v1/recommendations", "/api/v1/resource-analysis"), both("/api/v1/snapshots", readMethods...)),
+	"forecast-actions_executions":      apiList2(moduleReads(), get("/api/v1/scaling-decisions", "/api/v1/scale-outcomes")),
+	"forecast-actions_fallbacks":       apiList2(moduleReads(), get("/api/v1/fallbacks"), both("/api/v1/snapshots", readMethods...)),
+	"forecast-actions_admissions":      apiList2(moduleReads(), get("/api/v1/admissions")),
+	"ai-config_chat":                   chatAPIs(),
+	"assistant:chat":                   chatAPIs(),
 }
 
 // applyMenuAPIs writes the APIs into the menus they belong to (the seed rows carry the menus, this carries what each one needs). It runs after
@@ -126,20 +141,24 @@ func applyMenuAPIs(db *gorm.DB) error {
 // BusinessRoleCode is the code of the role for the people who use the forecasts and do not administer the platform.
 const BusinessRoleCode = "BIZ"
 
-// businessPermissions are the menus and the button of the business role: module management, forecast results, recommendations and execution, and
-// the chat of the AI assistant (the directory it sits in, the page, and the button that lets it ask). Nothing of the system, the authorization, the
-// data sources, the algorithms, the task center, the AI configuration (models, skills, tasks, audit) or the diagnostics.
+// businessPermissions are what the business role holds by default: the resource analysis with its two dashboards and module management to work in; the forecast mode, the
+// recommendation mode, the recommendations and execution and the monitoring metrics to read (none of their buttons that write is given); and the chat of the AI assistant
+// (the directory it sits in, the page, and the button that lets it ask). Nothing of the system, the authorization, the data sources, the node pools, the algorithms, the task
+// center, the AI configuration (models, skills, tasks, audit) or the diagnostics.
 var businessPermissions = []string{
-	"forecast-modules", "forecast-modules_modules",
 	"resource-analysis", "resource-analysis_overprovision", "resource-analysis_overprovision-detail", "resource-analysis_cluster-dashboard",
+	"forecast-modules", "forecast-modules_modules",
 	"forecast-results", "forecast-results_history", "forecast-results_effect", "forecast-results_evaluations", "forecast-results_leaderboard", "forecast-results_algorithm-runs",
-	"recommendation-mode", "recommendation-mode_history", "recommendation-mode_effect", "recommendation-mode_evaluations", "recommendation-mode_leaderboard", "recommendation-mode_runs",
+	"recommendation-mode",
 	"forecast-actions", "forecast-actions_recommendations", "forecast-actions_executions", "forecast-actions_fallbacks", "forecast-actions_admissions",
+	"monitoring", "monitoring_datasets", "monitoring_curves",
 	"ai-config", "ai-config_chat", "assistant:chat",
 }
 
-// seedBusinessRole makes the business role the first time, with the permissions above. A role that exists is left as the administrator made it: it
-// is theirs to change, and a permission they took away is not given back by the next upgrade.
+const businessRoleRemark = "Resource analysis and module management; the forecast mode, the recommendation mode, recommendations and execution and the monitoring metrics read only; the chat of the AI assistant. Nothing of the system or the AI configuration."
+
+// seedBusinessRole makes the business role the first time, with the permissions above. A role that exists is left as the administrator made it (see upgradeBusinessRole for the
+// one time the defaults themselves changed).
 func seedBusinessRole(db *gorm.DB) error {
 	var existing int64
 	if err := db.Model(&model.Role{}).Where("code = ?", BusinessRoleCode).Count(&existing).Error; err != nil || existing > 0 {
@@ -149,8 +168,30 @@ func seedBusinessRole(db *gorm.DB) error {
 	if err := db.Where("code IN ?", businessPermissions).Find(&permissions).Error; err != nil {
 		return err
 	}
-	role := model.Role{Name: "Business", Code: BusinessRoleCode, Status: true,
-		Remark:      "Module management, forecast results, recommendations and execution, and the chat of the AI assistant. Nothing of the system or the AI configuration.",
-		Permissions: permissions}
+	role := model.Role{Name: "Business", Code: BusinessRoleCode, Status: true, Remark: businessRoleRemark, Permissions: permissions}
 	return db.Create(&role).Error
+}
+
+// businessDefaultsMark names the mark of the upgrade that gave the business role the present defaults.
+const businessDefaultsMark = "migration.business_role_defaults_2"
+
+// upgradeBusinessRole gives the business role of an existing database the present default permissions, once: the defaults were laid down anew, so what the role held before is
+// replaced. What an administrator changes afterwards stays.
+func upgradeBusinessRole(db *gorm.DB) error {
+	first, err := firstRun(db, businessDefaultsMark)
+	if err != nil || !first {
+		return err
+	}
+	var role model.Role
+	if err := db.Where("code = ?", BusinessRoleCode).Limit(1).Find(&role).Error; err != nil || role.ID == 0 {
+		return err
+	}
+	var permissions []model.Permission
+	if err := db.Where("code IN ?", businessPermissions).Find(&permissions).Error; err != nil {
+		return err
+	}
+	if err := db.Model(&role).Association("Permissions").Replace(permissions); err != nil {
+		return err
+	}
+	return db.Model(&model.Role{}).Where("id = ?", role.ID).Update("remark", businessRoleRemark).Error
 }

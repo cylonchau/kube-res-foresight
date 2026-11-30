@@ -678,3 +678,21 @@ func paramsJSON(algorithmID string, params map[string]any) (string, error) {
 	}
 	return forecastsvc.ValidateParams(algorithmID, raw)
 }
+
+// ModuleState serves GET /modules/:id/state: the running state of the module with what it rests on, the figures that fell back and why, the way that decides it with its
+// basis, the replicas asked for next to the ones that run, and what the operator last did (see forecastsvc.ModuleReport).
+// @Summary Running state and decision basis of a module
+// @Tags Module
+// @Router /api/v1/modules/{id}/state [get]
+func (r *ForecastRouter) ModuleState(c *gin.Context) {
+	m, ok := r.module(c)
+	if !ok {
+		return
+	}
+	report, err := r.Service.ReportOf(c.Request.Context(), m.ID)
+	if err != nil {
+		r.writeError(c, err)
+		return
+	}
+	query.SuccessResponse(c, nil, report)
+}

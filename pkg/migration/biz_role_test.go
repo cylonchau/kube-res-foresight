@@ -62,6 +62,9 @@ func TestTheBusinessRoleHasThePagesOfTheForecastsAndTheChatAndNothingOfTheSystem
 		{"GET", "/api/v1/assistant/conversations"}, {"POST", "/api/v1/assistant/conversations"}, {"GET", "/api/v1/assistant/conversations/4"},
 		{"PUT", "/api/v1/assistant/conversations/4"}, {"DELETE", "/api/v1/assistant/conversations/4"}, {"POST", "/api/v1/assistant/conversations/batch-delete"},
 		{"GET", "/api/v1/assistant/status"}, {"POST", "/api/v1/assistant/skill"}, {"POST", "/api/v1/assistant/mail-me"},
+		{"GET", "/api/v1/recommendation-mode/modules"}, {"GET", "/api/v1/recommendation-mode/runs"},
+		{"GET", "/api/v1/dataset/catalog"}, {"GET", "/api/v1/metric-mappings"}, {"GET", "/api/v1/modules/5/sources"}, {"GET", "/api/v1/modules/5/state"},
+		{"GET", "/api/v1/configs/analysis.rec_p90_target_percent"}, {"GET", "/api/v1/configs/operator.degrade_hold_seconds"},
 	}
 	for _, c := range yes {
 		assert.True(t, allowed(t, db, BusinessRoleCode, c[0], c[1]), "%s %s is a page or the chat of the role", c[0], c[1])
@@ -71,11 +74,33 @@ func TestTheBusinessRoleHasThePagesOfTheForecastsAndTheChatAndNothingOfTheSystem
 		{"GET", "/api/v1/datasources"}, {"POST", "/api/v1/datasources"}, {"POST", "/api/v1/algorithms"}, {"PUT", "/api/v1/algorithms/3"},
 		{"GET", "/api/v1/assistant/connections"}, {"POST", "/api/v1/assistant/connections"}, {"GET", "/api/v1/assistant/audit"}, {"GET", "/api/v1/assistant/audit/5"},
 		{"GET", "/api/v1/assistant/tasks"}, {"GET", "/api/v1/assistant/skills"}, {"GET", "/api/v1/diagnostics/database"}, {"GET", "/api/v1/operation-logs"},
-		{"DELETE", "/api/v1/operation-logs"}, {"GET", "/api/v1/jobs"}, {"POST", "/api/v1/records/batch-delete"}, {"GET", "/api/v1/dashboard"}, {"POST", "/api/v1/overprovision/run"}, {"POST", "/api/v1/operator/inventory"}, {"GET", "/api/v1/operator/inventory-targets"}, {"POST", "/api/v1/inventory/nodes"},
+		{"DELETE", "/api/v1/operation-logs"}, {"GET", "/api/v1/jobs"}, {"POST", "/api/v1/metric-mappings"}, {"GET", "/api/v1/node-pools"}, {"GET", "/api/v1/configs/notify.email.password"}, {"GET", "/api/v1/configs"},
+		{"PUT", "/api/v1/configs/analysis.rec_p90_target_percent"}, {"DELETE", "/api/v1/records/batch-delete"}, {"POST", "/api/v1/records/batch-delete"}, {"GET", "/api/v1/dashboard"}, {"POST", "/api/v1/overprovision/run"}, {"POST", "/api/v1/operator/inventory"}, {"GET", "/api/v1/operator/inventory-targets"}, {"POST", "/api/v1/inventory/nodes"},
 	}
 	for _, c := range no {
 		assert.False(t, allowed(t, db, BusinessRoleCode, c[0], c[1]), "%s %s is not for the business role", c[0], c[1])
 	}
+}
+
+// A database whose business role was made by an earlier release gets the present defaults once; what an administrator changes after that stays.
+func TestAnExistingBusinessRoleGetsThePresentDefaultsOnce(t *testing.T) {
+	db := setupPlatformDB(t)
+	var role model.Role
+	require.NoError(t, db.Where("code = ?", BusinessRoleCode).First(&role).Error)
+	// what an earlier release left: the mark is not there, and the role holds a menu it no longer has by default and lacks most of the others
+	require.NoError(t, db.Where("1 = 1").Delete(&model.SystemMarker{}).Error)
+	var node model.Permission
+	require.NoError(t, db.Where("code = ?", "node-pool").First(&node).Error)
+	require.NoError(t, db.Model(&role).Association("Permissions").Replace([]model.Permission{node}))
+
+	require.NoError(t, seedPlatformPermissions())
+	assert.True(t, allowed(t, db, BusinessRoleCode, "GET", "/api/v1/recommendation-mode/modules"))
+	assert.True(t, allowed(t, db, BusinessRoleCode, "GET", "/api/v1/dataset/catalog"))
+	assert.False(t, allowed(t, db, BusinessRoleCode, "GET", "/api/v1/node-pools"))
+
+	require.NoError(t, db.Model(&role).Association("Permissions").Clear())
+	require.NoError(t, seedPlatformPermissions())
+	assert.False(t, allowed(t, db, BusinessRoleCode, "GET", "/api/v1/modules"), "the defaults are not given back a second time")
 }
 
 func TestTheBusinessRoleIsMadeOnceAndAnAdministratorsChangesToItStay(t *testing.T) {

@@ -18,13 +18,12 @@ func NewNodePoolDAO(db *gorm.DB) *NodePoolDAO { return &NodePoolDAO{db: db} }
 type NodePoolFilter struct {
 	Keyword string
 	Kind    string
-	Cluster string
 	Enabled *bool
 	Page    int
 	Size    int
 }
 
-// Create stores a pool whose name is not taken in its cluster.
+// Create stores a pool whose name is not taken.
 func (dao *NodePoolDAO) Create(ctx context.Context, p *model.NodePool) error {
 	n, err := dao.takenCount(ctx, p)
 	if err != nil {
@@ -38,7 +37,7 @@ func (dao *NodePoolDAO) Create(ctx context.Context, p *model.NodePool) error {
 
 func (dao *NodePoolDAO) takenCount(ctx context.Context, p *model.NodePool) (int64, error) {
 	var n int64
-	q := dao.db.WithContext(ctx).Model(&model.NodePool{}).Where("cluster = ? AND name = ?", p.Cluster, p.Name)
+	q := dao.db.WithContext(ctx).Model(&model.NodePool{}).Where("name = ?", p.Name)
 	if p.ID != 0 {
 		q = q.Where("id <> ?", p.ID)
 	}
@@ -71,13 +70,10 @@ func (dao *NodePoolDAO) Get(ctx context.Context, id uint) (*model.NodePool, erro
 func (dao *NodePoolDAO) List(ctx context.Context, f NodePoolFilter) ([]*model.NodePool, int64, error) {
 	q := dao.db.WithContext(ctx).Model(&model.NodePool{})
 	if f.Keyword != "" {
-		q = q.Where("name LIKE ? OR remark LIKE ?", "%"+f.Keyword+"%", "%"+f.Keyword+"%")
+		q = q.Where("name LIKE ?", "%"+f.Keyword+"%")
 	}
 	if f.Kind != "" {
 		q = q.Where("kind = ?", f.Kind)
-	}
-	if f.Cluster != "" {
-		q = q.Where("cluster = ?", f.Cluster)
 	}
 	if f.Enabled != nil {
 		q = q.Where("enabled = ?", *f.Enabled)
@@ -95,14 +91,14 @@ func (dao *NodePoolDAO) List(ctx context.Context, f NodePoolFilter) ([]*model.No
 		page = 1
 	}
 	var out []*model.NodePool
-	err := q.Order("priority DESC, name ASC").Offset((page - 1) * size).Limit(size).Find(&out).Error
+	err := q.Order("name ASC").Offset((page - 1) * size).Limit(size).Find(&out).Error
 	return out, total, err
 }
 
 // Enabled lists every pool that is switched on (what the recommendation chooses from).
 func (dao *NodePoolDAO) Enabled(ctx context.Context) ([]*model.NodePool, error) {
 	var out []*model.NodePool
-	err := dao.db.WithContext(ctx).Where("enabled = ?", true).Order("priority DESC, name ASC").Find(&out).Error
+	err := dao.db.WithContext(ctx).Where("enabled = ?", true).Order("name ASC").Find(&out).Error
 	return out, err
 }
 

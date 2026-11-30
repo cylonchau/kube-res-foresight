@@ -7,6 +7,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/cylonchau/kube-res-foresight/pkg/logger"
 	"github.com/cylonchau/kube-res-foresight/pkg/model"
 )
 
@@ -27,10 +28,8 @@ type ModuleResources struct {
 	Errors        map[string]string `json:"errors"`
 	// Sources says where each figure came from: "kubernetes" (the Pod template) or "prometheus".
 	Sources map[string]string `json:"sources"`
-	// Class is the resource class of the module ("cpu" or "memory", "" when nothing says), and ClassFrom what says it: "module" (set on the module), "recommendation" (the newest
-	// result of the recommendation mode) or "requests" (the memory per core of the Requests of a Pod).
-	Class     string `json:"resource_class"`
-	ClassFrom string `json:"resource_class_from,omitempty"`
+	// Class is the resource class of the module with what it comes from (see ModuleClass).
+	Class ModuleClass `json:"class"`
 	// Pending is true while the module is still being read and nothing of it is known yet; ReadAt is when the figures were read.
 	Pending bool       `json:"pending,omitempty"`
 	ReadAt  *time.Time `json:"read_at,omitempty"`
@@ -147,23 +146,17 @@ wait:
 	}
 
 	out := &ResourceList{At: s.now(), Rows: make([]*ModuleResources, len(modules))}
-	// the classes follow the modules and their newest results as they are now, not as they were when a module was read
-	var following []uint
-	for _, m := range modules {
-		if m.ResourceClass == "" && m.FollowsRule() {
-			following = append(following, m.ID)
-		}
+	// the classes are the one evaluation of each module, read as it is now, not as it was when the module was read
+	classes, err := s.ClassesOf(ctx, modules)
+	if err != nil {
+		// the figures are shown all the same; the classes are left unsaid
+		logger.Warn("the resource classes of the modules could not be read", logger.String("reason", err.Error()))
 	}
-	latest := map[uint][]*model.RecommendationResult{}
-	if s.Results != nil && len(following) > 0 {
-		if latest, err = s.Results.LatestCycles(ctx, following); err != nil {
-			return nil, err
-		}
-	}
-	heavy := s.memoryHeavyFrom(ctx)
 	defer func() {
 		for i, m := range modules {
-			classOfRow(out.Rows[i], m, latest[m.ID], heavy)
+			if row := out.Rows[i]; row != nil {
+				row.Class = classes[m.ID]
+			}
 		}
 	}()
 	reads.mu.Lock()
@@ -182,28 +175,6 @@ wait:
 		out.Pending++
 	}
 	return out, nil
-}
-
-// classOfRow fills the resource class of a row: the one set on the module, else that of the adopted result of the newest cycle, else the one the Requests of a Pod have.
-func classOfRow(row *ModuleResources, m *model.ForecastModule, cycle []*model.RecommendationResult, memoryHeavy float64) {
-	if row == nil {
-		return
-	}
-	if m.ResourceClass != "" {
-		row.Class, row.ClassFrom = m.ResourceClass, "module"
-		return
-	}
-	for _, r := range cycle {
-		if r.Adopted && r.ResourceClass != "" {
-			row.Class, row.ClassFrom = r.ResourceClass, "recommendation"
-			return
-		}
-	}
-	if row.CPURequest != nil && row.MemoryRequest != nil {
-		if class := resourceClass(m, int64(*row.CPURequest*1000), int64(*row.MemoryRequest), memoryHeavy); class != "" {
-			row.Class, row.ClassFrom = class, "requests"
-		}
-	}
 }
 
 // readModuleResources reads one module on its own, a few at a time, and keeps what came. A read that was overtaken by one of a newer configuration is dropped.

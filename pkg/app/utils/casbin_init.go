@@ -79,8 +79,12 @@ func SyncPolicies() error {
 	}
 
 	for _, r := range roles {
+		// a role or a permission that is switched off shows no menu, and opens no route either
+		if !r.Status {
+			continue
+		}
 		for _, p := range r.Permissions {
-			if p.BeApis == "" {
+			if !p.Status || p.BeApis == "" {
 				continue
 			}
 			var apiList []string

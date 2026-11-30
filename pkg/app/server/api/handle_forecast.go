@@ -108,10 +108,17 @@ func (r *ForecastRouter) ListModules(c *gin.Context) {
 		query.InternalError(c, err)
 		return
 	}
+	classes := map[uint]forecastsvc.ModuleClass{}
+	if r.Service != nil {
+		if classes, err = r.Service.ClassesOf(c.Request.Context(), list); err != nil {
+			query.InternalError(c, err)
+			return
+		}
+	}
 	out := make([]moduleDTO, len(list))
 	for i, m := range list {
 		m.EnableBlockers = m.MissingToEnable()
-		out[i] = moduleDTO{ForecastModule: m, Summary: summaries[m.ID]}
+		out[i] = moduleDTO{ForecastModule: m, Summary: summaries[m.ID], Class: classes[m.ID]}
 	}
 	query.SuccessResponse(c, nil, gin.H{"list": out, "total": total, "page": req.Page, "pageSize": req.PageSize})
 }
@@ -120,6 +127,8 @@ func (r *ForecastRouter) ListModules(c *gin.Context) {
 type moduleDTO struct {
 	*model.ForecastModule
 	Summary rdb.ModuleSummary `json:"summary"`
+	// Class is the resource class of the module, the one every page shows (see forecastsvc.ModuleClass).
+	Class forecastsvc.ModuleClass `json:"class"`
 }
 
 func (r *ForecastRouter) GetModule(c *gin.Context) {
@@ -488,39 +497,6 @@ func (r *ForecastRouter) BatchCopyConfig(c *gin.Context) {
 		rows = append(rows, row)
 	}
 	query.SuccessResponse(c, nil, gin.H{"results": rows, "copied": done, "failed": len(rows) - done})
-}
-
-// ListTombstones serves GET /modules/tombstones: the modules that registered themselves, were deleted by a person, and are not registered again.
-// @Summary The deleted self-registered modules
-// @Tags Module
-// @Router /api/v1/modules/tombstones [get]
-func (r *ForecastRouter) ListTombstones(c *gin.Context) {
-	list, err := r.Modules.Tombstones(c.Request.Context())
-	if err != nil {
-		r.writeError(c, err)
-		return
-	}
-	query.SuccessResponse(c, nil, list)
-}
-
-// DeleteTombstone serves DELETE /modules/tombstones/:id: the workload may be registered again (the next report of the operator that carries it makes the module).
-// @Summary Allow a deleted self-registered module to be registered again
-// @Tags Module
-// @Router /api/v1/modules/tombstones/{id} [delete]
-func (r *ForecastRouter) DeleteTombstone(c *gin.Context) {
-	id, ok := parseUintParam(c, "id")
-	if !ok {
-		return
-	}
-	if err := r.Modules.DeleteTombstone(c.Request.Context(), id); err != nil {
-		if errors.Is(err, gorm.ErrRecordNotFound) {
-			query.ErrorResponse(c, http.StatusNotFound, errors.New("no such deleted module"))
-			return
-		}
-		r.writeError(c, err)
-		return
-	}
-	query.SuccessResponse(c, nil, "ok")
 }
 
 // checkCluster refuses a module that says it is in a cluster the platform has not registered, and says the cluster as the module stores it: empty for the default

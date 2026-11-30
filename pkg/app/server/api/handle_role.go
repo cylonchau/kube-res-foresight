@@ -2,13 +2,16 @@ package api
 
 import (
 	"context"
+	"fmt"
 	"github.com/cylonchau/kube-res-foresight/pkg/apis"
 	"github.com/cylonchau/kube-res-foresight/pkg/app/query"
 	"github.com/cylonchau/kube-res-foresight/pkg/app/utils"
 	"github.com/cylonchau/kube-res-foresight/pkg/dao/rdb"
+	"github.com/cylonchau/kube-res-foresight/pkg/ldapauth"
 	"github.com/cylonchau/kube-res-foresight/pkg/model"
 	"github.com/gin-gonic/gin"
 	"strconv"
+	"strings"
 )
 
 type RoleRouter struct {
@@ -181,6 +184,7 @@ func (h *RoleRouter) Update(c *gin.Context) {
 		return
 	}
 
+	previousCode := role.Code
 	if req.RoleName != nil {
 		role.Name = *req.RoleName
 	}
@@ -197,6 +201,14 @@ func (h *RoleRouter) Update(c *gin.Context) {
 	if err := h.DAO.Update(context.Background(), role); err != nil {
 		query.InternalError(c, err)
 		return
+	}
+	// the default binding of the LDAP parameters names roles by their code: it follows a rename
+	if role.Code != previousCode {
+		if err := ldapauth.RenameRole(context.Background(), model.DB, previousCode, role.Code); err != nil {
+			query.InternalError(c, fmt.Errorf("the role was renamed, but the LDAP parameters still name %q: %w", previousCode, err))
+			return
+		}
+		_ = utils.SyncPolicies()
 	}
 
 	if req.Permissions != nil {
@@ -223,6 +235,10 @@ func (h *RoleRouter) Delete(c *gin.Context) {
 	idStr := c.Param("id")
 	id, _ := strconv.ParseUint(idStr, 10, 64)
 
+	if err := h.boundToLDAP(context.Background(), []uint{uint(id)}); err != nil {
+		query.BadRequest(c, err)
+		return
+	}
 	if err := h.DAO.Delete(context.Background(), uint(id)); err != nil {
 		query.InternalError(c, err)
 		return
@@ -252,6 +268,10 @@ func (h *RoleRouter) BatchDelete(c *gin.Context) {
 	for i, id := range req.IDs {
 		ids[i] = uint(id)
 	}
+	if err := h.boundToLDAP(context.Background(), ids); err != nil {
+		query.BadRequest(c, err)
+		return
+	}
 	if err := h.DAO.BatchDelete(context.Background(), ids); err != nil {
 		query.InternalError(c, err)
 		return
@@ -259,4 +279,23 @@ func (h *RoleRouter) BatchDelete(c *gin.Context) {
 
 	_ = utils.SyncPolicies()
 	query.SuccessResponse(c, nil, nil)
+}
+
+// boundToLDAP refuses to delete a role the LDAP parameters still give to new accounts: the default role or a group mapping naming a role that is gone would leave a first
+// sign-in with nothing.
+func (h *RoleRouter) boundToLDAP(ctx context.Context, ids []uint) error {
+	for _, id := range ids {
+		role, err := h.DAO.GetByID(ctx, id)
+		if err != nil {
+			continue
+		}
+		uses, err := ldapauth.RoleUses(ctx, model.DB, role.Code)
+		if err != nil {
+			return err
+		}
+		if len(uses) > 0 {
+			return fmt.Errorf("role %q is given to new LDAP accounts by %s: change the system parameter first", role.Code, strings.Join(uses, " and "))
+		}
+	}
+	return nil
 }

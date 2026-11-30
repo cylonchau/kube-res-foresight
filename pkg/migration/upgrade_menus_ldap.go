@@ -41,6 +41,9 @@ var menuSuccessors = map[string][]string{
 	"forecast-results_cluster-dashboard":    {"resource-analysis_cluster-dashboard"},
 	// the Resource Assessment page: what it showed is read with the recommendations
 	"resource-analysis_rules": {"forecast-actions_recommendations"},
+	// the five pages of the recommendation mode are one now
+	"recommendation-mode_history": {"recommendation-mode"}, "recommendation-mode_effect": {"recommendation-mode"}, "recommendation-mode_evaluations": {"recommendation-mode"},
+	"recommendation-mode_leaderboard": {"recommendation-mode"}, "recommendation-mode_runs": {"recommendation-mode"},
 }
 
 // migrateMenuGrants copies the grants of retired menus to their successors (and to the successors' parent

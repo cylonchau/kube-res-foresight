@@ -116,7 +116,7 @@ func All() []Param {
 	return []Param{DecisionRefreshWait, DecisionForecastMaxAge, CapacitySLOTarget, RefreshBudget, PipelineTimeout, PreviewBudget, FineTuneBudget, TrainBudget,
 		OperatorRequestTimeout, OperatorSyncInterval, OperatorDecisionCacheTTL, OperatorModuleCacheTTL, OperatorRecoverAnswers, OperatorSettingsRefresh,
 		OperatorDegradeHold, OperatorDegradeCooldown, OperatorRecoverStable, NotifyEmailTimeout, LeadPercentile, JudgePercentile, UncertaintyPercentile, MinSeasons,
-		HTTPGatewayTimeout, HTTPSlowRequest, UIRequestTimeout, UIRequestRetries, ListQuery, HeavyReadWait, ListSearchDays, SummaryWindowHours, PrometheusTotalConcurrency, PrometheusSubqueryPoints, BackgroundRead, PruneBudget, ConversationRetentionDays, AuditRetentionDays, AsyncRetentionHours, RecEvaluationHours, RecHistoryDays, OverprovisionUtilization, TightUtilization,
+		HTTPGatewayTimeout, HTTPSlowRequest, UIRequestTimeout, UIRequestRetries, ListQuery, HeavyReadWait, ListSearchDays, SummaryWindowHours, PrometheusTotalConcurrency, PrometheusSubqueryPoints, BackgroundRead, PruneBudget, ConversationRetentionDays, AuditRetentionDays, AsyncRetentionHours, RecHistoryDays, OverprovisionUtilization, TightUtilization,
 		OPP90Target, OPP90Low, OPP90High, OPP95Target, OPP95Low, OPP95High, OPP99Target, OPP99Low, OPP99High, OPNodeMemoryHeavy, OPLimitFactor, OPLimitGuard, OPSustain, OPOOMUplift, OPThrottle, OPBaselineDays, OPGradeSevere, OPGradeModerate, OPCoverageHigh, OPCoverageMid, OPRetentionDays, PredictionThinAfter, PredictionRetentionDays, PredictionCoarsenAfter, PredictionCoarsenMinutes, ForecastReuse, ResultCache, InventorySnapshotDays, InventoryChangeDays, ClusterDatasource, ClusterRetentionDays, ClusterUsageBefore, ClusterUsageAfter}
 }
 

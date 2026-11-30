@@ -134,8 +134,8 @@ func TestTheStoredPasswordHashNeverLogsAnLDAPUserInLocally(t *testing.T) {
 	assert.ErrorIs(t, err, ErrInvalidCredentials)
 }
 
-// The mapping gives the roles the first time; after that an administrator owns them and a login does not take them back.
-func TestTheMappingGivesRolesOnlyWhileTheAccountHasNone(t *testing.T) {
+// The default binding gives the roles at the first sign-in; after that the account has what the platform holds and neither a login nor a sync writes roles again.
+func TestTheDefaultBindingAuthorizesTheFirstSignInOnly(t *testing.T) {
 	f := newFixture(t)
 	_, err := f.svc.Login(context.Background(), "alice", "alice-pw")
 	require.NoError(t, err)
@@ -156,11 +156,55 @@ func TestTheMappingGivesRolesOnlyWhileTheAccountHasNone(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, []string{"VIEWER"}, roleCodes(f.user(t, "alice")))
 
-	// with no role at all it is the mapping again, the way a first login is
+	// taking every role away leaves the account with none: neither the next login nor the sync gives the default binding back
 	require.NoError(t, f.db.Model(&stored).Association("Roles").Clear())
-	_, err = f.svc.Login(context.Background(), "alice", "alice-pw")
+	u, err = f.svc.Login(context.Background(), "alice", "alice-pw")
 	require.NoError(t, err)
-	assert.Equal(t, []string{"VIEWER"}, roleCodes(f.user(t, "alice")))
+	assert.Empty(t, u.Roles, "the login answers with no role")
+	assert.Empty(t, roleCodes(f.user(t, "alice")))
+	setConfig(t, f.db, "ldap.default_role_code", "VIEWER")
+	_, err = f.svc.SyncAll(context.Background())
+	require.NoError(t, err)
+	assert.Empty(t, roleCodes(f.user(t, "alice")), "the sync writes no role either")
+	assert.True(t, f.user(t, "alice").Status, "the directory still entitles the account, so it stays")
+}
+
+// The default binding that applies at a first sign-in is the one in the system parameters at that moment, and a change of it later does not touch the accounts that exist.
+func TestAChangedDefaultBindingReachesNewAccountsOnly(t *testing.T) {
+	f := newFixture(t)
+	setConfig(t, f.db, "ldap.default_role_code", "VIEWER")
+	_, err := f.svc.Login(context.Background(), "carol", "carol-pw")
+	require.NoError(t, err)
+	require.NoError(t, f.db.Create(&model.Role{Name: "Business", Code: "BIZ", Status: true}).Error)
+	setConfig(t, f.db, "ldap.default_role_code", "BIZ")
+	_, err = f.svc.Login(context.Background(), "carol", "carol-pw")
+	require.NoError(t, err)
+	assert.Equal(t, []string{"VIEWER"}, roleCodes(f.user(t, "carol")))
+	f.dir.users["frank"] = fakeUser{"frank-pw", Identity{DN: "uid=frank,dc=example,dc=org", Username: "frank", Groups: []string{"nobody"}}}
+	_, err = f.svc.Login(context.Background(), "frank", "frank-pw")
+	require.NoError(t, err)
+	assert.Equal(t, []string{"BIZ"}, roleCodes(f.user(t, "frank")))
+}
+
+func TestTheParametersSayWhichRolesTheyNameAndFollowARename(t *testing.T) {
+	f := newFixture(t)
+	ctx := context.Background()
+	setConfig(t, f.db, "ldap.default_role_code", "VIEWER")
+	uses, err := RoleUses(ctx, f.db, "VIEWER")
+	require.NoError(t, err)
+	assert.Equal(t, []string{"ldap.default_role_code", "ldap.group_role_mappings"}, uses)
+	uses, err = RoleUses(ctx, f.db, "NOBODY")
+	require.NoError(t, err)
+	assert.Empty(t, uses)
+	require.NoError(t, f.db.Model(&model.Role{}).Where("code = ?", "VIEWER").Update("code", "READER").Error)
+	require.NoError(t, RenameRole(ctx, f.db, "VIEWER", "READER"))
+	row, _, err := f.svc.Load(ctx)
+	require.NoError(t, err)
+	assert.Equal(t, "READER", row.DefaultRoleCode)
+	assert.Equal(t, "sre=ADMIN\ndev=READER\nghosts=OFF", row.GroupRoleMappings)
+	_, err = f.svc.Login(ctx, "carol", "carol-pw")
+	require.NoError(t, err)
+	assert.Equal(t, []string{"READER"}, roleCodes(f.user(t, "carol")))
 }
 
 func TestAUserInNoMappedGroupIsDeniedUnlessThereIsADefaultRole(t *testing.T) {

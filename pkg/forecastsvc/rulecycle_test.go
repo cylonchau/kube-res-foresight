@@ -10,13 +10,12 @@ import (
 
 	"github.com/cylonchau/kube-res-foresight/pkg/dao/rdb"
 	"github.com/cylonchau/kube-res-foresight/pkg/model"
-	"github.com/cylonchau/kube-res-foresight/pkg/overprovision"
 )
 
 func (f *fixture) results(t *testing.T) []*model.RecommendationResult {
 	t.Helper()
-	rows, err := f.svc.Results.Series(context.Background(), rdb.ResultFilter{ModuleID: f.module.ID})
-	require.NoError(t, err)
+	var rows []*model.RecommendationResult
+	require.NoError(t, f.db.Where("module_id = ?", f.module.ID).Order("computed_at").Order("id").Find(&rows).Error)
 	return rows
 }
 
@@ -79,101 +78,4 @@ func TestEveryCycleKeepsAResultAtEachBasisAndSaysWhichIsAdopted(t *testing.T) {
 	require.NoError(t, err)
 	_, why := f.svc.RuleCurrent(ctx, m)
 	assert.Contains(t, why, "statistics window")
-
-	history, err := f.svc.RuleHistoryOf(ctx, f.module.ID, f.svc.now().Add(-time.Hour), f.svc.now().Add(time.Hour))
-	require.NoError(t, err)
-	assert.NotEmpty(t, history.Series[model.CaliberP90])
-	assert.NotEmpty(t, history.Current)
-}
-
-// A result is held against the use of the stretch that followed it: the CPU against what the recommended replicas carry together, the memory against the Limits.
-func TestAResultIsHeldAgainstTheUseThatFollowedIt(t *testing.T) {
-	at := time.Date(2026, 3, 4, 10, 0, 0, 0, time.UTC)
-	row := &model.RecommendationResult{ID: 1, ModuleID: 7, ComputedAt: at, Caliber: "P95", Adopted: true, Certain: true,
-		CPUSet: true, CPUMilli: 1000, MemorySet: true, MemoryBytes: 1 << 30, MemoryLimitBytes: 2 << 30, ReplicasSet: true, Replicas: 4}
-	uncertain := &model.RecommendationResult{ID: 2, ModuleID: 7, ComputedAt: at, Caliber: "P90"}
-	use := &WindowOverprovision{
-		CPU: &overprovision.Result{Coverage: 1, Usage: overprovision.Usage{Points: 100, P90: 0.7, P95: 0.8, P99: 0.9, Max: 1.4},
-			Total: &overprovision.Usage{Points: 100, P95: 2, P99: 3}},
-		Memory: &overprovision.Result{Coverage: 1, Usage: overprovision.Usage{Points: 100, P95: 0.5 * (1 << 30), P99: 0.8 * (1 << 30), Max: 1.5 * (1 << 30)}},
-	}
-	got := evaluate([]*model.RecommendationResult{row, uncertain}, use, 3, at, at.Add(24*time.Hour), at.Add(25*time.Hour))
-	require.Len(t, got, 1, "an uncertain result is not judged")
-	e := got[0]
-	assert.True(t, e.CPUChecked && e.CPUCovered, "four replicas of one core carry the 3 cores of the P99 of all Pods")
-	assert.InDelta(t, 0.75, e.CPUUsed, 1e-9)
-	assert.InDelta(t, 0.5, e.CPUSpare, 1e-9)
-	assert.True(t, e.MemoryChecked && e.MemoryCovered, "the most a Pod held stays under the Limits")
-	assert.InDelta(t, 0.75, e.MemoryUsed, 1e-9)
-	assert.InDelta(t, 0.5, e.MemorySpare, 1e-9)
-	assert.True(t, e.Covered)
-	assert.Equal(t, 3, e.ActualReplicas)
-
-	// two replicas would not have carried it; without a Limit the Requests is the ceiling of the memory
-	short := *row
-	short.Replicas, short.MemoryLimitBytes = 2, 0
-	e = evaluate([]*model.RecommendationResult{&short}, use, 3, at, at, at)[0]
-	assert.False(t, e.CPUCovered)
-	assert.False(t, e.MemoryCovered)
-	assert.False(t, e.Covered)
-
-	// without recommended replicas one Pod's Requests is held against one Pod's use
-	alone := *row
-	alone.ReplicasSet = false
-	e = evaluate([]*model.RecommendationResult{&alone}, use, 3, at, at, at)[0]
-	assert.InDelta(t, 0.9, e.CPUUsed, 1e-9)
-
-	// too little data: nothing is judged
-	use.CPU.Coverage, use.Memory.Coverage = 0.2, 0.2
-	assert.Empty(t, evaluate([]*model.RecommendationResult{row}, use, 3, at, at, at))
-}
-
-// The newest cycle whose stretch has passed is evaluated, once a stretch; the bases are ranked by how often they fitted, then by what they left unused.
-func TestTheDueCycleIsEvaluatedOnceAndTheBasesAreRanked(t *testing.T) {
-	f := ruleFixture(t)
-	ctx := context.Background()
-	f.setModule(t, func(m *model.ForecastModule) {
-		m.DecisionSource, m.PredictEnabled, m.MinReplicas, m.MaxReplicas = model.DecisionRule, false, 1, 100
-	})
-	_, err := f.svc.RuleDecide(ctx, f.module.ID)
-	require.NoError(t, err)
-
-	made, err := f.svc.EvaluateRecommendations(ctx)
-	require.NoError(t, err)
-	assert.Zero(t, made, "the stretch after the cycle has not passed")
-
-	// the cycle is moved a day and an hour back: its stretch lies in the history of the fixture
-	require.NoError(t, f.db.Model(&model.RecommendationResult{}).Where("module_id = ?", f.module.ID).
-		Updates(map[string]any{"computed_at": f.svc.now().Add(-25 * time.Hour).UTC(), "certain": true}).Error)
-	made, err = f.svc.EvaluateRecommendations(ctx)
-	require.NoError(t, err)
-	assert.Equal(t, 1, made)
-	list, total, err := f.svc.Results.Evaluations(ctx, rdb.RecEvaluationFilter{ModuleID: f.module.ID}, 1, 20)
-	require.NoError(t, err)
-	require.EqualValues(t, 4, total)
-	assert.Greater(t, list[0].CPUP99, 0.0)
-	made, err = f.svc.EvaluateRecommendations(ctx)
-	require.NoError(t, err)
-	assert.Zero(t, made, "once")
-
-	ranked, err := f.svc.RuleLeaderboard(ctx, f.module.ID, f.svc.now().Add(-30*24*time.Hour))
-	require.NoError(t, err)
-	require.Len(t, ranked, 4)
-	assert.Equal(t, 1, ranked[0].Rank)
-	assert.GreaterOrEqual(t, ranked[0].CoverRate, ranked[3].CoverRate)
-
-	effect, err := f.svc.RuleEffect(ctx, f.svc.now().Add(-30*24*time.Hour))
-	require.NoError(t, err)
-	require.Len(t, effect, 1)
-	assert.Equal(t, model.CaliberMax, effect[0].Caliber)
-	require.NotNil(t, effect[0].Latest)
-	require.NotNil(t, effect[0].Actual)
-	require.NotNil(t, effect[0].Best)
-
-	ties := rankCalibers([]*rdb.CaliberScore{
-		{Caliber: "P90", Evaluations: 10, Covered: 8, CPUChecked: 10, CPUSpare: 0.1},
-		{Caliber: "P99", Evaluations: 10, Covered: 10, CPUChecked: 10, CPUSpare: 0.5},
-		{Caliber: "P95", Evaluations: 10, Covered: 10, CPUChecked: 10, CPUSpare: 0.3},
-	})
-	assert.Equal(t, []string{"P95", "P99", "P90"}, []string{ties[0].Caliber, ties[1].Caliber, ties[2].Caliber})
 }

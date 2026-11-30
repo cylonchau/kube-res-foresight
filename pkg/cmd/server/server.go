@@ -223,6 +223,12 @@ func RunPlatform(ctx context.Context) error {
 		return err
 	}
 
+	// What a role may call is read from its permissions and written into the policy table the check reads, at every start: a role the migration made or changed (the business role
+	// and the menus of a new release) works without anybody editing it first.
+	if err := utils.SyncPolicies(); err != nil {
+		return fmt.Errorf("synchronise the permissions of the roles: %w", err)
+	}
+
 	// Operation log retention: intentionally NOT part of the separate
 	// job engine (pkg/job/pkg/cmd/job) — the user asked for something that
 	// just lives inside the main server process, so it's a plain background

@@ -108,7 +108,7 @@ func (r *InventoryReader) Nodes(ctx context.Context) ([]inventory.Node, error) {
 	out := make([]inventory.Node, 0, len(list.Items))
 	for _, n := range list.Items {
 		node := inventory.Node{Name: n.Name, Unschedulable: n.Spec.Unschedulable, Provider: inventory.ProviderOf(n.Spec.ProviderID), Region: firstLabel(n.Labels, regionLabels),
-			Zone: firstLabel(n.Labels, zoneLabels), InstanceType: firstLabel(n.Labels, instanceLabels), KubeletVersion: n.Status.NodeInfo.KubeletVersion,
+			Zone: firstLabel(n.Labels, zoneLabels), InstanceType: firstLabel(n.Labels, instanceLabels), KubeletVersion: n.Status.NodeInfo.KubeletVersion, Labels: clippedLabels(n.Labels),
 			Capacity: capacityOf(n.Status.Capacity), Allocatable: capacityOf(n.Status.Allocatable)}
 		for _, c := range n.Status.Conditions {
 			switch c.Type {

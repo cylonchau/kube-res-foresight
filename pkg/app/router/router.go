@@ -178,8 +178,6 @@ func RegisteredRouter(e *gin.Engine) {
 	moduleGroup.POST("", forecastHandler.CreateModule)
 	moduleGroup.POST("/batch", forecastHandler.BatchModules)
 	moduleGroup.POST("/batch-copy-config", forecastHandler.BatchCopyConfig)
-	moduleGroup.GET("/tombstones", forecastHandler.ListTombstones)
-	moduleGroup.DELETE("/tombstones/:id", forecastHandler.DeleteTombstone)
 	moduleGroup.GET("/:id", forecastHandler.GetModule)
 	moduleGroup.PUT("/:id", forecastHandler.UpdateModule)
 	moduleGroup.POST("/:id/copy-config", forecastHandler.CopyConfig)
@@ -220,6 +218,7 @@ func RegisteredRouter(e *gin.Engine) {
 	moduleGroup.DELETE("/:id/triggers/:tid", forecastHandler.DeleteTrigger)
 	moduleGroup.POST("/:id/recommend", forecastHandler.Recommend)
 	moduleGroup.GET("/:id/need", forecastHandler.ModuleNeed)
+	moduleGroup.GET("/:id/state", forecastHandler.ModuleState)
 	moduleGroup.GET("/:id/capacity", forecastHandler.ModuleCapacity)
 	moduleGroup.POST("/:id/score", centerHandler.RunScore)
 	moduleGroup.GET("/:id/ranking", centerHandler.Ranking)
@@ -336,10 +335,7 @@ func RegisteredRouter(e *gin.Engine) {
 	v1Group.GET("/scale-outcomes", runtimeHandler.ListScaleOutcomes)
 	v1Group.GET("/rule-decisions", forecastHandler.RuleDecisions)
 	// the pages of the recommendation mode read what that mode keeps of its own
-	v1Group.GET("/recommendation-mode/history", forecastHandler.RecommendationHistory)
-	v1Group.GET("/recommendation-mode/effect", forecastHandler.RecommendationEffect)
-	v1Group.GET("/recommendation-mode/evaluations", forecastHandler.RecommendationEvaluations)
-	v1Group.GET("/recommendation-mode/leaderboard", forecastHandler.RecommendationLeaderboard)
+	v1Group.GET("/recommendation-mode/modules", forecastHandler.RecommendationModules)
 	v1Group.GET("/recommendation-mode/runs", forecastHandler.RecommendationRuns)
 
 	ldapHandler := &v1.LDAPRouter{Service: ldapService}

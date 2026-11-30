@@ -15,12 +15,22 @@ import (
 func (f *fixture) withDeletable(t *testing.T) {
 	t.Helper()
 	require.NoError(t, f.db.AutoMigrate(&model.MetricSeries{}, &model.MetricSample{}, &model.ModuleTrigger{}, &model.ModuleRunState{}, &model.AlgorithmScore{}, &model.Recommendation{},
-		&model.Prediction{}, &model.PredictionEvaluation{}, &model.BacktestRun{}, &model.TrainingRun{}, &model.ScaleOutcome{}, &model.RuleDecision{}, &model.RecommendationResult{}, &model.RecommendationRun{}, &model.RecommendationEvaluation{}))
+		&model.Prediction{}, &model.PredictionEvaluation{}, &model.BacktestRun{}, &model.TrainingRun{}, &model.ScaleOutcome{}, &model.RuleDecision{}, &model.RecommendationResult{}, &model.RecommendationRun{}))
 }
 
-// A module that registered itself and was deleted by a person is not made again by the next report; a person lets it be registered again; a module somebody made by hand
-// leaves no tombstone.
-func TestADeletedSelfRegisteredModuleStaysDeletedUntilAPersonAllowsItAgain(t *testing.T) {
+// remembered are the deleted self-registered modules the registration declines.
+func remembered(t *testing.T, f *fixture) []model.RegistrationTombstone {
+	t.Helper()
+	var list []model.RegistrationTombstone
+	if f.db.Migrator().HasTable(&model.RegistrationTombstone{}) {
+		require.NoError(t, f.db.Order("id").Find(&list).Error)
+	}
+	return list
+}
+
+// A module that registered itself and was deleted by a person is not made again by the next report; a module a person makes for the workload ends that memory; a module
+// somebody made by hand leaves none.
+func TestADeletedSelfRegisteredModuleStaysDeletedUntilAPersonMakesOneAgain(t *testing.T) {
 	f := newFixture(t)
 	f.withModules(t)
 	f.withDeletable(t)
@@ -37,16 +47,13 @@ func TestADeletedSelfRegisteredModuleStaysDeletedUntilAPersonAllowsItAgain(t *te
 	hand := &model.ForecastModule{Name: "by-hand", Namespace: "shop", WorkloadKind: "Deployment", Workload: "hand"}
 	require.NoError(t, f.svc.Modules.Create(ctx, hand))
 	require.NoError(t, f.svc.Modules.Delete(ctx, hand.ID))
-	list, err := f.svc.Modules.Tombstones(ctx)
-	require.NoError(t, err)
-	assert.Empty(t, list, "a module made by hand leaves no tombstone")
+	assert.Empty(t, remembered(t, f), "a module made by hand leaves no tombstone")
 
 	// the person deletes the self-registered module of shop/api
 	api, err := f.svc.Modules.ByName(ctx, "shop-api")
 	require.NoError(t, err)
 	require.NoError(t, f.svc.Modules.Delete(ctx, api.ID))
-	list, err = f.svc.Modules.Tombstones(ctx)
-	require.NoError(t, err)
+	list := remembered(t, f)
 	require.Len(t, list, 1)
 	assert.Equal(t, "shop-api", list[0].ModuleName)
 	assert.Equal(t, "api", list[0].Workload)
@@ -61,13 +68,15 @@ func TestADeletedSelfRegisteredModuleStaysDeletedUntilAPersonAllowsItAgain(t *te
 	assert.Error(t, err)
 	assert.Nil(t, gone)
 
-	// a person allows it: the next report makes it again
-	require.NoError(t, f.svc.Modules.DeleteTombstone(ctx, list[0].ID))
+	// a person makes a module for the workload: the memory ends, and deleting that hand-made module lets the next report register it again
+	again := &model.ForecastModule{Name: "api-by-hand", Namespace: "shop", WorkloadKind: "Deployment", Workload: "api"}
+	require.NoError(t, f.svc.Modules.Create(ctx, again))
+	assert.Empty(t, remembered(t, f))
+	require.NoError(t, f.svc.Modules.Delete(ctx, again.ID))
 	res, err = f.svc.Register(ctx, f.def, batch)
 	require.NoError(t, err)
 	assert.Equal(t, []string{"shop-api"}, res.Registered)
 	assert.Zero(t, res.Declined)
-	assert.Error(t, f.svc.Modules.DeleteTombstone(ctx, list[0].ID), "it is gone: a second delete finds nothing")
 }
 
 // A database that has not got the table yet (it was not migrated) still deletes and registers as it did.
@@ -83,7 +92,5 @@ func TestWithoutTheTombstoneTableADeletionAndARegistrationWorkAsBefore(t *testin
 	m, err := f.svc.Modules.ByName(ctx, "shop-api")
 	require.NoError(t, err)
 	require.NoError(t, f.svc.Modules.Delete(ctx, m.ID))
-	list, err := f.svc.Modules.Tombstones(ctx)
-	require.NoError(t, err)
-	assert.Empty(t, list)
+	assert.Empty(t, remembered(t, f))
 }
