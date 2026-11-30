@@ -1,7 +1,17 @@
 <h2 id="access">Users, roles, and permissions</h2>
-<p>Use user, role, menu, and API permissions to define access. Separate viewing results, editing policies, and authorizing execution. Grant machine credentials minimal permissions for their purpose.</p>
+<p>Use user, role, menu, and API permissions to define access. Separate viewing results, editing policies, and authorizing execution. Grant machine credentials minimal permissions for their purpose. Tick the menus and buttons of a role and the API permissions follow; they are refreshed when the platform starts and whenever permissions change, so a page that can be seen can read its data. Writing actions such as deleting records, batch deletion, calculating and editing datasets are button permissions of their own: grant them to a custom role that needs them.</p>
+<h2 id="biz-role">Default permissions of the built-in BIZ role</h2>
+<table><thead><tr><th>Area</th><th>Permission</th></tr></thead><tbody>
+<tr><td>Resource analysis, resource dashboard, module analysis, cluster dashboard</td><td>Access</td></tr>
+<tr><td>Module management</td><td>Access (adding, editing and deleting modules included)</td></tr>
+<tr><td>Forecast mode</td><td>Read only</td></tr>
+<tr><td>Recommendation mode</td><td>Read only</td></tr>
+<tr><td>Recommendations and execution</td><td>Read only</td></tr>
+<tr><td>Monitoring metrics</td><td>Read only</td></tr>
+<tr><td>AI chat</td><td>Use</td></tr></tbody></table>
+<p>System management, authorization, node pools and the task center are not part of it. When upgrading, <code>--migration</code> resets an existing BIZ role to these defaults once; what an administrator changes afterwards is kept.</p>
 <h2 id="ldap">Directory authentication</h2>
-<p>Configure LDAP under System → System parameters: connection, user and group queries, role mapping, checks, and synchronization. LDAPS / StartTLS settings are supported. Local accounts keep local authentication for emergency access. Parameters, role mapping, and troubleshooting are in <a href="ldap.html">LDAP sign-in</a>.</p>
+<p>Configure LDAP under System → System parameters: connection, user and group queries, role mapping, default role, checks, and synchronization; roles are given from them at a user's first sign-in only. LDAPS / StartTLS settings are supported. Local accounts keep local authentication for emergency access. Parameters, role mapping, and troubleshooting are in <a href="ldap.html">LDAP sign-in</a>.</p>
 <h2 id="tasks">Tasks and global settings</h2>
 <p>The task center manages schedules and execution records. Review inputs and errors before retrying. Global settings hold safety gates, look-ahead controls, and defaults; modules hold workload-specific policies and bounds.</p>
 <h2 id="timezone">Storage and display time</h2>

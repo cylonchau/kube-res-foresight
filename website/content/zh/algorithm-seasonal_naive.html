@@ -44,6 +44,6 @@
 <li>Hyndman, R.J. &amp; Athanasopoulos, G. <em>Forecasting: Principles and Practice</em>（第 3 版，OTexts，2021），第 5.2 节中的 Seasonal naïve method：<a href="https://otexts.com/fpp3/simple-methods.html">https://otexts.com/fpp3/simple-methods.html</a>。</li>
 <li>平台对季节类算法“至少要有若干个周期的历史才参与决策”的规则，是为了避免把一次异常周期当作模式；见系统参数 <code>forecast.min_seasons</code>。</li></ul>
 <h2 id="apply">在模块中使用</h2>
-<ol><li>保存参数，检查历史窗口、采样步长和预测范围。</li><li>打开模块的“启用预测”；固定算法只运行指定方法，动态算法使用平台已启用的方法。</li><li>此方法为基线，无需回测晋升，但仍应比较实测表现。</li><li>在仅观察或仅推荐下检查误差、峰值低估、耗时与采用原因，再分别授权准入和副本执行。</li></ol>
+<ol><li>保存参数，检查历史窗口、采样步长和预测范围。</li><li>打开模块的“启用预测”；固定算法只运行指定方法，动态算法使用平台已启用的方法。</li><li>此方法为基线，无需回测晋升，但仍应比较实测表现。</li><li>在仅观察或仅展示下检查误差、峰值低估、耗时与采用原因，再分别授权准入和副本执行。</li></ol>
 <p>历史不足、参数不合法、运行超时或输出无效时，检查算法运行原因；没有合格预测时按模块的固定周期、兜底与保护规则处理。</p>
 <p><a href="evaluation.html">回测与效果评估</a> · <a href="recommendations.html">推荐与前瞻决策</a></p>

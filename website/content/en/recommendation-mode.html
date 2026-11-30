@@ -1,13 +1,13 @@
-<h2 id="pages">The "Recommendation mode" menu</h2>
-<p>The recommendation mode has pages of its own, apart from the "Forecast mode": its data is stored and shown separately. How it calculates is described under <a href="strategies.html#recommend">Decision modes and strategies</a>. The pages list the modules whose decision mode is the recommendation mode; the pictures come from a demo with made-up data.</p>
-<table><thead><tr><th>Page</th><th>What it shows</th></tr></thead><tbody>
-<tr><td>History data</td><td>The recommendation of one module cycle by cycle: a line each for P90, P95, P99 and MAX and the values running then, for CPU Requests, memory Requests or replicas.</td></tr>
-<tr><td>Recommendation effect report</td><td>A row per module: the newest recommendation at the chosen basis (now → recommended), how often it fitted in practice, the best basis in practice, the cycles that succeeded and failed, and the spare share.</td></tr>
-<tr><td>Actual evaluations</td><td>Each result beside the use that followed it: the actual P90, P95, P99 and MAX of CPU and memory, the share used, fitted or short.</td></tr>
-<tr><td>Actual leaderboard</td><td>The four bases ranked by the evaluations: the share fitted first, then the one that left less unused.</td></tr>
-<tr><td>Recommendation task runs</td><td>Every calculation of the background task per module: ok, uncertain or failed, how long it took and why.</td></tr>
+<h2 id="pages">The "Recommendation mode" page</h2>
+<p>The first-level menu "Recommendation mode" is one page: a row for each module whose decision mode is the recommendation mode, calculated or not, found by module name (the namespace and the workload name match too) and by calculation state. How it calculates is described under <a href="strategies.html#recommend">Decision modes and strategies</a>; the pictures come from a demo with made-up data.</p>
+<table><thead><tr><th>Column</th><th>What it shows</th></tr></thead><tbody>
+<tr><td>Calculation state</td><td>How the newest calculation went: <strong>computed</strong>, <strong>uncertain</strong> (too little or incomplete data) or <strong>failed</strong>; with nothing to report, <strong>waiting for the first calculation</strong> or <strong>module disabled</strong>. Anything but computed has its reason beside it. The number of modules in each state stands above the table.</td></tr>
+<tr><td>Basis · window</td><td>The basis and the statistics window the module has now.</td></tr>
+<tr><td>Recommendation</td><td>The replicas (and how many ran then), CPU and memory of the newest cycle at the adopted basis.</td></tr>
+<tr><td>Last calculation</td><td>When the newest cycle ran.</td></tr>
+<tr><td>Runs</td><td>The earlier cycles of the module: start, duration, state and reason.</td></tr>
 </tbody></table>
-<div data-screenshot="rm-history">History of the recommendation mode: what each of the four bases recommended per cycle, and what was running.</div>
+<div data-screenshot="rm-modules">The recommendation mode page: a row for each module of the mode with its calculation state, the reason, the basis and window, and the newest recommendation.</div>
 <h2 id="results">What each cycle stores</h2>
 <p>Each run of the background task <code>forecast.rule</code> (every 10 minutes by default) stores four results per module in recommendation mode, one each for P90, P95, P99 and MAX, and one run record. The basis the module chose is marked as adopted.</p>
 <table><thead><tr><th>Field</th><th>Meaning</th></tr></thead><tbody>
@@ -16,7 +16,7 @@
 <tr><td>CPU: current Requests, recommended Requests, recommended Limits, use at the percentile</td><td>Of one Pod. MAX takes the largest of the three needs and leaves the use empty.</td></tr>
 <tr><td>Memory: current Requests, recommended Requests, recommended Limits, use at the percentile</td><td>Of one Pod.</td></tr>
 <tr><td>Current replicas, recommended replicas</td><td>The recommendation is already within the module's minimum and maximum.</td></tr>
-<tr><td>Resource class</td><td>CPU- or memory-intensive: the one set on the module, else judged from the Pod of that result.</td></tr>
+<tr><td>Resource class</td><td>CPU- or memory-intensive: the class of the module, the same evaluation every page shows (see <a href="node-pools.html#class">Resource class</a>).</td></tr>
 <tr><td>Certain, why not, formula</td><td>Uncertain with too little or incomplete data.</td></tr>
 </tbody></table>
 <h2 id="priority">Which value wins</h2>
@@ -54,12 +54,4 @@
 <tr><td>Recovering</td><td>The platform answers again.</td><td>May scale up; scaling down waits for 2 answers in a row and 5 stable minutes.</td></tr>
 </tbody></table>
 <p>Every action in every state keeps to the module's <a href="scaling.html#protection">scaling protection</a>: cooldown, step, time window limits and least change.</p>
-<h2 id="evaluation">How a result is evaluated</h2>
-<p>Once <code>recommendation.evaluation_hours</code> (24 by default) have passed after a result, the use of that stretch is held against it. One cycle per module and stretch is evaluated, at all four bases.</p>
-<ul>
-<li><strong>CPU</strong>: fitted when the P99 of the use of all Pods stays within recommended replicas × recommended Requests (one Pod when no replicas are recommended). The spare share uses P95.</li>
-<li><strong>Memory</strong>: fitted when the most one Pod held stays within the recommended Limits (the Requests when there are none).</li>
-<li>With less than half the stretch of data nothing is judged; it is tried again.</li>
-</ul>
-<div data-screenshot="rm-evaluations">Actual evaluations: the recommendation, the P90, P95, P99 and MAX that followed, and the share used.</div>
-<p>Cycle results and run records are kept for <code>recommendation.history_days</code> days (14 by default), evaluations for 180 days.</p>
+<p>Cycle results and run records are kept for <code>recommendation.history_days</code> days (14 by default). Decisions use the newest results; the page shows the newest one and the record of each run.</p>

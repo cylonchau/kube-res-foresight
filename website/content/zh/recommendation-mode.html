@@ -1,13 +1,13 @@
-<h2 id="pages">“推荐模式”菜单</h2>
-<p>推荐模式有自己的一组页面，和“预测模式”分开：数据分开存、分开展示。怎么算见<a href="strategies.html#recommend">决策方式与策略</a>。页面只列决策方式设为推荐模式的模块；图片取自模拟数据的演示环境。</p>
-<table><thead><tr><th>页面</th><th>看什么</th></tr></thead><tbody>
-<tr><td>历史数据</td><td>一个模块在所选时间内每个周期的推荐值：P90、P95、P99、MAX 四条线和当时运行的值，可切换 CPU Requests、内存 Requests、副本数。</td></tr>
-<tr><td>推荐效果报告</td><td>每个模块一行：所选口径的最新推荐（当前值 → 推荐值）、实际覆盖、实际最优口径、各周期成功与失败的次数、闲置比例。</td></tr>
-<tr><td>实际评估记录</td><td>推荐结果和它之后实际用量的逐条对比：CPU、内存的实际 P90、P95、P99、MAX，占用比例，覆盖还是不足。</td></tr>
-<tr><td>实际排行榜</td><td>按实际评估给四个口径排名：先比覆盖率，覆盖率相同时闲置少的在前。</td></tr>
-<tr><td>推荐任务运行情况</td><td>后台任务每个周期对每个模块的计算：成功、不确定或失败，耗时和原因。</td></tr>
+<h2 id="pages">“推荐模式”页面</h2>
+<p>一级菜单“推荐模式”是一个页面：决策方式设为推荐模式的模块各一行，不论算没算过都列出来，可按模块名称（命名空间、工作负载名也能匹配）和计算状态查找。怎么算见<a href="strategies.html#recommend">决策方式与策略</a>；图片取自模拟数据的演示环境。</p>
+<table><thead><tr><th>列</th><th>内容</th></tr></thead><tbody>
+<tr><td>计算状态</td><td>最近一次计算的结果：<strong>成功</strong>、<strong>不确定</strong>（数据不足或读取不全）、<strong>失败</strong>；还没有结果时是<strong>等待首次计算</strong>或<strong>模块已禁用</strong>。不是“成功”时旁边写原因。表格上方按状态给出模块数。</td></tr>
+<tr><td>口径 · 窗口</td><td>模块现在设置的计算口径和统计窗口。</td></tr>
+<tr><td>推荐结果</td><td>最近一个周期在采用口径上的副本数（和当时运行的个数）、CPU、内存。</td></tr>
+<tr><td>最近计算</td><td>最近一个周期的时间。</td></tr>
+<tr><td>运行记录</td><td>打开这个模块以往的周期：开始时间、耗时、状态和原因。</td></tr>
 </tbody></table>
-<div data-screenshot="rm-history">推荐模式的历史数据：四个口径每个周期的推荐值和当时运行的值。</div>
+<div data-screenshot="rm-modules">推荐模式页面：每个推荐模式模块一行，写明计算状态、原因、口径与窗口和最近一次的推荐结果。</div>
 <h2 id="results">每个周期保存什么</h2>
 <p>后台任务 <code>forecast.rule</code>（默认每 10 分钟）每算一次，为每个推荐模式模块保存四条结果（P90、P95、P99、MAX 各一条）和一条运行记录。模块选的口径标为“采用”。</p>
 <table><thead><tr><th>字段</th><th>含义</th></tr></thead><tbody>
@@ -16,7 +16,7 @@
 <tr><td>CPU：当前 Requests、推荐 Requests、推荐 Limits、该百分位使用量</td><td>单个 Pod。MAX 取三个需求里最大的，使用量一列留空。</td></tr>
 <tr><td>内存：当前 Requests、推荐 Requests、推荐 Limits、该百分位使用量</td><td>单个 Pod。</td></tr>
 <tr><td>当前副本数、推荐副本数</td><td>推荐副本数已落在模块的最小、最大副本数内。</td></tr>
-<tr><td>资源类型</td><td>CPU 密集型或内存密集型：模块指定的值，未指定时按这条结果的 Pod 判断。</td></tr>
+<tr><td>资源类型</td><td>CPU 密集型或内存密集型：模块的资源类型，和各页面显示的是同一个评估（见<a href="node-pools.html#class">资源类型</a>）。</td></tr>
 <tr><td>是否确定、原因、公式</td><td>数据不足或读取不全时为不确定。</td></tr>
 </tbody></table>
 <h2 id="priority">取值优先级</h2>
@@ -54,12 +54,4 @@
 <tr><td>恢复中</td><td>平台重新回答。</td><td>可以扩容；缩容要连续回答 2 次且稳定 5 分钟。</td></tr>
 </tbody></table>
 <p>任何状态下的任何动作都受模块的<a href="scaling.html#protection">扩缩容保护</a>限制：冷却、单次步长、时间窗口限额和最小调整量。</p>
-<h2 id="evaluation">实际评估怎么算</h2>
-<p>一条结果算出后经过 <code>recommendation.evaluation_hours</code>（默认 24 小时），用这段时间的实际用量核对。每个模块每段时长评估一个周期的四个口径。</p>
-<ul>
-<li><strong>CPU</strong>：全部 Pod 使用量的 P99 不超过“推荐副本数 × 推荐 Requests”为覆盖；没有推荐副本数时比较单个 Pod。闲置按 P95 计算。</li>
-<li><strong>内存</strong>：单个 Pod 使用量的最大值不超过推荐 Limits（没有时为 Requests）为覆盖。</li>
-<li>时段内数据不到一半时不评估，下次再算。</li>
-</ul>
-<div data-screenshot="rm-evaluations">实际评估记录：推荐值、之后实际的 P90、P95、P99、MAX 和占用比例。</div>
-<p>周期结果和运行记录保留 <code>recommendation.history_days</code> 天（默认 14），评估记录保留 180 天。</p>
+<p>周期结果和运行记录保留 <code>recommendation.history_days</code> 天（默认 14）。决策使用最新的结果；页面显示最近一次的结果和每次的运行记录。</p>
