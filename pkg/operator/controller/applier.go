@@ -115,7 +115,7 @@ func (a *Applier) Evaluate(ctx context.Context, s *Scaler, key string) {
 	current, ready = scale.Spec.Replicas, tgt.ready()
 	observed = true
 
-	in = PlanInput{Now: now, Spec: s.Spec, Current: current, Ready: ready, LastScale: s.LastScale}
+	in = PlanInput{Now: now, Spec: s.Spec, Current: current, Ready: ready, LastScale: s.LastScale, Recent: s.Recent}
 	conflict, err := a.conflict(ctx, s)
 	if err != nil {
 		finish("error", Report{Current: current, Ready: ready, Reason: err.Error()})
@@ -159,8 +159,7 @@ func (a *Applier) Evaluate(ctx context.Context, s *Scaler, key string) {
 			finish("error", rep)
 			return
 		}
-		t := now
-		s.LastScale = &t
+		s.scaled(now, plan.Desired-current)
 		outcome = "applied"
 		a.Metrics.recordScale(plan.Action, "applied")
 		log.Info("scaled target", "target", s.Target.Name, "from", current, "to", plan.Desired, "reason", plan.Reason)
@@ -250,7 +249,9 @@ func (a *Applier) shouldReport(key string, rep Report) bool {
 	if a.lastReport == nil {
 		a.lastReport = map[string]string{}
 	}
-	if a.lastReport[key] == signature {
+	// a change of the replicas is reported every time, even when it reads like the one before: the platform counts the changes of the time window from these reports
+	changed := rep.Result == "applied" && rep.Action != string(ActionNone)
+	if a.lastReport[key] == signature && !changed {
 		return false
 	}
 	a.lastReport[key] = signature

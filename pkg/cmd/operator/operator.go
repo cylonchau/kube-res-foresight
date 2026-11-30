@@ -56,6 +56,8 @@ type Options struct {
 	// ReportSpoolFile is where the reports of scaling actions that the platform has not yet acknowledged are kept, so they survive a
 	// restart of the operator during an outage of the platform; empty keeps them in memory only.
 	ReportSpoolFile string
+	// StateFile is where what the platform last gave and what the operator changed lately are kept, so they survive a restart; empty keeps them in memory only.
+	StateFile string
 	// InventoryInterval is how often the nodes and the workloads of the modules are read (read-only) and reported to the platform when something that is
 	// configuration changed, or once an hour; 0 turns the inventory off.
 	InventoryInterval time.Duration
@@ -106,6 +108,7 @@ func NewCommand() *cobra.Command {
 	f.DurationVar(&opts.CacheTTL, "decision-cache-ttl", controller.DefaultCacheTTL, "Starting value (the platform's setting operator.decision_cache_ttl_seconds takes over once it answers). How long after its last answer the platform's decision and module list are remembered and used when the platform cannot be reached (replicas may still rise to the remembered decision, never fall). Past it the replicas are held for the platform's operator.degrade_hold_seconds, then the fallback replicas may apply in steps (operator.degrade_cooldown_seconds). 0 turns the cache off.")
 	f.DurationVar(&opts.ConfigCacheTTL, "module-cache-ttl", controller.DefaultConfigTTL, "Starting value (the platform's setting operator.module_cache_ttl_seconds takes over once it answers). How long the platform's last list of modules (bounds, pace, fallback) is used when the platform cannot be reached. Longer than the decision cache, so the safe degradation after the decision has expired can use the module's own bounds and fallback. Past it nothing is evaluated and the replicas stay.")
 	f.IntVar(&opts.RecoverSuccesses, "decision-recover-answers", controller.DefaultRecoverSuccesses, "Starting value (the platform's setting operator.recover_answers takes over once it answers). How many answers in a row a platform that is back after an outage must give before the workload may be scaled down again (scaling up follows at once).")
+	f.StringVar(&opts.StateFile, "state-file", "", "File that keeps what the platform last gave (the modules and their decisions) and what the operator changed lately, so a restart while the platform is away goes on from it instead of starting empty (put it beside the report spool file); without a file it is kept in memory only.")
 	f.StringVar(&opts.ReportSpoolFile, "report-spool-file", "", "File that keeps the reports of scaling actions the platform has not acknowledged yet (put it in a volume that outlives the container, an emptyDir for instance). They are sent again, oldest first, when the platform answers; without a file they are kept in memory only.")
 	f.DurationVar(&opts.InventoryInterval, "inventory-interval", controller.DefaultInventoryInterval, "How often the nodes, and the workloads of the platform modules with their Pods and the requests and limits of their containers, are read (read-only) for the resource pages of the platform. A report is made when something that is configuration changed, and at least once an hour. Needs read access to nodes and pods. 0 turns it off.")
 	f.BoolVar(&opts.AdjustPodSpec, "adjust-pod-spec", false, "Besides the replicas, write the CPU and memory Requests, the Limits the module manages and the Node Selector of the recommended node pool on the Pod template of a module in auto mode (a change of the template rolls the Pods of the workload). Needs patch on Deployments and StatefulSets: the default role does not give it (deploy/operator/rbac/role-pod-spec.yaml does, the Helm chart gives it with adjustPodSpec.enabled). Off, the operator writes the replicas and nothing else.")
@@ -212,8 +215,13 @@ func Run(ctx context.Context, opts *Options) error {
 	if err := mgr.Add(&controller.SettingsRefresher{Store: settings, Platform: platform}); err != nil {
 		return fmt.Errorf("register the platform settings refresh: %w", err)
 	}
-	if err := mgr.Add(&controller.ModuleSync{Applier: applier, Platform: platform, Interval: opts.PlatformInterval, Settings: settings, Namespace: opts.Namespace,
-		Cache: controller.ModuleCache{Policy: cachePolicy, Source: settings.CachePolicy}}); err != nil {
+	moduleSync := &controller.ModuleSync{Applier: applier, Platform: platform, Interval: opts.PlatformInterval, Settings: settings, Namespace: opts.Namespace,
+		Cache: controller.ModuleCache{Policy: cachePolicy, Source: settings.CachePolicy}, Decisions: cachedPlatform, State: &controller.StateFile{Path: opts.StateFile}}
+	if err := moduleSync.Restore(); err != nil {
+		// a state that cannot be read is not a reason to stop: the operator starts empty and holds the replicas until the platform answers
+		ctrl.Log.Info("could not restore the state of the operator, starting without it", "error", err.Error())
+	}
+	if err := mgr.Add(moduleSync); err != nil {
 		return fmt.Errorf("register the platform module sync: %w", err)
 	}
 	if opts.InventoryInterval > 0 {

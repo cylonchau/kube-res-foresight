@@ -475,6 +475,18 @@ func (dao *PredictionDAO) SaveExecutionOnce(ctx context.Context, e *model.Scalin
 	return true, nil
 }
 
+// ScalingSince returns the changes of the replicas the operator reported it made for a module since a time, oldest first.
+func (dao *PredictionDAO) ScalingSince(ctx context.Context, moduleID uint, since time.Time) ([]*model.ScalingExecution, error) {
+	var list []*model.ScalingExecution
+	err := dao.db.WithContext(ctx).Select("id", "created_at", "current", "desired", "action").
+		Where("module_id = ? AND result = ? AND action <> ? AND created_at > ?", moduleID, model.ExecApplied, "None", since.UTC()).
+		Order("created_at ASC").Limit(maxScalingSince).Find(&list).Error
+	return list, err
+}
+
+// maxScalingSince bounds the reports counted for one answer: at one action every few seconds a day holds fewer.
+const maxScalingSince = 20000
+
 // ListExecutions returns operator reports newest first.
 func (dao *PredictionDAO) ListExecutions(ctx context.Context, moduleID uint, result string, page, pageSize int) ([]*model.ScalingExecution, int64, error) {
 	q := dao.db.WithContext(ctx).Model(&model.ScalingExecution{})

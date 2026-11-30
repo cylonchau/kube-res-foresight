@@ -39,6 +39,10 @@ type ModuleCreateReq struct {
 	ScaleDownMaxStep         int     `json:"scale_down_max_step"`
 	ScaleUpCooldownSeconds   int     `json:"scale_up_cooldown_seconds"`
 	ScaleDownCooldownSeconds int     `json:"scale_down_cooldown_seconds"`
+	ScaleWindowSeconds       int     `json:"scale_window_seconds"`
+	ScaleWindowMaxUp         int     `json:"scale_window_max_up"`
+	ScaleWindowMaxDown       int     `json:"scale_window_max_down"`
+	ScaleMinStep             int     `json:"scale_min_step"`
 	LimitCPURatio            float64 `json:"limit_cpu_ratio"`
 	LimitMemoryRatio         float64 `json:"limit_memory_ratio"`
 	WindowSteps              int     `json:"window_steps"`
@@ -142,6 +146,10 @@ type ModuleUpdateReq struct {
 	ScaleDownMaxStep         *int     `json:"scale_down_max_step"`
 	ScaleUpCooldownSeconds   *int     `json:"scale_up_cooldown_seconds"`
 	ScaleDownCooldownSeconds *int     `json:"scale_down_cooldown_seconds"`
+	ScaleWindowSeconds       *int     `json:"scale_window_seconds"`
+	ScaleWindowMaxUp         *int     `json:"scale_window_max_up"`
+	ScaleWindowMaxDown       *int     `json:"scale_window_max_down"`
+	ScaleMinStep             *int     `json:"scale_min_step"`
 	LimitCPURatio            *float64 `json:"limit_cpu_ratio"`
 	LimitMemoryRatio         *float64 `json:"limit_memory_ratio"`
 	WindowSteps              *int     `json:"window_steps"`

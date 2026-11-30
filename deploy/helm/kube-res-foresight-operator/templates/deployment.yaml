@@ -57,6 +57,7 @@ spec:
             - --platform-ca-file=/etc/kube-res-foresight/platform-ca/{{ .Values.platform.caSecret.key }}
             {{- end }}
             - --report-spool-file=/var/spool/kube-res-foresight-operator/reports.jsonl
+            - --state-file=/var/spool/kube-res-foresight-operator/state.json
             {{- with .Values.clusterAgent.cluster }}
             - --cluster={{ . }}
             {{- end }}

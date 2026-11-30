@@ -89,6 +89,10 @@ type platformEnvelope struct {
 		MaxReplicas int32          `json:"max_replicas"`
 		Urgent      bool           `json:"urgent"`
 		PodSpec     *PodSpecChange `json:"pod_spec"`
+		// what the reports of the operator say was moved within the time window, and when it was last
+		WindowUsedUp   int32      `json:"window_used_up"`
+		WindowUsedDown int32      `json:"window_used_down"`
+		LastScaledAt   *time.Time `json:"last_scaled_at"`
 	} `json:"data"`
 }
 
@@ -200,7 +204,8 @@ func (d *PlatformDecider) Decide(ctx context.Context, s *Scaler) (*Decision, err
 		return nil, errors.New("platform returned a negative replica count")
 	}
 	return &Decision{Replicas: env.Data.Replicas, Source: "platform:" + env.Data.Source, Version: env.Data.Version, ValidUntil: env.Data.ValidUntil, CreatedAt: env.Data.CreatedAt, Reason: env.Data.Reason,
-		Algorithm: env.Data.Algorithm, Score: env.Data.Score, MinReplicas: env.Data.MinReplicas, MaxReplicas: env.Data.MaxReplicas, Urgent: env.Data.Urgent, PodSpec: env.Data.PodSpec}, nil
+		Algorithm: env.Data.Algorithm, Score: env.Data.Score, MinReplicas: env.Data.MinReplicas, MaxReplicas: env.Data.MaxReplicas, Urgent: env.Data.Urgent, PodSpec: env.Data.PodSpec,
+		WindowUsedUp: env.Data.WindowUsedUp, WindowUsedDown: env.Data.WindowUsedDown, LastScaledAt: env.Data.LastScaledAt}, nil
 }
 
 // Report implements Reporter.

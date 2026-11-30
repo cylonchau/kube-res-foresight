@@ -225,7 +225,7 @@ func TestAnOutageHoldsThenDegradesInStepsRecoversWithoutShrinkingAtOnceAndKeepsE
 	assert.EqualValues(t, 12, round(time.Minute), "first answer after the outage")
 	assert.EqualValues(t, 12, round(time.Minute), "second answer: two answers are not enough before the stable period")
 	assert.EqualValues(t, 12, round(2*time.Minute), "three minutes after the first answer")
-	assert.EqualValues(t, 5, round(2*time.Minute+time.Second), "five minutes after the first answer: the platform decides again")
+	assert.EqualValues(t, 10, round(2*time.Minute+time.Second), "five minutes after the first answer: the platform decides again, two replicas to a time window")
 
 	// the platform got every action, once, in the order they were taken, with the state of the module and what the replicas followed
 	p.mu.Lock()
@@ -256,7 +256,7 @@ func TestAnOutageHoldsThenDegradesInStepsRecoversWithoutShrinkingAtOnceAndKeepsE
 	last := p.reports[4]
 	assert.Equal(t, "ScaleDown", last.Action)
 	assert.EqualValues(t, 12, last.Current)
-	assert.EqualValues(t, 5, last.Desired)
+	assert.EqualValues(t, 10, last.Desired)
 	assert.Equal(t, StateNormal, last.State)
 	assert.Zero(t, outbox.Pending())
 }

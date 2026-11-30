@@ -22,9 +22,14 @@ type Decision struct {
 	// stated. A decision outside them is pulled back, whatever the spec allows.
 	MinReplicas int32
 	MaxReplicas int32
-	// Urgent says the platform raised the replicas because the load measured now needs more than its forecast gave: a scale-up to it
-	// does not wait for the cooldown and is not limited to the step.
+	// Urgent says the platform raised the replicas because the load measured now needs more than its forecast gave. The cooldown, the step and the time window hold for it as for
+	// any other change; the reason of the action says it was urgent.
 	Urgent bool
+	// WindowUsedUp and WindowUsedDown are what the platform says was added and removed within the time window that ends now, and LastScaledAt the latest action it was told of
+	// (nil = none): they stand beside the operator's own memory, which a restart empties.
+	WindowUsedUp   int32
+	WindowUsedDown int32
+	LastScaledAt   *time.Time
 	// Cached says the platform could not be reached and this is its last answer, remembered by the operator (see CachingDecider); CacheAge is
 	// how old that answer is. Recovering says the platform has just come back from an outage and has not yet answered enough times in a
 	// row. Neither is ever followed down: a stale or a first answer raises the replicas, it does not shrink the workload.
@@ -69,6 +74,8 @@ type PlanInput struct {
 	DecisionErr string
 	// Conflict is non-empty when another autoscaler controls the same target.
 	Conflict string
+	// Recent is what the operator itself changed lately: the changes within the time window count against its limits.
+	Recent []ScaleEvent
 	// Degrade is StateHolding or StateDegraded when the platform cannot be reached and nothing usable is remembered (see CachingDecider),
 	// else empty; FallbackCooldown is the least time between two applications of the fallback in state degraded.
 	Degrade          string
@@ -92,8 +99,13 @@ type Plan struct {
 //     and the fallback comes after the hold, paced by the degrade cooldown. Anything but a fresh decision never scales down.
 //  3. The target is clamped to [min, max]; the bounds also apply when the current count is outside them.
 //  4. Scaling down is held while not every replica is Ready, unless the current count exceeds the maximum.
-//  5. A direction acts only after its cooldown; bounds enforcement is exempt.
+//  5. A direction acts only after its cooldown, counted from the latest scaling action.
 //  6. A direction moves at most MaxStep replicas per action.
+//  7. Within the time window a direction moves at most its limit of replicas, counted over all actions of the window.
+//  8. A change smaller than the least change is not made, unless it brings the replicas back inside the bounds.
+//
+// Rules 5 to 7 hold for every change, whatever asks for it: a fresh or a remembered decision, the fallback, a load above the forecast, a platform that has just come back and
+// the bounds themselves. Nothing moves a workload by more than the module allows.
 
 func MakePlan(in PlanInput) Plan {
 	p := Plan{Desired: in.Current, Action: ActionNone, UsedSource: "frozen"}
@@ -205,15 +217,16 @@ func MakePlan(in PlanInput) Plan {
 	if p.Action == ActionDown {
 		rule = spec.Behavior.ScaleDown
 	}
-	urgent := p.Action == ActionUp && p.DecisionValid && in.Decision != nil && in.Decision.Urgent
-	if urgent {
-		p.Reason += "; urgent: the load is above the forecast, no cooldown and no step limit"
+	if p.Action == ActionUp && p.DecisionValid && in.Decision.Urgent {
+		p.Reason += "; urgent: the load is above the forecast (the limits of the module still hold)"
 	}
-	if !boundsForced && !urgent && rule.Cooldown > 0 && in.LastScale != nil {
-		if since := in.Now.Sub(*in.LastScale); since < rule.Cooldown {
-			p.Blocked = fmt.Sprintf("cooldown: %s since the last scaling action, %s required", since.Round(time.Second), rule.Cooldown)
-			p.Desired, p.Action = in.Current, ActionNone
-			return p
+	hold := func(why string) Plan {
+		p.Blocked, p.Desired, p.Action = why, in.Current, ActionNone
+		return p
+	}
+	if last := lastScaled(in); rule.Cooldown > 0 && last != nil {
+		if since := in.Now.Sub(*last); since < rule.Cooldown {
+			return hold(fmt.Sprintf("cooldown: %s since the last scaling action, %s required", since.Round(time.Second), rule.Cooldown))
 		}
 	}
 
@@ -221,14 +234,72 @@ func MakePlan(in PlanInput) Plan {
 	if diff < 0 {
 		diff = -diff
 	}
-	if rule.MaxStep > 0 && diff > rule.MaxStep && !urgent {
-		if p.Action == ActionUp {
-			target = in.Current + rule.MaxStep
-		} else {
-			target = in.Current - rule.MaxStep
-		}
+	if rule.MaxStep > 0 && diff > rule.MaxStep {
+		diff = rule.MaxStep
 		p.Reason += fmt.Sprintf("; limited to %d replicas per action", rule.MaxStep)
 	}
-	p.Desired = target
+	if limit := rule.WindowMax; spec.Window > 0 && limit > 0 {
+		used := usedInWindow(in, p.Action)
+		left := limit - used
+		if left <= 0 {
+			return hold(fmt.Sprintf("time window: %d replicas %s within %s already, at most %d", used, movedWord(p.Action), spec.Window, limit))
+		}
+		if diff > left {
+			diff = left
+			p.Reason += fmt.Sprintf("; limited to the %d replicas left of the time window (%d per %s)", left, limit, spec.Window)
+		}
+	}
+	if !boundsForced && diff < spec.MinStep {
+		return hold(fmt.Sprintf("a change of %d replicas is below the least change of %d", diff, spec.MinStep))
+	}
+	if p.Action == ActionDown {
+		diff = -diff
+	}
+	p.Desired = in.Current + diff
 	return p
+}
+
+// lastScaled is the latest scaling action known: the operator's own, or the one the platform was told of when it is later (an operator that restarted has none of its own).
+func lastScaled(in PlanInput) *time.Time {
+	last := in.LastScale
+	if d := in.Decision; d != nil && d.LastScaledAt != nil && !d.LastScaledAt.After(in.Now.Add(clockSkew)) && (last == nil || d.LastScaledAt.After(*last)) {
+		last = d.LastScaledAt
+	}
+	return last
+}
+
+// clockSkew is how far ahead of the operator's clock a time of the platform may be and still be believed.
+const clockSkew = time.Minute
+
+// usedInWindow is how many replicas moved in the direction of the action within the time window that ends now: what the operator remembers, or what the platform counted from
+// its reports when that is more. A remembered answer's count is as old as the answer and is left out.
+func usedInWindow(in PlanInput, action Action) int32 {
+	var used int32
+	from := in.Now.Add(-in.Spec.Window)
+	for _, e := range in.Recent {
+		if !e.At.After(from) {
+			continue
+		}
+		if action == ActionUp && e.Delta > 0 {
+			used += e.Delta
+		}
+		if action == ActionDown && e.Delta < 0 {
+			used -= e.Delta
+		}
+	}
+	if d := in.Decision; d != nil && !d.Cached {
+		if action == ActionUp {
+			used = max(used, d.WindowUsedUp)
+		} else {
+			used = max(used, d.WindowUsedDown)
+		}
+	}
+	return used
+}
+
+func movedWord(action Action) string {
+	if action == ActionDown {
+		return "removed"
+	}
+	return "added"
 }
