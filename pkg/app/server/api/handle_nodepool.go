@@ -12,29 +12,21 @@ import (
 	"github.com/cylonchau/kube-res-foresight/pkg/model"
 )
 
-// NodePoolRouter serves the node pools: the groups of nodes a workload can be steered to, with the labels that select them and the size of one node.
+// NodePoolRouter serves the node pools: the groups of nodes a workload can be steered to, with their type, the Node Selector and the labels of their nodes.
 type NodePoolRouter struct {
 	DAO *rdb.NodePoolDAO
 }
 
 // NodePoolReq is a pool as it is written: a create gives every field, an update only the ones it changes.
 type NodePoolReq struct {
-	Cluster         *string           `json:"cluster"`
-	Name            *string           `json:"name"`
-	Kind            *string           `json:"kind"`
-	NodeSelector    map[string]string `json:"node_selector"`
-	NodeCPUMilli    *int64            `json:"node_cpu_milli"`
-	NodeMemoryBytes *int64            `json:"node_memory_bytes"`
-	NodeGPU         *int              `json:"node_gpu"`
-	Enabled         *bool             `json:"enabled"`
-	Priority        *int              `json:"priority"`
-	Remark          *string           `json:"remark"`
+	Name         *string           `json:"name"`
+	Kind         *string           `json:"kind"`
+	NodeSelector map[string]string `json:"node_selector"`
+	NodeLabels   map[string]string `json:"node_labels"`
+	Enabled      *bool             `json:"enabled"`
 }
 
 func applyNodePool(p *model.NodePool, req *NodePoolReq) {
-	if req.Cluster != nil {
-		p.Cluster = *req.Cluster
-	}
 	if req.Name != nil {
 		p.Name = *req.Name
 	}
@@ -44,29 +36,17 @@ func applyNodePool(p *model.NodePool, req *NodePoolReq) {
 	if req.NodeSelector != nil {
 		p.NodeSelector = req.NodeSelector
 	}
-	if req.NodeCPUMilli != nil {
-		p.NodeCPUMilli = *req.NodeCPUMilli
-	}
-	if req.NodeMemoryBytes != nil {
-		p.NodeMemoryBytes = *req.NodeMemoryBytes
-	}
-	if req.NodeGPU != nil {
-		p.NodeGPU = *req.NodeGPU
+	if req.NodeLabels != nil {
+		p.NodeLabels = req.NodeLabels
 	}
 	if req.Enabled != nil {
 		p.Enabled = *req.Enabled
-	}
-	if req.Priority != nil {
-		p.Priority = *req.Priority
-	}
-	if req.Remark != nil {
-		p.Remark = *req.Remark
 	}
 }
 
 func (r *NodePoolRouter) writeError(c *gin.Context, err error) {
 	if errors.Is(err, rdb.ErrNameTaken) {
-		query.BadRequest(c, errors.New("a node pool of that name already exists in the cluster"))
+		query.BadRequest(c, errors.New("a node pool of that name already exists"))
 		return
 	}
 	query.HandleDBError(c, err)
@@ -79,7 +59,7 @@ func (r *NodePoolRouter) List(c *gin.Context) {
 		query.BadRequest(c, err)
 		return
 	}
-	list, total, err := r.DAO.List(c.Request.Context(), rdb.NodePoolFilter{Keyword: strings.TrimSpace(opts.Keyword), Kind: c.Query("kind"), Cluster: c.Query("cluster"),
+	list, total, err := r.DAO.List(c.Request.Context(), rdb.NodePoolFilter{Keyword: strings.TrimSpace(opts.Keyword), Kind: c.Query("kind"),
 		Enabled: boolQuery(c, "enabled"), Page: int(opts.Page), Size: int(opts.PageSize)})
 	if err != nil {
 		query.InternalError(c, err)

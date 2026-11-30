@@ -27,7 +27,7 @@ func writeTombstone(tx *gorm.DB, m *model.ForecastModule) error {
 	return tx.Clauses(clause.OnConflict{DoNothing: true}).Create(t).Error
 }
 
-// Tombstoned says whether the workload was registered by itself, deleted by a person, and not yet allowed to be registered again.
+// Tombstoned says whether the workload was registered by itself and deleted by a person, and no module has been made for it since.
 func (dao *ModuleDAO) Tombstoned(ctx context.Context, cluster, namespace, kind, workload string) (bool, error) {
 	if !dao.db.Migrator().HasTable(&model.RegistrationTombstone{}) {
 		return false, nil
@@ -38,24 +38,12 @@ func (dao *ModuleDAO) Tombstoned(ctx context.Context, cluster, namespace, kind, 
 	return n > 0, err
 }
 
-// Tombstones are the deleted self-registered modules that are not registered again, newest first.
-func (dao *ModuleDAO) Tombstones(ctx context.Context) ([]model.RegistrationTombstone, error) {
-	out := []model.RegistrationTombstone{}
-	if !dao.db.Migrator().HasTable(&model.RegistrationTombstone{}) {
-		return out, nil
+// forgetTombstone drops the memory of a deleted self-registered module of the workload of a module a person is making: the workload is managed again, and if that module is
+// deleted as one that registered itself it is remembered anew.
+func forgetTombstone(tx *gorm.DB, m *model.ForecastModule) error {
+	if m.AutoRegistered || !tx.Migrator().HasTable(&model.RegistrationTombstone{}) {
+		return nil
 	}
-	err := dao.db.WithContext(ctx).Order("id DESC").Find(&out).Error
-	return out, err
-}
-
-// DeleteTombstone lets the workload be registered again (the next report of the operator that carries it makes the module).
-func (dao *ModuleDAO) DeleteTombstone(ctx context.Context, id uint) error {
-	res := dao.db.WithContext(ctx).Delete(&model.RegistrationTombstone{}, id)
-	if res.Error != nil {
-		return res.Error
-	}
-	if res.RowsAffected == 0 {
-		return gorm.ErrRecordNotFound
-	}
-	return nil
+	return tx.Where("cluster = ? AND namespace = ? AND workload_kind = ? AND workload = ?", m.Cluster, m.Namespace, m.WorkloadKind, m.Workload).
+		Delete(&model.RegistrationTombstone{}).Error
 }

@@ -2,6 +2,7 @@ package rdb
 
 import (
 	"context"
+	"encoding/json"
 	"strings"
 	"time"
 
@@ -143,6 +144,26 @@ func (dao *PredictionDAO) NextHealthy(ctx context.Context, moduleID uint, afterV
 	return &rec, nil
 }
 
+// DegradedSince is when the running episode of a degradation began: the time of the first degraded recommendation after the newest one before version that was not degraded;
+// nil when there is none. A module that has been degraded for longer than the recommendations are kept is said to have been since the oldest of them.
+func (dao *PredictionDAO) DegradedSince(ctx context.Context, moduleID uint, version int) (*time.Time, error) {
+	var healthy []int
+	if err := dao.db.WithContext(ctx).Model(&model.Recommendation{}).Where("module_id = ? AND version < ? AND degraded = ?", moduleID, version, false).
+		Order("version DESC").Limit(1).Pluck("version", &healthy).Error; err != nil {
+		return nil, err
+	}
+	after := 0
+	if len(healthy) > 0 {
+		after = healthy[0]
+	}
+	var at []time.Time
+	if err := dao.db.WithContext(ctx).Model(&model.Recommendation{}).Where("module_id = ? AND version > ? AND version <= ? AND degraded = ?", moduleID, after, version, true).
+		Order("version ASC").Limit(1).Pluck("created_at", &at).Error; err != nil || len(at) == 0 {
+		return nil, err
+	}
+	return &at[0], nil
+}
+
 // ExecutionFilter narrows the scaling execution reports.
 type ExecutionFilter struct {
 	ModuleID uint
@@ -248,14 +269,19 @@ func (dao *PredictionDAO) SearchBacktests(ctx context.Context, f BacktestFilter,
 // ModuleSummary is what a module has produced, for the module list: the newest recommendation and whether it is
 // degraded now.
 type ModuleSummary struct {
-	LatestVersion   int        `json:"latest_version"`
-	LatestAt        *time.Time `json:"latest_at"`
-	Degraded        bool       `json:"degraded"`
-	DegradeReasons  string     `json:"degrade_reasons"`
-	OOMFloor        bool       `json:"oom_floor"`
-	ConsecutiveFail int        `json:"consecutive_failures"`
-	LastError       string     `json:"last_error"`
-	HealthyCycles   int        `json:"healthy_cycles"`
+	// State is the running state of the module (see model.ModuleStateOf), and DegradedFields the figures of its newest recommendation that fell back, field -> reason code.
+	State           string            `json:"state"`
+	DegradedFields  map[string]string `json:"degraded_fields,omitempty"`
+	ValidUntil      *time.Time        `json:"valid_until,omitempty"`
+	ReplicasSource  string            `json:"replicas_source,omitempty"`
+	LatestVersion   int               `json:"latest_version"`
+	LatestAt        *time.Time        `json:"latest_at"`
+	Degraded        bool              `json:"degraded"`
+	DegradeReasons  string            `json:"degrade_reasons"`
+	OOMFloor        bool              `json:"oom_floor"`
+	ConsecutiveFail int               `json:"consecutive_failures"`
+	LastError       string            `json:"last_error"`
+	HealthyCycles   int               `json:"healthy_cycles"`
 	// Current is the configuration the workload is meant to run with now: what the newest snapshot sets, a resource it does not
 	// set is null (shown empty), and the replica count the operator last reported (Actual*).
 	CPUMilli       *int64 `json:"cpu_milli"`
@@ -284,15 +310,22 @@ func (dao *PredictionDAO) ModuleSummaries(ctx context.Context, modules []*model.
 
 	var latest []model.Recommendation
 	if err := dao.db.WithContext(ctx).Table("recommendation AS r").
-		Select("r.module_id, r.version, r.created_at, r.degraded, r.degrade_reasons, r.oom_floor, r.cpu_set, r.cpu_milli, r.memory_set, r.memory_bytes, r.replicas_set, r.replicas, r.gpu_set, r.gpu").
+		Select("r.module_id, r.version, r.created_at, r.valid_until, r.degraded, r.degrade_reasons, r.oom_floor, r.cpu_set, r.cpu_milli, r.memory_set, r.memory_bytes, r.replicas_set, r.replicas, r.replicas_source, r.gpu_set, r.gpu").
 		Joins("JOIN (SELECT module_id, MAX(version) AS v FROM recommendation WHERE module_id IN ? GROUP BY module_id) AS m ON m.module_id = r.module_id AND m.v = r.version", ids).
 		Scan(&latest).Error; err != nil {
 		return nil, err
 	}
-	for _, r := range latest {
+	newest := make(map[uint]*model.Recommendation, len(latest))
+	for i := range latest {
+		r := latest[i]
+		newest[r.ModuleID] = &latest[i]
 		s := out[r.ModuleID]
-		at := r.CreatedAt
+		at, until := r.CreatedAt, r.ValidUntil
 		s.LatestVersion, s.LatestAt, s.Degraded, s.DegradeReasons, s.OOMFloor = r.Version, &at, r.Degraded, r.DegradeReasons, r.OOMFloor
+		s.ValidUntil, s.ReplicasSource = &until, r.ReplicasSource
+		if r.Degraded && r.DegradeReasons != "" {
+			_ = json.Unmarshal([]byte(r.DegradeReasons), &s.DegradedFields)
+		}
 		if r.CPUSet {
 			v := r.CPUMilli
 			s.CPUMilli = &v
@@ -354,6 +387,12 @@ func (dao *PredictionDAO) ModuleSummaries(ctx context.Context, modules []*model.
 		s := out[st.ModuleID]
 		s.ConsecutiveFail, s.LastError, s.HealthyCycles = st.ConsecutiveFailures, st.LastError, st.HealthyCycles
 		out[st.ModuleID] = s
+	}
+	now := time.Now()
+	for _, m := range modules {
+		s := out[m.ID]
+		s.State = model.ModuleStateOf(m, newest[m.ID], s.ConsecutiveFail, now)
+		out[m.ID] = s
 	}
 	return out, nil
 }

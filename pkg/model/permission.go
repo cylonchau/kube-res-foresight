@@ -27,6 +27,8 @@ var retiredMenuCodes = map[string]bool{
 	"forecast-results_overprovision": true, "forecast-results_overprovision-detail": true, "forecast-results_cluster-dashboard": true,
 	// the Resource Assessment page is gone: the fixed formula is the recommendation mode of a module, and what it calculated is read with the module's recommendations and on its resource dashboard
 	"resource-analysis_rules": true,
+	// the recommendation mode is one page, the modules with the runs of their calculation: the history, effect, evaluation and ranking pages were removed
+	"recommendation-mode_history": true, "recommendation-mode_effect": true, "recommendation-mode_evaluations": true, "recommendation-mode_leaderboard": true, "recommendation-mode_runs": true,
 }
 
 // retiredButtonCodes are API permissions of removed features; the upgrade deletes them with their grants.

@@ -1,5 +1,5 @@
-// Package nodepool recommends the node pool a Pod fits best. It is arithmetic on the size of a Pod and the size of a node, with no state: the same pools and the same Pod give the same
-// answer, and the answer says how it was worked out.
+// Package nodepool recommends the node pool of a module: one of the type its resource class is, whose nodes are in the module's cluster. It has no state: the same pools, the same
+// class and the same nodes give the same answer, and the answer says why.
 package nodepool
 
 import (
@@ -9,60 +9,42 @@ import (
 	"github.com/cylonchau/kube-res-foresight/pkg/model"
 )
 
-// Demand is what one Pod asks of a node: the CPU and memory Requests, and the GPUs.
+// Demand is what decides the pool of a module: its resource class (model.ResourceClassCPU or ResourceClassMemory, "" when it is not evaluated) and whether its Pod asks for GPUs.
 type Demand struct {
-	CPUMilli    int64
-	MemoryBytes int64
-	GPU         int
-	// Class is the resource class of the module (model.ResourceClassCPU or ResourceClassMemory): only pools of that kind are recommended, and general pools when none of them fits.
-	// "" considers every pool that is not for GPUs.
 	Class string
+	GPU   int
 }
 
-// Fit is how a Pod fills the nodes of one pool: how many Pods one node holds, and how much of its CPU and memory (and GPUs) they take.
+// Nodes counts the nodes of the cluster of the module that carry all the labels; known is false when the cluster has reported no node labels, so nothing can be counted.
+type Nodes func(labels map[string]string) (count int, known bool)
+
+// Fit is one pool that may be recommended.
 type Fit struct {
 	PoolID       uint              `json:"pool_id"`
 	Name         string            `json:"name"`
 	Kind         string            `json:"kind"`
 	NodeSelector map[string]string `json:"node_selector"`
-	PodsPerNode  int               `json:"pods_per_node"`
-	CPUFill      float64           `json:"cpu_fill"`
-	MemoryFill   float64           `json:"memory_fill"`
-	GPUFill      float64           `json:"gpu_fill,omitempty"`
-	// Efficiency is the mean of the shares of the node the Pods take: 1 leaves nothing of a node unused, a pool of the wrong shape for the Pod leaves one of the two nearly empty.
-	Efficiency float64 `json:"efficiency"`
+	// MatchedNodes is how many nodes of the cluster carry the labels of the pool; nil when the cluster has reported no node labels.
+	MatchedNodes *int `json:"matched_nodes,omitempty"`
 }
 
-// Choice is the answer: the pool recommended (Pool is nil when none fits), the reason in words, and the pools that fitted less well.
+// The codes of an answer: a pool is picked, or why none is.
+const (
+	CodePicked  = "picked"
+	CodeNoClass = "no_class"
+	CodeGPU     = "gpu"
+	CodeNoPool  = "no_pool"
+	CodeNoNode  = "no_node"
+	CodeUnread  = "unread"
+)
+
+// Choice is the answer: the pool recommended (nil when there is none), the code and the sentence that say why, and the other pools of the class.
 type Choice struct {
 	Pool         *Fit   `json:"pool,omitempty"`
+	Code         string `json:"code"`
+	Class        string `json:"class,omitempty"`
 	Reason       string `json:"reason"`
 	Alternatives []Fit  `json:"alternatives,omitempty"`
-}
-
-func gib(b int64) float64 { return float64(b) / (1 << 30) }
-
-// Pick chooses the pool for the Pod of the demand. A pool that is switched off, in another cluster, or whose node is smaller than the Pod is left out; a GPU pool is considered only for
-// a Pod that asks for GPUs, and such a Pod is only given a GPU pool. For a Pod with a resource class the pools of that kind are considered, and the general pools only when none of the
-// kind takes the Pod. Among the pools considered the one with the highest efficiency wins (a Pod of 200m and 4 GiB
-// leaves a 4-core 32-GiB node full on memory and a 8-core 16-GiB node nearly empty on CPU, so the first), then the higher priority, then the smaller node.
-func Pick(pools []*model.NodePool, cluster string, d Demand) Choice {
-	if d.CPUMilli <= 0 || d.MemoryBytes <= 0 {
-		return Choice{Reason: "the recommendation has no CPU and memory for the Pod, so no pool can be fitted"}
-	}
-	if d.GPU > 0 || d.Class == "" {
-		return pickAmong(pools, cluster, d, func(string) bool { return true }, "")
-	}
-	own := pickAmong(pools, cluster, d, func(kind string) bool { return kind == d.Class }, classWords(d.Class)+" ")
-	if own.Pool != nil {
-		return own
-	}
-	general := pickAmong(pools, cluster, d, func(kind string) bool { return kind == model.NodePoolGeneral }, "general ")
-	if general.Pool != nil {
-		general.Reason = fmt.Sprintf("%s; so a general pool is recommended. %s", own.Reason, general.Reason)
-		return general
-	}
-	return own
 }
 
 // classWords is how a resource class is said in a reason.
@@ -73,69 +55,57 @@ func classWords(class string) string {
 	return "CPU-intensive"
 }
 
-// pickAmong chooses among the pools of the kinds wanted; named says what they are in a reason ("" for all).
-func pickAmong(pools []*model.NodePool, cluster string, d Demand, wanted func(kind string) bool, named string) Choice {
-	type scored struct {
-		fit  Fit
-		prio int
-		size int64
+// Pick chooses the pool of a module. Only pools that are switched on and of the type the module's class is are considered; a pool none of whose nodes is in the cluster is left out
+// when the cluster reports its node labels. Of several, the one with the most matching nodes wins, then the first by name.
+func Pick(pools []*model.NodePool, d Demand, nodes Nodes) Choice {
+	switch {
+	case d.GPU > 0:
+		return Choice{Code: CodeGPU, Class: d.Class, Reason: "the Pod asks for GPUs: node pools are CPU-intensive or memory-intensive, so it is left where it is"}
+	case d.Class != model.ResourceClassCPU && d.Class != model.ResourceClassMemory:
+		return Choice{Code: CodeNoClass, Reason: "the resource class of the module is not evaluated yet, so no node pool is recommended"}
 	}
-	var fits []scored
-	candidates := 0
+	var fits []Fit
+	ofClass := 0
 	for _, p := range pools {
-		if !p.Enabled || (p.Cluster != "" && p.Cluster != cluster) {
+		if !p.Enabled || p.Kind != d.Class {
 			continue
 		}
-		if (d.GPU > 0) != (p.Kind == model.NodePoolGPU) || !wanted(p.Kind) {
-			continue
+		ofClass++
+		f := Fit{PoolID: p.ID, Name: p.Name, Kind: p.Kind, NodeSelector: p.NodeSelector}
+		if nodes != nil {
+			if n, known := nodes(p.MatchLabels()); known {
+				if n == 0 {
+					continue
+				}
+				f.MatchedNodes = &n
+			}
 		}
-		candidates++
-		if p.NodeCPUMilli <= 0 || p.NodeMemoryBytes <= 0 || d.CPUMilli > p.NodeCPUMilli || d.MemoryBytes > p.NodeMemoryBytes || (d.GPU > 0 && d.GPU > p.NodeGPU) {
-			continue
-		}
-		pods := min(p.NodeCPUMilli/d.CPUMilli, p.NodeMemoryBytes/d.MemoryBytes)
-		if d.GPU > 0 {
-			pods = min(pods, int64(p.NodeGPU/d.GPU))
-		}
-		f := Fit{PoolID: p.ID, Name: p.Name, Kind: p.Kind, NodeSelector: p.NodeSelector, PodsPerNode: int(pods)}
-		f.CPUFill = float64(pods*d.CPUMilli) / float64(p.NodeCPUMilli)
-		f.MemoryFill = float64(pods*d.MemoryBytes) / float64(p.NodeMemoryBytes)
-		f.Efficiency = (f.CPUFill + f.MemoryFill) / 2
-		if d.GPU > 0 {
-			f.GPUFill = float64(pods*int64(d.GPU)) / float64(p.NodeGPU)
-			f.Efficiency = (f.CPUFill + f.MemoryFill + f.GPUFill) / 3
-		}
-		fits = append(fits, scored{f, p.Priority, p.NodeCPUMilli * (p.NodeMemoryBytes >> 20)})
+		fits = append(fits, f)
 	}
-	pod := fmt.Sprintf("a Pod of %dm CPU and %.2f GiB", d.CPUMilli, gib(d.MemoryBytes))
-	if d.GPU > 0 {
-		pod += fmt.Sprintf(" and %d GPU", d.GPU)
-	}
-	if len(fits) == 0 {
-		switch {
-		case candidates == 0 && d.GPU > 0:
-			return Choice{Reason: pod + ": no GPU pool is switched on for this cluster"}
-		case candidates == 0:
-			return Choice{Reason: fmt.Sprintf("%s: no %spool is switched on for this cluster", pod, named)}
-		}
-		return Choice{Reason: fmt.Sprintf("%s: it does not fit a node of any %spool", pod, named)}
+	words := classWords(d.Class)
+	switch {
+	case ofClass == 0:
+		return Choice{Code: CodeNoPool, Class: d.Class, Reason: fmt.Sprintf("no %s node pool is switched on", words)}
+	case len(fits) == 0:
+		return Choice{Code: CodeNoNode, Class: d.Class, Reason: fmt.Sprintf("no node of the cluster carries the labels of a %s node pool", words)}
 	}
 	sort.SliceStable(fits, func(i, j int) bool {
-		a, b := fits[i], fits[j]
-		if d := a.fit.Efficiency - b.fit.Efficiency; d > 1e-9 || d < -1e-9 {
-			return a.fit.Efficiency > b.fit.Efficiency
+		a, b := 0, 0
+		if fits[i].MatchedNodes != nil {
+			a = *fits[i].MatchedNodes
 		}
-		if a.prio != b.prio {
-			return a.prio > b.prio
+		if fits[j].MatchedNodes != nil {
+			b = *fits[j].MatchedNodes
 		}
-		return a.size < b.size
+		if a != b {
+			return a > b
+		}
+		return fits[i].Name < fits[j].Name
 	})
-	best := fits[0].fit
-	out := Choice{Pool: &best}
-	out.Reason = fmt.Sprintf("%s (%.1f GiB per core): the pool %q (%s) holds %d of them on a node and fills %.0f%% of its CPU and %.0f%% of its memory", pod,
-		gib(d.MemoryBytes)/(float64(d.CPUMilli)/1000), best.Name, best.Kind, best.PodsPerNode, best.CPUFill*100, best.MemoryFill*100)
-	for _, s := range fits[1:] {
-		out.Alternatives = append(out.Alternatives, s.fit)
+	best := fits[0]
+	reason := fmt.Sprintf("the module is %s: the node pool %q is of that type", words, best.Name)
+	if best.MatchedNodes != nil {
+		reason += fmt.Sprintf(" and %d node(s) of the cluster carry its labels", *best.MatchedNodes)
 	}
-	return out
+	return Choice{Pool: &best, Code: CodePicked, Class: d.Class, Reason: reason, Alternatives: fits[1:]}
 }

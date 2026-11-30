@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/cylonchau/kube-res-foresight/pkg/clusteragent"
+	"github.com/cylonchau/kube-res-foresight/pkg/inventory"
 	appsv1 "k8s.io/api/apps/v1"
 	autoscalingv2 "k8s.io/api/autoscaling/v2"
 	corev1 "k8s.io/api/core/v1"
@@ -118,23 +119,31 @@ func taintText(t corev1.Taint) string {
 
 // ---- nodes
 
+// clippedLabels are the labels of a node as they are reported: at most inventory.MaxNodeLabels of them, in the order of their keys, each value cut to 128 characters; nil
+// when the node has none.
+func clippedLabels(labels map[string]string) map[string]string {
+	if len(labels) == 0 {
+		return nil
+	}
+	keys := make([]string, 0, len(labels))
+	for k := range labels {
+		keys = append(keys, k)
+	}
+	sort.Strings(keys)
+	out := map[string]string{}
+	for _, k := range keys {
+		if len(out) >= inventory.MaxNodeLabels {
+			break
+		}
+		out[k] = clusteragent.Clip(labels[k], 128)
+	}
+	return out
+}
+
 func (d *detector) nodeSnapshot(n *corev1.Node) *clusteragent.Snapshot {
 	capacity, alloc := resOf(n.Status.Capacity), resOf(n.Status.Allocatable)
 	s := &clusteragent.Snapshot{Capacity: &capacity, Allocatable: &alloc, CapacityPods: n.Status.Capacity.Pods().Value()}
-	if len(n.Labels) > 0 {
-		s.Labels = map[string]string{}
-		keys := make([]string, 0, len(n.Labels))
-		for k := range n.Labels {
-			keys = append(keys, k)
-		}
-		sort.Strings(keys)
-		for _, k := range keys {
-			if len(s.Labels) >= 50 {
-				break
-			}
-			s.Labels[k] = clusteragent.Clip(n.Labels[k], 128)
-		}
-	}
+	s.Labels = clippedLabels(n.Labels)
 	for _, t := range n.Spec.Taints {
 		s.Taints = append(s.Taints, taintText(t))
 	}

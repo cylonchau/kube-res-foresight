@@ -151,6 +151,65 @@ func (s *Service) Save(ctx context.Context, row *model.LDAPSetting) error {
 	})
 }
 
+// RoleUses says which LDAP parameters name the role: the default role and the group mappings that authorize an account at its first sign-in. Empty when none does.
+func RoleUses(ctx context.Context, db *gorm.DB, code string) ([]string, error) {
+	if !db.Migrator().HasTable(&model.SysConfig{}) {
+		return nil, nil // no system parameters, so none names the role
+	}
+	row, found, err := loadStored(ctx, db)
+	if err != nil || !found {
+		return nil, err
+	}
+	var uses []string
+	if row.DefaultRoleCode == code {
+		uses = append(uses, keyDefaultRole)
+	}
+	mappings, err := ParseMappings(row.GroupRoleMappings)
+	if err != nil {
+		return uses, nil // a mapping text that cannot be read names nothing the platform follows
+	}
+	for _, m := range mappings {
+		if m.Role == code {
+			return append(uses, KeyGroupMappings), nil
+		}
+	}
+	return uses, nil
+}
+
+// RenameRole follows a change of the code of a role in the LDAP parameters, so the default binding keeps naming the role it named.
+func RenameRole(ctx context.Context, db *gorm.DB, from, to string) error {
+	if !db.Migrator().HasTable(&model.SysConfig{}) {
+		return nil
+	}
+	row, found, err := loadStored(ctx, db)
+	if err != nil || !found {
+		return err
+	}
+	changed := map[string]string{}
+	if row.DefaultRoleCode == from {
+		changed[keyDefaultRole] = to
+	}
+	lines := strings.Split(row.GroupRoleMappings, "\n")
+	moved := false
+	for i, raw := range lines {
+		line := strings.TrimSpace(strings.TrimSuffix(raw, "\r"))
+		at := strings.LastIndex(line, "=")
+		if strings.HasPrefix(line, "#") || at <= 0 || strings.TrimSpace(line[at+1:]) != from {
+			continue
+		}
+		lines[i], moved = strings.TrimSpace(line[:at])+"="+to, true
+	}
+	if moved {
+		changed[KeyGroupMappings] = strings.Join(lines, "\n")
+	}
+	for key, value := range changed {
+		if err := db.WithContext(ctx).Model(&model.SysConfig{}).Where("config_key = ?", key).Update("config_value", value).Error; err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 // Secret reports whether the parameter holds a credential: the list shows a mask instead of its value.
 func Secret(key string) bool { return key == keyBindPassword || key == keyCACert }
 

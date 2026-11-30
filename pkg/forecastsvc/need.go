@@ -67,7 +67,8 @@ type NeedTotals struct {
 type NeedDetail struct {
 	// Algorithm is the one the need was read from; empty when no forecast decided.
 	Algorithm string `json:"algorithm,omitempty"`
-	// Basis says where the figures come from: forecast, or none when no algorithm had a usable forecast (then Needed is 0 everywhere).
+	// Basis says where the figures come from: forecast; none when the module forecasts and no algorithm had a usable forecast (then Needed is 0 everywhere); rule for the
+	// recommendation mode; strategy when a strategy of the module decides; idle when no way of deciding is switched on.
 	Basis    string     `json:"basis"`
 	Replicas NeedField  `json:"replicas"`
 	CPU      NeedField  `json:"cpu_milli"`

@@ -67,7 +67,9 @@ func isStructuralColumnKey(key string) bool {
 	switch strings.ToLower(strings.TrimSpace(key)) {
 	case "__selection__", "selection", "expand", "__expand__",
 		"action", "actions", "operate", "operation", "operations", "__action__", "__operation__",
-		"id":
+		"id",
+		// the resource class of a module is part of what a row is: it is always shown (see SYSTEM_COLUMN_KEYS of the console)
+		"module_class":
 		return true
 	default:
 		return false

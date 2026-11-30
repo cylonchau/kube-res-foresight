@@ -65,7 +65,7 @@ func (dao *ClusterDAO) Delete(ctx context.Context, c *model.Cluster) error {
 		}
 		// everything that names the cluster goes with it: the events and the changes, and what the operator reported of its nodes and workloads and the memory of the deleted
 		// self-registered modules (a table that does not exist yet in an unmigrated database has nothing to delete)
-		for _, table := range []any{&model.ClusterEvent{}, &model.ClusterChange{}, &model.ClusterNodeSnapshot{}, &model.WorkloadConfig{}, &model.WorkloadConfigChange{}, &model.RegistrationTombstone{}} {
+		for _, table := range []any{&model.ClusterEvent{}, &model.ClusterChange{}, &model.ClusterNodeSnapshot{}, &model.ClusterNodeLabel{}, &model.WorkloadConfig{}, &model.WorkloadConfigChange{}, &model.RegistrationTombstone{}} {
 			if !tx.Migrator().HasTable(table) {
 				continue
 			}
@@ -95,7 +95,7 @@ func (dao *ClusterDAO) ModulesOf(ctx context.Context, c *model.Cluster) ([]model
 func (dao *ClusterDAO) Rename(ctx context.Context, c *model.Cluster, name string) error {
 	old := c.Name
 	return dao.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		for _, table := range []any{&model.ForecastModule{}, &model.SecretKey{}, &model.ClusterEvent{}, &model.ClusterChange{}, &model.ClusterNodeSnapshot{}, &model.WorkloadConfig{}, &model.WorkloadConfigChange{}} {
+		for _, table := range []any{&model.ForecastModule{}, &model.SecretKey{}, &model.ClusterEvent{}, &model.ClusterChange{}, &model.ClusterNodeSnapshot{}, &model.ClusterNodeLabel{}, &model.WorkloadConfig{}, &model.WorkloadConfigChange{}} {
 			if err := tx.Model(table).Where("cluster = ?", old).Update("cluster", name).Error; err != nil {
 				return err
 			}

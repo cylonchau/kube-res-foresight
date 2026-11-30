@@ -137,8 +137,10 @@ func (s *Service) disable(ctx context.Context, u *model.User) error {
 	return nil
 }
 
-// Login verifies the password against the directory and returns the local user, created on first login. Local
-// accounts are never handled here (they are the break-glass path), and a directory failure never affects them.
+// Login verifies the password against the directory and returns the local user, created on first login. The default binding of the system parameters (the roles of the groups,
+// else the default role) authorizes an account once, when it signs in for the first time and the platform has no record of it; from then on the account has the roles and
+// permissions the platform holds for it, whatever the directory or the defaults say, and taking every role away leaves it with none. Local accounts are never handled here
+// (they are the break-glass path), and a directory failure never affects them.
 func (s *Service) Login(ctx context.Context, username, password string) (*model.User, error) {
 	username = strings.TrimSpace(username)
 	row, rt, err := s.Load(ctx)
@@ -182,11 +184,11 @@ func (s *Service) Login(ctx context.Context, username, password string) (*model.
 	if err != nil {
 		return nil, err
 	}
+	// what the default binding would give: given to a new account, and for a known one only asked whether the directory still entitles it at all
 	roles, err := s.roles(ctx, m, id)
 	if err != nil {
 		return nil, err
 	}
-	// The mapping gives the roles of an account the platform has none for; once it has some, the administrator owns them.
 	var kept []model.Role
 	if found {
 		if kept, err = s.platformRoles(ctx, &existing); err != nil {
@@ -231,8 +233,8 @@ func (s *Service) platformRoles(ctx context.Context, u *model.User) ([]model.Rol
 	return roles, err
 }
 
-// upsert writes the profile of an account from the directory. roles are the mapped ones, given only to an account that has none;
-// kept are the roles it already has, which the directory does not touch.
+// upsert writes the profile of an account from the directory. roles are the ones of the default binding, given to an account that is being created and to no other; kept are the
+// roles a known account has, which neither the directory nor the defaults touch.
 func (s *Service) upsert(ctx context.Context, found bool, existing *model.User, username string, id *Identity, roles, kept []model.Role) (*model.User, error) {
 	display := id.DisplayName
 	if display == "" {
@@ -257,7 +259,7 @@ func (s *Service) upsert(ctx context.Context, found bool, existing *model.User, 
 				return err
 			}
 		}
-		if len(kept) > 0 {
+		if found {
 			return nil
 		}
 		return tx.Model(existing).Association("Roles").Replace(roles)
@@ -267,7 +269,7 @@ func (s *Service) upsert(ctx context.Context, found bool, existing *model.User, 
 	}
 	existing.Status, existing.ExternalDisabled = true, false
 	existing.Roles = roles
-	if len(kept) > 0 {
+	if found {
 		existing.Roles = kept
 	}
 	return existing, nil

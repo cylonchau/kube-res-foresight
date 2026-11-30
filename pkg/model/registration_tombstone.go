@@ -8,7 +8,7 @@ func init() {
 
 // RegistrationTombstone remembers a workload whose module was registered by itself (from the label clusteragent.LabelRegister) and then deleted by a person. While it is there the
 // registration does not make the module again, however often the operator reports the workload and however long the label stays on it: a deleted module that comes back is a
-// deletion that did not hold. It is removed by a person (the workload may be registered again), and it is not made for a module somebody made by hand.
+// deletion that did not hold. It goes when a person makes a module for the workload, and it is not made for a module somebody made by hand.
 type RegistrationTombstone struct {
 	ID        uint      `gorm:"primaryKey" json:"id"`
 	CreatedAt time.Time `json:"created_at"`

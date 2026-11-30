@@ -181,6 +181,9 @@ func (s *Service) IngestFor(ctx context.Context, c *model.Cluster, snap inventor
 	if err := s.DAO.AddNodes(ctx, nodes); err != nil {
 		return nil, err
 	}
+	if err := s.keepNodeLabels(ctx, cluster, at, snap.Nodes); err != nil {
+		return nil, err
+	}
 	out.Nodes = len(nodes)
 
 	var snapshots []model.WorkloadSnapshot
@@ -538,4 +541,26 @@ func (s *Service) Grafana(ctx context.Context) GrafanaSettings {
 	base := strings.TrimRight(s.text(ctx, KeyGrafanaURL, ""), "/")
 	return GrafanaSettings{BaseURL: base, UID: s.text(ctx, KeyGrafanaUID, DefaultGrafanaID), Cluster: s.ClusterName(ctx), PlatformURL: strings.TrimRight(s.text(ctx, KeyPlatformURL, ""), "/"),
 		Configured: base != ""}
+}
+
+// keepNodeLabels keeps the labels of the nodes of a cluster as the newest report saw them. A report that carries none (an operator of an earlier release) leaves what is kept.
+func (s *Service) keepNodeLabels(ctx context.Context, cluster string, at time.Time, nodes []inventory.Node) error {
+	rows := make([]model.ClusterNodeLabel, 0, len(nodes))
+	for _, n := range nodes {
+		if len(n.Labels) == 0 {
+			continue
+		}
+		labels := map[string]string{}
+		for k, v := range n.Labels {
+			if len(labels) >= inventory.MaxNodeLabels {
+				break
+			}
+			labels[clip(k, 317)] = clip(v, 128)
+		}
+		rows = append(rows, model.ClusterNodeLabel{Cluster: cluster, Node: clip(n.Name, 253), Labels: labels, ObservedAt: at})
+	}
+	if len(rows) == 0 {
+		return nil
+	}
+	return s.DAO.ReplaceNodeLabels(ctx, cluster, at, rows)
 }

@@ -180,3 +180,27 @@ func (dao *InventoryDAO) Prune(ctx context.Context, snapshotBefore, changeBefore
 	err := del(&model.WorkloadConfigChange{}, "observed_at", changeBefore, &out.Changes)
 	return out, err
 }
+
+// ReplaceNodeLabels makes the rows the labels of the nodes of the cluster, unless what is kept is newer than the report (a report that arrives late).
+func (dao *InventoryDAO) ReplaceNodeLabels(ctx context.Context, cluster string, at time.Time, rows []model.ClusterNodeLabel) error {
+	return dao.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		var newer int64
+		if err := tx.Model(&model.ClusterNodeLabel{}).Where("cluster = ? AND observed_at > ?", cluster, at.UTC()).Count(&newer).Error; err != nil || newer > 0 {
+			return err
+		}
+		if err := tx.Where("cluster = ?", cluster).Delete(&model.ClusterNodeLabel{}).Error; err != nil {
+			return err
+		}
+		return tx.CreateInBatches(&rows, 100).Error
+	})
+}
+
+// NodeLabels are the nodes of the clusters with their labels; empty when none has reported labels (or the table does not exist yet).
+func (dao *InventoryDAO) NodeLabels(ctx context.Context, clusters []string) ([]model.ClusterNodeLabel, error) {
+	if !dao.db.Migrator().HasTable(&model.ClusterNodeLabel{}) {
+		return nil, nil
+	}
+	var rows []model.ClusterNodeLabel
+	err := dao.db.WithContext(ctx).Where("cluster IN ?", clusters).Find(&rows).Error
+	return rows, err
+}

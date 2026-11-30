@@ -7,6 +7,7 @@ import (
 	"math"
 	"sort"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/cylonchau/kube-res-foresight/pkg/decision"
@@ -610,11 +611,14 @@ func (s *Service) decide(ctx context.Context, moduleID uint, failed map[string]s
 		calcs = append(calcs, instanceCalc{st, res, values, why})
 	}
 
-	// the sources a resource would need, to tell "no forecast expected" from "a forecast failed"
+	// the sources a resource would need, to tell "no forecast expected" from "a forecast failed". A forecast is expected only of a module that forecasts: one on a strategy, on the
+	// recommendation mode (which says its own reasons below) or with nothing switched on is not degraded for having none.
 	expected := map[string]bool{}
-	for field, resource := range resourceOfField {
-		if len(bs.forecastOfResource(resource)) > 0 {
-			expected[field] = true
+	if m.Predicts() {
+		for field, resource := range resourceOfField {
+			if len(bs.forecastOfResource(resource)) > 0 {
+				expected[field] = true
+			}
 		}
 	}
 	urgent := false
@@ -853,6 +857,14 @@ func (s *Service) decide(ctx context.Context, moduleID uint, failed map[string]s
 	if m.FollowsRule() {
 		onlyTheCalculation(&rec, ruleWhy)
 	}
+	// the sentence of a figure nothing gave speaks of a forecast only where one is made
+	if !m.Predicts() {
+		for _, f := range []*decision.Field{&rec.CPUMilli, &rec.MemoryBytes, &rec.Replicas, &rec.GPU} {
+			if spokeOfAForecast(*f) {
+				f.Reason = "nothing decides this figure: the value the workload has stays"
+			}
+		}
+	}
 
 	// a module fixed to one algorithm does not fall back to the default the moment that algorithm has nothing usable: the last result of the
 	// algorithm is held for a while (see holdFixedResult)
@@ -887,6 +899,23 @@ func (s *Service) decide(ctx context.Context, moduleID uint, failed map[string]s
 		code, note := s.fieldDegradeCode(ctx, bs, field, detail, failed, run, states)
 		detail.Degraded[field], detail.DegradeNotes[field] = code, note
 	}
+	// a module of the forecast mode for which nothing at all can be forecast keeps what it has or its defaults: that is said, not passed off as a normal result
+	if m.Predicts() && len(expected) == 0 {
+		code, note := DegradeNoForecastData, "no metric of the module is forecast: there is nothing for an algorithm to work on"
+		for _, src := range m.Sources {
+			if src.Enabled && src.Basis == model.BasisForecast {
+				code, note = DegradeNotEligible, "no algorithm is switched on, so nothing of the module is forecast"
+			}
+		}
+		for field, f := range fields {
+			if field == "gpu" || (field == "replicas" && !m.HasReplicas()) {
+				continue
+			}
+			if f.Source == decision.SourceFallback || f.Source == decision.SourceOriginal || f.Source == decision.SourceOOMFloor {
+				detail.Degraded[field], detail.DegradeNotes[field] = code, note
+			}
+		}
+	}
 	for field, note := range heldNotes {
 		detail.Degraded[field], detail.DegradeNotes[field] = DegradeHeldLast, note
 	}
@@ -910,6 +939,14 @@ func (s *Service) decide(ctx context.Context, moduleID uint, failed map[string]s
 			for _, field := range fields {
 				detail.Degraded[field], detail.DegradeNotes[field] = code, ruleWhy
 			}
+		}
+	}
+	// the need of a module that does not forecast is said as what it is: its strategy decides, or nothing does
+	if !m.FollowsRule() && detail.Need != nil && !m.Predicts() {
+		detail.Need.Basis, detail.Need.Algorithm, detail.Need.RangeNote = "idle", "", ""
+		detail.Need.Replicas.Advice, detail.Need.Replicas.SuggestMin, detail.Need.Replicas.SuggestMax = "", 0, 0
+		if m.ActiveStrategy() != "" {
+			detail.Need.Basis = "strategy"
 		}
 	}
 	detail.Policy = map[string]any{"headroom_ratio": m.HeadroomRatio, "pod_capacity_rps": m.PodCapacityRPS, "ttl_seconds": m.TTLSeconds,
@@ -983,10 +1020,15 @@ func onlyTheCalculation(rec *decision.Recommendation, why string) {
 		why = "the calculation gave no figure for it"
 	}
 	for _, f := range []*decision.Field{&rec.CPUMilli, &rec.MemoryBytes, &rec.Replicas, &rec.GPU} {
-		if f.Source == decision.SourceFallback || f.Source == decision.SourceAlgorithm {
+		if f.Source == decision.SourceFallback || f.Source == decision.SourceAlgorithm || spokeOfAForecast(*f) {
 			*f = decision.Field{Source: decision.SourceOriginal, Reason: "recommendation mode: " + why + "; the value the workload has stays"}
 		}
 	}
+}
+
+// spokeOfAForecast says a figure was left as it is with the sentence of the forecast mode.
+func spokeOfAForecast(f decision.Field) bool {
+	return f.Source == decision.SourceOriginal && strings.HasPrefix(f.Reason, "no usable prediction")
 }
 
 // ruleNeed puts what the calculation of the recommendation mode asks for where the need of a forecast is shown (the "need" window of the module).
@@ -994,7 +1036,9 @@ func ruleNeed(n *NeedDetail, rd *model.RuleDecision) {
 	if n == nil {
 		return
 	}
-	n.Basis, n.Algorithm = "rule", ""
+	// a range of replicas out of forecasts says nothing about a module that does not follow them
+	n.Basis, n.Algorithm, n.RangeNote = "rule", "", ""
+	n.Replicas.Advice, n.Replicas.SuggestMin, n.Replicas.SuggestMax = "", 0, 0
 	if rd == nil {
 		return
 	}

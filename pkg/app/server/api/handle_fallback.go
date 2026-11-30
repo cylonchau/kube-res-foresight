@@ -34,7 +34,7 @@ const reasonDecisionUnavailable = "decision_unavailable"
 var fallbackReasons = map[string]bool{
 	forecastsvc.DegradeNoData: true, forecastsvc.DegradeStaleData: true, forecastsvc.DegradeInsufficient: true,
 	forecastsvc.DegradePredictorFailed: true, forecastsvc.DegradeNoPrediction: true, forecastsvc.DegradeStalePrediction: true,
-	forecastsvc.DegradeNotEligible: true, forecastsvc.DegradeRecovering: true, "oom_floor": true, reasonDecisionUnavailable: true,
+	forecastsvc.DegradeNotEligible: true, forecastsvc.DegradeRecovering: true, "oom_floor": true, reasonDecisionUnavailable: true, forecastsvc.DegradeNoForecastData: true,
 }
 
 // ConfigPoint is one configuration value of a record: the value, and where it came from.

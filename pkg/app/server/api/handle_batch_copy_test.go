@@ -48,24 +48,3 @@ func TestTheParametersOfAModuleCanBeCopiedOntoSeveralAndEachTargetIsAnswered(t *
 	assert.Equal(t, http.StatusBadRequest, performJSON(t, r, http.MethodPost, "/modules/batch-copy-config", "", map[string]any{"from_id": ref, "target_ids": []uint{a}, "groups": []string{"nope"}}).Code)
 	assert.Equal(t, http.StatusNotFound, performJSON(t, r, http.MethodPost, "/modules/batch-copy-config", "", map[string]any{"from_id": 99999, "target_ids": []uint{a}}).Code)
 }
-
-// Deleting a module that registered itself leaves a tombstone that a person can list and remove; deleting one made by hand leaves none.
-func TestADeletedSelfRegisteredModuleLeavesATombstoneThatCanBeListedAndRemoved(t *testing.T) {
-	r, cpu := forecastTestRouter(t)
-	auto := registeredModule(t, "auto-del")
-	hand := moduleWithCPU(t, r, cpu, map[string]any{"name": "by-hand", "workload": "by-hand", "min_replicas": 1, "max_replicas": 3, "enabled": false})
-	require.Equal(t, http.StatusOK, performJSON(t, r, http.MethodDelete, fmt.Sprintf("/modules/%d", hand), "", nil).Code)
-	assert.Empty(t, decodeData2(t, performJSON(t, r, http.MethodGet, "/modules/tombstones", "", nil).Body.Bytes()))
-
-	require.Equal(t, http.StatusOK, performJSON(t, r, http.MethodDelete, fmt.Sprintf("/modules/%d", auto), "", nil).Code)
-	list := decodeData2(t, performJSON(t, r, http.MethodGet, "/modules/tombstones", "", nil).Body.Bytes())
-	require.Len(t, list, 1)
-	row := list[0].(map[string]any)
-	assert.Equal(t, "auto-del", row["module_name"])
-	assert.Equal(t, "auto-del", row["workload"])
-
-	id := int(row["id"].(float64))
-	assert.Equal(t, http.StatusOK, performJSON(t, r, http.MethodDelete, fmt.Sprintf("/modules/tombstones/%d", id), "", nil).Code)
-	assert.Empty(t, decodeData2(t, performJSON(t, r, http.MethodGet, "/modules/tombstones", "", nil).Body.Bytes()))
-	assert.Equal(t, http.StatusNotFound, performJSON(t, r, http.MethodDelete, fmt.Sprintf("/modules/tombstones/%d", id), "", nil).Code)
-}

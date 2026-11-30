@@ -114,6 +114,9 @@ func (dao *ModuleDAO) Create(ctx context.Context, m *model.ForecastModule) error
 	if err := dao.db.WithContext(ctx).Create(m).Error; err != nil {
 		return err
 	}
+	if err := forgetTombstone(dao.db.WithContext(ctx), m); err != nil {
+		return err
+	}
 	if m.JVMHeapPressure == 0 {
 		// the column default (0.85) replaces a zero on insert; an explicit 0 means the rule is off
 		return dao.db.WithContext(ctx).Model(m).Select("jvm_heap_pressure").Updates(map[string]any{"jvm_heap_pressure": 0}).Error
@@ -210,7 +213,7 @@ func (dao *ModuleDAO) Delete(ctx context.Context, id uint) error {
 		}
 		for _, table := range []interface{}{&model.MetricSeries{}, &model.MetricSource{}, &model.ModulePeriod{}, &model.ModuleTrigger{}, &model.ModuleRunState{}, &model.AlgorithmScore{},
 			&model.Recommendation{}, &model.Prediction{}, &model.PredictionEvaluation{}, &model.BacktestRun{}, &model.TrainingRun{}, &model.ScaleOutcome{}, &model.RuleDecision{},
-			&model.RecommendationResult{}, &model.RecommendationRun{}, &model.RecommendationEvaluation{}} {
+			&model.RecommendationResult{}, &model.RecommendationRun{}} {
 			if err := tx.Where("module_id = ?", id).Delete(table).Error; err != nil {
 				return err
 			}

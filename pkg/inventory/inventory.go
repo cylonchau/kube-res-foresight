@@ -37,20 +37,22 @@ type Capacity struct {
 
 // Node is one node of the cluster. Pods, Requests and Limits are the sums over the Pods of the configured modules that run on it.
 type Node struct {
-	Name           string    `json:"name"`
-	Ready          bool      `json:"ready"`
-	Unschedulable  bool      `json:"unschedulable"`
-	Pressure       []string  `json:"pressure,omitempty"`
-	Provider       string    `json:"provider,omitempty"`
-	Region         string    `json:"region,omitempty"`
-	Zone           string    `json:"zone,omitempty"`
-	InstanceType   string    `json:"instance_type,omitempty"`
-	KubeletVersion string    `json:"kubelet_version,omitempty"`
-	Capacity       Capacity  `json:"capacity"`
-	Allocatable    Capacity  `json:"allocatable"`
-	Pods           int       `json:"pods"`
-	Requests       Resources `json:"requests"`
-	Limits         Resources `json:"limits"`
+	Name           string   `json:"name"`
+	Ready          bool     `json:"ready"`
+	Unschedulable  bool     `json:"unschedulable"`
+	Pressure       []string `json:"pressure,omitempty"`
+	Provider       string   `json:"provider,omitempty"`
+	Region         string   `json:"region,omitempty"`
+	Zone           string   `json:"zone,omitempty"`
+	InstanceType   string   `json:"instance_type,omitempty"`
+	KubeletVersion string   `json:"kubelet_version,omitempty"`
+	// Labels are the labels of the node (at most MaxNodeLabels of them), which the node pools of the platform are matched against.
+	Labels      map[string]string `json:"labels,omitempty"`
+	Capacity    Capacity          `json:"capacity"`
+	Allocatable Capacity          `json:"allocatable"`
+	Pods        int               `json:"pods"`
+	Requests    Resources         `json:"requests"`
+	Limits      Resources         `json:"limits"`
 }
 
 // Container is one container of the Pod template of a workload.
@@ -293,6 +295,9 @@ func Fingerprint(s Snapshot) string {
 	sum := sha256.Sum256(raw)
 	return hex.EncodeToString(sum[:12])
 }
+
+// MaxNodeLabels is the most labels of one node a report carries and the platform keeps.
+const MaxNodeLabels = 50
 
 // ErrInvalid is what the answer of Validate wraps: a report that is too big or names nothing, which sending it again cannot mend.
 var ErrInvalid = errors.New("the report is not valid")

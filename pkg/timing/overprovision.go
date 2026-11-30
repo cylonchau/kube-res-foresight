@@ -37,12 +37,9 @@ var (
 	OPNodeMemoryHeavy = Param{Key: "analysis.node_memory_heavy_gib_per_core", Default: 4, Min: 1, Max: 64,
 		Name:   "Node Type: Memory-intensive From (GiB of memory per core)",
 		Remark: "A Pod whose recommended memory over its recommended CPU is at least this many GiB per core is told to suit memory-intensive nodes, below it CPU-intensive ones (1-64). 8 cores and 16 GiB is 2 per core, 4 cores and 32 GiB is 8."}
-	RecEvaluationHours = Param{Key: "recommendation.evaluation_hours", Default: 24, Min: 1, Max: 168,
-		Name:   "Recommendation Mode: Evaluated Over (hours)",
-		Remark: "A result of the recommendation mode is held against the use of the Pods over this many hours after it was calculated, and the verdict is kept as an actual evaluation record. One result of a module is evaluated per stretch (1-168). A day covers the daily peak."}
 	RecHistoryDays = Param{Key: "recommendation.history_days", Default: 14, Min: 1, Max: 90,
 		Name:   "Recommendation Mode: History Kept (days)",
-		Remark: "How long the results of every cycle of the recommendation mode and the records of the cycles are kept (1-90). A module stores four results (P90, P95, P99, MAX) per cycle. The actual evaluation records are kept 180 days."}
+		Remark: "How long the results of every cycle of the recommendation mode and the records of the cycles are kept (1-90). A module stores four results (P90, P95, P99, MAX) per cycle."}
 	OPLimitFactor = Param{Key: "analysis.rec_limit_factor_percent", Default: 120, Min: 100, Max: 500,
 		Name:   "Recommendation Limits Coefficient (percent of the P99 use)",
 		Remark: "The recommended Limits is the P99 use times this coefficient (120 = P99 x 1.2), and never below the recommended Requests (100-500). The Limits of a module that admission sets from the Requests are the Requests times its limit ratio, not this."}

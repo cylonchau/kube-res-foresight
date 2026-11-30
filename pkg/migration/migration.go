@@ -97,6 +97,11 @@ func Migrate(driver string) error {
 	if err := repairBrokenRemarks(model.DB); err != nil {
 		return err
 	}
+	if n, err := retireNodePoolTypes(model.DB); err != nil {
+		return err
+	} else if n > 0 {
+		fmt.Printf("upgrade: %d node pools were general or GPU pools: node pools are CPU-intensive or memory-intensive now, so they are switched off until a type is chosen for them\n", n)
+	}
 	if _, err := rdb.NewPredictionDAO(model.DB).BackfillSnapshots(context.Background()); err != nil {
 		return err
 	}
@@ -217,12 +222,7 @@ func seedPlatformPermissions() error {
 		{permission: model.Permission{Name: "Forecast Effect Report", Code: "forecast-results_effect", Type: "MENU", FeRoute: "/forecast-results/effect", FeComponent: "view.forecast-results_effect", Icon: "carbon:report-data", Sort: 2, Visible: true, Status: true}, parentCode: "forecast-results"},
 		{permission: model.Permission{Name: "Actual Evaluation Records", Code: "forecast-results_evaluations", Type: "MENU", FeRoute: "/forecast-results/evaluations", FeComponent: "view.forecast-results_evaluations", Icon: "carbon:chart-evaluation", Sort: 3, Visible: true, Status: true}, parentCode: "forecast-results"},
 		{permission: model.Permission{Name: "Algorithm Leaderboard", Code: "forecast-results_leaderboard", Type: "MENU", FeRoute: "/forecast-results/leaderboard", FeComponent: "view.forecast-results_leaderboard", Icon: "carbon:trophy", Sort: 4, Visible: true, Status: true}, parentCode: "forecast-results"},
-		{permission: model.Permission{Name: "Recommendation Mode", Code: "recommendation-mode", Type: "DIRECTORY", FeRoute: "/recommendation-mode", FeComponent: "layout.base", Icon: "carbon:calculator", Sort: 27, Visible: true, Status: true}},
-		{permission: model.Permission{Name: "Recommendation History", Code: "recommendation-mode_history", Type: "MENU", FeRoute: "/recommendation-mode/history", FeComponent: "view.recommendation-mode_history", Icon: "carbon:chart-line", Sort: 1, Visible: true, Status: true}, parentCode: "recommendation-mode"},
-		{permission: model.Permission{Name: "Recommendation Effect Report", Code: "recommendation-mode_effect", Type: "MENU", FeRoute: "/recommendation-mode/effect", FeComponent: "view.recommendation-mode_effect", Icon: "carbon:report-data", Sort: 2, Visible: true, Status: true}, parentCode: "recommendation-mode"},
-		{permission: model.Permission{Name: "Recommendation Evaluation Records", Code: "recommendation-mode_evaluations", Type: "MENU", FeRoute: "/recommendation-mode/evaluations", FeComponent: "view.recommendation-mode_evaluations", Icon: "carbon:chart-evaluation", Sort: 3, Visible: true, Status: true}, parentCode: "recommendation-mode"},
-		{permission: model.Permission{Name: "Recommendation Leaderboard", Code: "recommendation-mode_leaderboard", Type: "MENU", FeRoute: "/recommendation-mode/leaderboard", FeComponent: "view.recommendation-mode_leaderboard", Icon: "carbon:trophy", Sort: 4, Visible: true, Status: true}, parentCode: "recommendation-mode"},
-		{permission: model.Permission{Name: "Recommendation Task Runs", Code: "recommendation-mode_runs", Type: "MENU", FeRoute: "/recommendation-mode/runs", FeComponent: "view.recommendation-mode_runs", Icon: "carbon:analytics", Sort: 5, Visible: true, Status: true}, parentCode: "recommendation-mode"},
+		{permission: model.Permission{Name: "Recommendation Mode", Code: "recommendation-mode", Type: "MENU", FeRoute: "/recommendation-mode", FeComponent: "view.recommendation-mode", Icon: "carbon:calculator", Sort: 27, Visible: true, Status: true}},
 		{permission: model.Permission{Name: "Resource Dashboard", Code: "resource-analysis_overprovision", Type: "MENU", FeRoute: "/resource-analysis/overprovision", FeComponent: "view.resource-analysis_overprovision", Icon: "carbon:chart-multitype", Sort: 5, Visible: true, Status: true}, parentCode: "resource-analysis"},
 		{permission: model.Permission{Name: "Resource Dashboard Detail", Code: "resource-analysis_overprovision-detail", Type: "MENU", FeRoute: "/resource-analysis/overprovision-detail", FeComponent: "view.resource-analysis_overprovision-detail", Icon: "carbon:chart-multitype", Sort: 5, Visible: false, Status: true}, parentCode: "resource-analysis"},
 		{permission: model.Permission{Name: "Cluster Dashboard", Code: "resource-analysis_cluster-dashboard", Type: "MENU", FeRoute: "/resource-analysis/cluster-dashboard", FeComponent: "view.resource-analysis_cluster-dashboard", Icon: "carbon:kubernetes", Sort: 6, Visible: true, Status: true}, parentCode: "resource-analysis"},
@@ -297,7 +297,10 @@ func seedPlatformPermissions() error {
 	if err := model.DB.Model(&role).Association("Permissions").Replace(permissions); err != nil {
 		return err
 	}
-	return seedBusinessRole(model.DB)
+	if err := seedBusinessRole(model.DB); err != nil {
+		return err
+	}
+	return upgradeBusinessRole(model.DB)
 }
 func seedDefaultUsers() error {
 	if model.DB == nil {
@@ -384,13 +387,11 @@ func EnsureDefaultConfigs() error {
 		return err
 	}
 	// the two upgrades below change what the module rows hold, so each runs once: the marker row says it did (a figure an administrator sets afterwards is theirs)
-	marker := model.SysConfig{ConfigKey: capacityReserveMarker, ConfigValue: "done", ConfigName: "Upgrade Marker: Hidden Capacity Reserve Cleared",
-		Remark: "Written when the 0.7 that older module forms stored in the capacity reserve coefficient of a module without dynamic replicas was cleared. It keeps that clearing from running again, so a 0.7 set on purpose stays. Do not delete it."}
-	res := model.DB.Where("config_key = ?", capacityReserveMarker).FirstOrCreate(&marker)
-	if res.Error != nil {
-		return res.Error
+	first, err := firstRun(model.DB, capacityReserveMarker)
+	if err != nil {
+		return err
 	}
-	if res.RowsAffected > 0 {
+	if first {
 		if err := resetHiddenCapacityReserve(); err != nil {
 			return err
 		}
@@ -407,7 +408,7 @@ func EnsureDefaultConfigs() error {
 	return normalizeDecisionModes()
 }
 
-// hardMaximumMarker is the system parameter row that says the hard maximum of the modules was folded into their maximum.
+// hardMaximumMarker names the mark that says the hard maximum of the modules was folded into their maximum.
 const hardMaximumMarker = "migration.hard_maximum_folded"
 
 // retireHardMaximum folds the retired second maximum into the one there is. A module that could expand its ceiling ("dynamic") up to a hard maximum had been allowed that many
@@ -418,14 +419,8 @@ func retireHardMaximum() error {
 	if !db.Migrator().HasTable("forecast_module") || !db.Migrator().HasColumn("forecast_module", "hard_max_replicas") || !db.Migrator().HasColumn("forecast_module", "max_replicas_mode") {
 		return nil
 	}
-	marker := model.SysConfig{ConfigKey: hardMaximumMarker, ConfigValue: "done", ConfigName: "Upgrade Marker: Hard Maximum Replicas Folded",
-		Remark: "Written when the hard maximum of the replicas of the modules that expanded their ceiling was made their maximum, because a module has one maximum now. It keeps that from running again. Do not delete it."}
-	res := db.Where("config_key = ?", hardMaximumMarker).FirstOrCreate(&marker)
-	if res.Error != nil {
-		return res.Error
-	}
-	if res.RowsAffected == 0 {
-		return nil
+	if first, err := firstRun(db, hardMaximumMarker); err != nil || !first {
+		return err
 	}
 	moved := db.Exec("UPDATE forecast_module SET max_replicas = hard_max_replicas WHERE max_replicas_mode = 'dynamic' AND hard_max_replicas > max_replicas")
 	if moved.Error != nil {
@@ -437,7 +432,7 @@ func retireHardMaximum() error {
 	return nil
 }
 
-// decisionModeMarker is the system parameter row that says the decision modes of the modules were made exclusive.
+// decisionModeMarker names the mark that says the decision modes of the modules were made exclusive.
 const decisionModeMarker = "migration.decision_modes_exclusive"
 
 // normalizeDecisionModes gives the modules the decision modes they have now, once: a time period strategy, a metric trigger strategy and a fixed replicas strategy, each with its switch, of which
@@ -450,14 +445,8 @@ func normalizeDecisionModes() error {
 	if !db.Migrator().HasTable(&model.ForecastModule{}) || !db.Migrator().HasColumn(&model.ForecastModule{}, "periods_enabled") {
 		return nil
 	}
-	marker := model.SysConfig{ConfigKey: decisionModeMarker, ConfigValue: "done", ConfigName: "Upgrade Marker: Decision Modes Exclusive",
-		Remark: "Written when the strategies of the modules got a switch each and the forecast, the recommendation mode and the three strategies were made exclusive (the bypass retired). It keeps that from running again. Do not delete it."}
-	res := db.Where("config_key = ?", decisionModeMarker).FirstOrCreate(&marker)
-	if res.Error != nil {
-		return res.Error
-	}
-	if res.RowsAffected == 0 {
-		return nil
+	if first, err := firstRun(db, decisionModeMarker); err != nil || !first {
+		return err
 	}
 	modules := func() *gorm.DB { return db.Model(&model.ForecastModule{}) }
 	if db.Migrator().HasColumn(&model.ForecastModule{}, "bypass") {
@@ -505,7 +494,7 @@ func normalizeDecisionModes() error {
 	return nil
 }
 
-// fixedSwitchMarker is the system parameter row that says the fixed replicas of the modules that had one were switched on.
+// fixedSwitchMarker names the mark that says the fixed replicas of the modules that had one were switched on.
 const fixedSwitchMarker = "migration.fixed_replicas_switch"
 
 // switchOnExistingFixedReplicas gives the fixed replicas a switch of their own. A module that had a fixed count before the switch existed kept its replicas at it, so the
@@ -515,22 +504,16 @@ func switchOnExistingFixedReplicas() error {
 	if !db.Migrator().HasTable(&model.ForecastModule{}) {
 		return nil
 	}
-	marker := model.SysConfig{ConfigKey: fixedSwitchMarker, ConfigValue: "done", ConfigName: "Upgrade Marker: Fixed Replicas Switch",
-		Remark: "Written when the fixed replicas of the modules that had a fixed count were switched on, when the fixed replicas got a switch of their own. It keeps that from running again, so a switch turned off on purpose stays off. Do not delete it."}
-	res := db.Where("config_key = ?", fixedSwitchMarker).FirstOrCreate(&marker)
-	if res.Error != nil {
-		return res.Error
-	}
-	if res.RowsAffected == 0 {
-		return nil
+	if first, err := firstRun(db, fixedSwitchMarker); err != nil || !first {
+		return err
 	}
 	return db.Model(&model.ForecastModule{}).Where("fixed_replicas > ?", 0).Update("fixed_replicas_enabled", true).Error
 }
 
-// capacityReserveMarker is the system parameter row that says the hidden capacity reserve was cleared.
+// capacityReserveMarker names the mark that says the hidden capacity reserve was cleared.
 const capacityReserveMarker = "migration.capacity_reserve_cleared"
 
-// limitFactorMarker is the system parameter row that says the Limits margins were turned into coefficients.
+// limitFactorMarker names the mark that says the Limits margins were turned into coefficients.
 const limitFactorMarker = "migration.limit_margin_to_factor"
 
 // splitLimitHeadroom turns the Limits margin of a module (the share added over the P99 use: 0.3 = +30%) into the coefficient it is now (the multiple of the P99 use: 1.3), one
@@ -569,14 +552,8 @@ func splitLimitHeadroom() error {
 		}
 	}
 	// the system parameter: the old row held the margin in percent (20 = +20%), the new one the multiple in percent (120 = x1.2); a value an administrator set is kept
-	marker := model.SysConfig{ConfigKey: limitFactorMarker, ConfigValue: "done", ConfigName: "Upgrade Marker: Limits Margin Turned Into A Coefficient",
-		Remark: "Written when the Limits margin of the system settings (percent added over the P99 use) was turned into the Limits coefficient (percent of the P99 use). Do not delete it."}
-	res := db.Where("config_key = ?", limitFactorMarker).FirstOrCreate(&marker)
-	if res.Error != nil {
-		return res.Error
-	}
-	if res.RowsAffected == 0 {
-		return nil
+	if first, err := firstRun(db, limitFactorMarker); err != nil || !first {
+		return err
 	}
 	var old model.SysConfig
 	if err := db.Where("config_key = ?", "analysis.rec_limit_headroom_percent").Limit(1).Find(&old).Error; err != nil {
@@ -608,7 +585,7 @@ func resetHiddenCapacityReserve() error {
 
 // retiredAnalysisKeys are the system parameters of the first rules of the recommendation (a margin over P95, a margin over P99 and a factor over the highest use,
 // and the share of the mildest grade): the bands of the second rules (analysis.rec_*) take their place.
-var retiredAnalysisKeys = []string{"analysis.cpu_margin_percent", "analysis.memory_margin_percent", "analysis.memory_peak_percent", "analysis.grade_mild_percent", "analysis.rec_min_replicas", "analysis.rec_max_scale_in_percent"}
+var retiredAnalysisKeys = []string{"analysis.cpu_margin_percent", "analysis.memory_margin_percent", "analysis.memory_peak_percent", "analysis.grade_mild_percent", "analysis.rec_min_replicas", "analysis.rec_max_scale_in_percent", "recommendation.evaluation_hours"}
 
 // retiredWorkflowTables are the tables of the removed workflow engine and Telegram integration. Tables whose
 // name starts with "telegram" are retired as well, which also covers the GORM default names of the binding tables.
@@ -652,6 +629,8 @@ func cleanupRetiredModules(db *gorm.DB) error {
 	tables = append(tables, retiredForecastTables...)
 	tables = append(tables, retiredWorkflowTables...)
 	tables = append(tables, legacyLDAPTables...)
+	// the actual evaluations of the recommendation mode went with their pages
+	tables = append(tables, "recommendation_evaluation")
 	inventory, err := retiredInventory(db, tables)
 	if err != nil {
 		return err
