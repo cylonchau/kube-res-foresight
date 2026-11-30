@@ -678,7 +678,7 @@ func (l *opLoader) loadProfile(from, to int64, p overprovision.Params, cpu, mem 
 		}
 		ins = append(ins, overprovision.LoadInput{Resource: c.r.Resource, Total: overprovision.Sustained(total, p.SustainMinutes), Raw: total, Request: c.r.Request, StepSeconds: use.step})
 	}
-	prof := overprovision.BuildLoadProfile(ins, p.P95.Target, 95, loc)
+	prof := overprovision.BuildLoadProfile(ins, p.P95.Target, 95, loc, replicaLimits(l.m))
 	prof.AddRecent(ins, p.P95.Target, time.Unix(to, 0), loc)
 	// the replicas the workload really had, hour by hour: the module's replicas metric as it was measured, not what the use asks for
 	var reps []overprovision.Point
@@ -886,6 +886,9 @@ type replicaFacts struct {
 
 func (l *opLoader) replicaFacts(replicas int, since int64) replicaFacts {
 	f := replicaFacts{Now: replicas}
+	// the fewest and the most are of the counts that held: the median of each half hour. A rollout runs the old and the new Pods side by side for a few minutes, and the moment
+	// that counts both is not a number of replicas the workload had.
+	held := map[int64][]float64{}
 	for i, s := range l.reps {
 		if i == len(l.reps)-1 && !math.IsNaN(s.Value) && s.Value >= 1 {
 			f.At = s.TS
@@ -893,7 +896,12 @@ func (l *opLoader) replicaFacts(replicas int, since int64) replicaFacts {
 		if math.IsNaN(s.Value) || s.Value < 1 || s.TS < since {
 			continue
 		}
-		v := int(math.Round(s.Value))
+		slot := s.TS / replicaHeldSeconds
+		held[slot] = append(held[slot], s.Value)
+	}
+	for _, values := range held {
+		sort.Float64s(values)
+		v := int(math.Round(values[(len(values)-1)/2]))
 		if f.Min == 0 || v < f.Min {
 			f.Min = v
 		}
@@ -903,6 +911,9 @@ func (l *opLoader) replicaFacts(replicas int, since int64) replicaFacts {
 	}
 	return f
 }
+
+// replicaHeldSeconds is how long a count of replicas is judged over for the fewest and the most of a period.
+const replicaHeldSeconds = 30 * 60
 
 func (s *Service) moduleHeader(m *model.ForecastModule, replicas int, at time.Time) *ModuleOverprovision {
 	return &ModuleOverprovision{ModuleID: m.ID, Name: m.Name, Namespace: m.Namespace, WorkloadKind: m.WorkloadKind, Workload: m.Workload, Replicas: replicas, At: at}

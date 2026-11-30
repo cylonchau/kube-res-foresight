@@ -115,3 +115,20 @@ func TestTheResourceTableReadsWhatTheAnalysisReads(t *testing.T) {
 	require.NotNil(t, detail.Recommend.CPU)
 	assert.InDelta(t, *row.CPURequest, detail.Recommend.CPU.Request, 1e-9, "the same figure on both pages")
 }
+
+// The table says the class of each module: set on the module first, else by the memory per core of the Requests of a Pod.
+func TestTheClassOfARowIsTheModulesElseThatOfItsFigures(t *testing.T) {
+	cpu, mem := 0.5, float64(4<<30)
+	row := &ModuleResources{CPURequest: &cpu, MemoryRequest: &mem}
+	classOfRow(row, &model.ForecastModule{}, nil, 4)
+	assert.Equal(t, model.ResourceClassMemory, row.Class)
+	assert.Equal(t, "requests", row.ClassFrom)
+	classOfRow(row, &model.ForecastModule{}, []*model.RecommendationResult{{Adopted: true, ResourceClass: model.ResourceClassCPU}}, 4)
+	assert.Equal(t, model.ResourceClassCPU, row.Class)
+	assert.Equal(t, "recommendation", row.ClassFrom)
+	classOfRow(row, &model.ForecastModule{ResourceClass: model.ResourceClassMemory}, []*model.RecommendationResult{{Adopted: true, ResourceClass: model.ResourceClassCPU}}, 4)
+	assert.Equal(t, "module", row.ClassFrom)
+	empty := &ModuleResources{}
+	classOfRow(empty, &model.ForecastModule{}, nil, 4)
+	assert.Empty(t, empty.Class)
+}

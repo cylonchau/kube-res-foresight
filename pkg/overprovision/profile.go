@@ -40,6 +40,8 @@ type LoadProfile struct {
 	// Hours are the 24 hours; PeakHours are the hours of the day that ask for more than the Normal count.
 	Hours     []HourNeed `json:"hours"`
 	PeakHours []int      `json:"peak_hours"`
+	// Bounded is how many hours asked for a count outside the module's least and most replicas and were held to it.
+	Bounded int `json:"bounded"`
 	// Above says for how much of the period the use of all the Pods is above what the Normal count carries (for the resource where that is longest): the share of the time, the
 	// stretches and the longest one, in minutes. Resource is that resource.
 	Above    *Exceed `json:"above"`
@@ -83,8 +85,9 @@ type LoadInput struct {
 }
 
 // BuildLoadProfile works out the replicas each hour of the day asks for. target is the share of the Requests the percentile of an hour is wanted to take; loc the time zone
-// the hours are in. It returns nil when no resource has what it needs, or the period is shorter than two days (an hour of the day is then one or two samples, not a habit).
-func BuildLoadProfile(ins []LoadInput, target, percentile float64, loc *time.Location) *LoadProfile {
+// the hours are in. Every figure is held to the least and the most replicas of the module (lim), as the recommended replicas are: no hour asks for a count the module may never
+// have. It returns nil when no resource has what it needs, or the period is shorter than two days (an hour of the day is then one or two samples, not a habit).
+func BuildLoadProfile(ins []LoadInput, target, percentile float64, loc *time.Location, lim ReplicaLimits) *LoadProfile {
 	if loc == nil {
 		loc = time.UTC
 	}
@@ -132,12 +135,23 @@ func BuildLoadProfile(ins []LoadInput, target, percentile float64, loc *time.Loc
 		return nil
 	}
 	sizes := make([]int, 24)
+	held := 0
 	for h := range need {
 		need[h].Need = max(need[h].CPU, need[h].Memory)
+		bounded := need[h].Need
+		if lim.Min > 0 {
+			bounded = max(bounded, lim.Min)
+		}
+		if lim.Max > 0 {
+			bounded = min(bounded, lim.Max)
+		}
+		if bounded != need[h].Need {
+			need[h].Need, held = bounded, held+1
+		}
 		sizes[h] = need[h].Need
 	}
 	sort.Ints(sizes)
-	prof := &LoadProfile{Days: len(days), Target: target, Percentile: percentile, Hours: need, PeakHours: []int{}}
+	prof := &LoadProfile{Days: len(days), Target: target, Percentile: percentile, Hours: need, PeakHours: []int{}, Bounded: held}
 	prof.Normal, prof.Peak = sizes[12], sizes[23]
 	sum := 0
 	for _, h := range need {

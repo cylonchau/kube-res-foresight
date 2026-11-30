@@ -19,7 +19,7 @@ func TestTheLoadProfileSeparatesTheBusyHoursFromTheNormalOnes(t *testing.T) {
 		}
 		total = append(total, Point{TS: ts.Unix(), V: v})
 	}
-	prof := BuildLoadProfile([]LoadInput{{Resource: CPU, Total: total, Request: 4, StepSeconds: 300}}, 0.85, 95, time.UTC)
+	prof := BuildLoadProfile([]LoadInput{{Resource: CPU, Total: total, Request: 4, StepSeconds: 300}}, 0.85, 95, time.UTC, ReplicaLimits{})
 	require.NotNil(t, prof)
 	assert.Equal(t, 7, prof.Days)
 	assert.Equal(t, 2, prof.Normal)
@@ -39,12 +39,12 @@ func TestAFlatUseHasNoBusyHoursAndAShortPeriodNoProfile(t *testing.T) {
 	for ts := start; ts.Before(start.Add(4 * 24 * time.Hour)); ts = ts.Add(10 * time.Minute) {
 		flat = append(flat, Point{TS: ts.Unix(), V: 60})
 	}
-	prof := BuildLoadProfile([]LoadInput{{Resource: Memory, Total: flat, Request: 6, StepSeconds: 600}}, 0.85, 95, time.UTC)
+	prof := BuildLoadProfile([]LoadInput{{Resource: Memory, Total: flat, Request: 6, StepSeconds: 600}}, 0.85, 95, time.UTC, ReplicaLimits{})
 	require.NotNil(t, prof)
 	assert.Equal(t, prof.Normal, prof.Peak)
 	assert.Empty(t, prof.PeakHours)
 	assert.Zero(t, prof.Saved)
-	assert.Nil(t, BuildLoadProfile([]LoadInput{{Resource: Memory, Total: flat[:100], Request: 6, StepSeconds: 600}}, 0.85, 95, time.UTC))
+	assert.Nil(t, BuildLoadProfile([]LoadInput{{Resource: Memory, Total: flat[:100], Request: 6, StepSeconds: 600}}, 0.85, 95, time.UTC, ReplicaLimits{}))
 }
 
 // the last day in whole hours, each cut into 10-minute cells with the mean of the use; a cell with no points is -1, and the capacity is what the normal count carries
@@ -60,7 +60,7 @@ func TestTheLastDayIsCutIntoHoursAndCells(t *testing.T) {
 		total = append(total, Point{TS: ts.Unix(), V: v})
 	}
 	in := []LoadInput{{Resource: CPU, Total: total, Raw: total, Request: 4, StepSeconds: 300}}
-	prof := BuildLoadProfile(in, 0.85, 95, time.UTC)
+	prof := BuildLoadProfile(in, 0.85, 95, time.UTC, ReplicaLimits{})
 	require.NotNil(t, prof)
 	prof.AddRecent(in, 0.85, end, time.UTC)
 	require.Len(t, prof.Recent, 1)
@@ -99,7 +99,7 @@ func TestTheMeasuredReplicasAreKeptApartFromTheEstimate(t *testing.T) {
 		}
 		reps = append(reps, Point{TS: ts.Unix(), V: n})
 	}
-	prof := BuildLoadProfile([]LoadInput{{Resource: CPU, Total: total, Raw: total, Request: 4, StepSeconds: 300}}, 0.85, 95, time.UTC)
+	prof := BuildLoadProfile([]LoadInput{{Resource: CPU, Total: total, Raw: total, Request: 4, StepSeconds: 300}}, 0.85, 95, time.UTC, ReplicaLimits{})
 	require.NotNil(t, prof)
 	prof.AddRecent([]LoadInput{{Resource: CPU, Total: total, Raw: total, Request: 4, StepSeconds: 300}}, 0.85, end, time.UTC)
 	prof.AddActual(reps, end, time.UTC, "ready-replicas")
@@ -118,8 +118,32 @@ func TestTheMeasuredReplicasAreKeptApartFromTheEstimate(t *testing.T) {
 	require.Len(t, prof.RecentReplicas, 24)
 
 	// no replicas metric: nothing is measured and nothing is made up
-	bare := BuildLoadProfile([]LoadInput{{Resource: CPU, Total: total, Request: 4, StepSeconds: 300}}, 0.85, 95, time.UTC)
+	bare := BuildLoadProfile([]LoadInput{{Resource: CPU, Total: total, Request: 4, StepSeconds: 300}}, 0.85, 95, time.UTC, ReplicaLimits{})
 	bare.AddActual(nil, end, time.UTC, "")
 	assert.Zero(t, bare.ActualPeak)
 	assert.Zero(t, bare.ActualHours)
+}
+
+// No hour asks for a count the module may never have: the figures are held to its least and most replicas, and the profile says how many hours were.
+func TestTheHoursKeepToTheLeastAndMostReplicasOfTheModule(t *testing.T) {
+	var total []Point
+	start := time.Date(2026, 3, 1, 0, 0, 0, 0, time.UTC).Unix()
+	for i := 0; i < 3*288; i++ {
+		ts := start + int64(i*300)
+		v := 2.0
+		if hour := time.Unix(ts, 0).UTC().Hour(); hour >= 12 && hour < 14 {
+			v = 112 // 33 replicas of 4 cores at 85%
+		}
+		total = append(total, Point{TS: ts, V: v})
+	}
+	free := BuildLoadProfile([]LoadInput{{Resource: CPU, Total: total, Request: 4, StepSeconds: 300}}, 0.85, 95, time.UTC, ReplicaLimits{})
+	require.NotNil(t, free)
+	assert.Equal(t, 33, free.Peak)
+	assert.Zero(t, free.Bounded)
+	held := BuildLoadProfile([]LoadInput{{Resource: CPU, Total: total, Request: 4, StepSeconds: 300}}, 0.85, 95, time.UTC, ReplicaLimits{Min: 3, Max: 20})
+	require.NotNil(t, held)
+	assert.Equal(t, 20, held.Peak)
+	assert.Equal(t, 3, held.Normal)
+	assert.Equal(t, 24, held.Bounded)
+	assert.Equal(t, 20, held.Hours[12].Need)
 }
