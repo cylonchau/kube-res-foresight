@@ -1,15 +1,16 @@
 <h2 id="where">Where to configure, and how to read what is in force</h2>
 <p>Create or edit a module under "Module management &gt; Module list". The form has four groups: <strong>Base settings</strong>, <strong>Calculation</strong>, <strong>Scaling protection and fallback</strong> and <strong>Module strategies</strong>; the mode is chosen in the basic information. The operate column of the module list has a "Parameters" button: without opening the form it shows, by group, the value in force of every parameter with its unit, its source (this module, a system setting or not set) and its meaning.</p>
 <p>The pictures on this page come from a demonstration environment built with simulated data (three modules, a simulated Prometheus and Operator report); the figures only explain the screens and are not any real load.</p>
+<div data-screenshot="module-list">Module list: a row per module with the resource class, decision mode, running state (the degraded figures named), replicas (current → target) and run mode; the operate column has Edit, Delete, Status, Clone, Need and Parameters.</div>
 <div data-screenshot="module-params">The "Parameters" window: the value in force of every parameter by group, with its source (this module, a system setting or not set) and its meaning; read only.</div>
 <p>Most calculation coefficients take 0 to mean "follow the system setting" (System management &gt; System settings &gt; Resource analysis and recommendation). Change the system setting to move everything; set a coefficient in a module only when that module needs different treatment.</p>
 <h2 id="quick-start">The order of one configuration</h2>
-<ol><li><strong>Workload and metrics.</strong> Fill in the namespace, kind and name; pick CPU, memory and other metric templates under "Algorithm metrics" and Requests, Limits and other display-only metrics under "Monitoring display metrics". Templates come from the data sources and metric templates of <a href="metrics.html">Metrics and data quality</a>.</li><li><strong>Mode.</strong> Start with Observe or Recommend, check that the resource dashboard can be trusted, and only then consider Admission or Auto.</li><li><strong>Calculation.</strong> Most modules keep the defaults; change a coefficient when there is a definite margin to keep.</li><li><strong>Scaling protection.</strong> At least the least and most replicas; set the time window limits, steps and cooldowns for the size of the workload.</li><li><strong>Strategies.</strong> Add periods, metric triggers or fixed replicas when needed.</li><li><strong>Back on the resource dashboard</strong>, confirm in the basis that every figure uses the coefficient you set.</li></ol>
+<ol><li><strong>Workload and metrics.</strong> Fill in the namespace, kind and name; pick CPU, memory and other metric templates under "Algorithm metrics" and Requests, Limits and other display-only metrics under "Monitoring display metrics". Templates come from the data sources and metric templates of <a href="metrics.html">Metrics and data quality</a>.</li><li><strong>Mode.</strong> Start with Observe only or Show only, check that the resource dashboard can be trusted, and only then consider Admission or Auto.</li><li><strong>Calculation.</strong> Most modules keep the defaults; change a coefficient when there is a definite margin to keep.</li><li><strong>Scaling protection.</strong> At least the least and most replicas; set the time window limits, steps and cooldowns for the size of the workload.</li><li><strong>Strategies.</strong> Add periods, metric triggers or fixed replicas when needed.</li><li><strong>Back on the resource dashboard</strong>, confirm in the basis that every figure uses the coefficient you set.</li></ol>
 <h2 id="base">Base settings</h2>
 <table><thead><tr><th>Setting</th><th>Meaning</th><th>How to set it</th></tr></thead><tbody>
 <tr><td>Name, namespace, kind, workload</td><td>Which workload the module manages. Namespace, kind and name together are unique.</td><td>Kinds: Deployment, StatefulSet, DaemonSet.</td></tr>
 <tr><td>Service, container</td><td>The <code>{{service}}</code> and <code>{{container}}</code> variables of the metric PromQL; not part of the workload's identity.</td><td>Only when a metric template uses them.</td></tr>
-<tr><td>Mode</td><td>Observe only, Recommend only, Admission, Auto: what each may do to the cluster is under "Run mode" below; every mode has a question mark that explains it.</td><td>Admission and Auto also need the global switches, which are off by default.</td></tr>
+<tr><td>Mode</td><td>Observe only, Show only, Admission, Auto: what each may do to the cluster is under "Run mode" below; every mode has a question mark that explains it.</td><td>Admission and Auto also need the global switches, which are off by default.</td></tr>
 <tr><td>History range (720 hours), forecast horizon (15 minutes), step, training window steps, fewest points, most filled steps (3)</td><td>The data and periods of forecasting. The resource dashboard does not use them.</td><td>Make the history cover the cycles an algorithm needs; leave the step empty to follow the query step.</td></tr>
 <tr><td>Most missing data (30%), least history (80%)</td><td>The floor of data quality: with too much missing or too little history the run degrades.</td><td>Relax them for a flaky source rather than switching the check off.</td></tr>
 <tr><td>Time zone</td><td>The periods, the effective time of triggers and the analysis by the hour on the dashboard follow it; Asia/Shanghai by default.</td><td>An IANA zone name.</td></tr>
@@ -64,12 +65,43 @@
 <tr><td>Recovery cycles (2)</td><td>After a degraded run, this many healthy cycles in a row end it.</td><td>Avoids flapping at the edge of a fault.</td></tr>
 </tbody></table>
 <p>How the limits apply in turn is under <a href="scaling.html#protection">Admission and scaling</a>.</p>
-<div data-screenshot="form-bounds">Replica bounds: the least and most replicas, what the setting comes to, and the order the limits apply in.</div>
-<div data-screenshot="form-pace">Scaling protection: steps, cooldowns, time window limits and the least change; the lines below put the figures of both directions in words.</div>
+<div data-screenshot="form-bounds">Replica bounds: the least and most replicas, and what the setting comes to.</div>
+<div data-screenshot="form-pace">Scaling protection: steps, cooldowns, time window limits and the least change. What they do together and the order the limits apply to the replicas are in the "?" beside the title; the "?" beside each field explains that field.</div>
+<h2 id="state">Running state, degradation and the basis of a decision</h2>
+<p>The "Running state" of the module list is the first of these that holds, in this order:</p>
+<table><thead><tr><th>State</th><th>When</th></tr></thead><tbody>
+<tr><td>Disabled</td><td>The module is disabled: nothing is collected, calculated or applied.</td></tr>
+<tr><td>Observing</td><td>The run mode is Observe only: history is collected and no recommendation is made.</td></tr>
+<tr><td>Calculation failing</td><td>The newest cycles failed in a row; the status window says how many and the latest error.</td></tr>
+<tr><td>Waiting for the first calculation</td><td>The module is on and has no recommendation yet.</td></tr>
+<tr><td>Expired</td><td>The newest recommendation is past its validity; the operator and admission no longer use it.</td></tr>
+<tr><td>Degraded</td><td>The newest recommendation could not take a figure from the way that decides, and used a safe one (fallback default, the workload's own value, the OOM floor or the last result). The figures stand beside the state.</td></tr>
+<tr><td>No decision mode</td><td>No way of deciding is switched on.</td></tr>
+<tr><td>Normal</td><td>The newest recommendation is valid, every figure came from the way that decides, and no recent cycle failed.</td></tr>
+</tbody></table>
+<p>Only a figure the forecast decides asks for a prediction: a module decided by a strategy, or by nothing, is not degraded for having none.</p>
+<p>Click the state, the decision mode or "Status" in the operate column to open the status window. Its content follows the way the module decides now:</p>
+<table><thead><tr><th>Part</th><th>Content</th></tr></thead><tbody>
+<tr><td>State and why</td><td>The state, decision mode, run mode, version of the recommendation, when it was calculated and how long it holds, and why the module is in that state.</td></tr>
+<tr><td>Degradation</td><td>A row per degraded figure: the <strong>reason</strong>, the <strong>condition that triggered it</strong> and the value <strong>in use</strong> with its source; below, since when, how many healthy cycles have passed and how many end it.</td></tr>
+<tr><td>Basis of the decision</td><td>The fields of the decision mode, see the next table.</td></tr>
+<tr><td>Replicas: current and target</td><td>The current and ready count, the target, the difference, a worked line, the scaling protection and what the run mode allows, and the latest operation of the operator.</td></tr>
+<tr><td>Resources and resource class</td><td>The recommended CPU and memory Requests with their source, and what the <a href="node-pools.html#class">resource class</a> was evaluated from.</td></tr>
+</tbody></table>
+<table><thead><tr><th>Decision mode</th><th>Fields of the basis</th><th>Worked example</th></tr></thead><tbody>
+<tr><td>Forecast mode</td><td>Deciding algorithm and score, prediction method, forecast peaks, coefficients (headroom, capacity reserve, safe requests of a Pod), replicas each resource needs.</td><td>Forecast CPU peak / what a Pod carries → a count, a margin for the forecast error added, held within the least and most replicas.</td></tr>
+<tr><td>Recommendation mode</td><td>Basis and statistics window, time of the calculation, CPU and memory use of a Pod at P90 / P95 / P99, CPU and memory Requests (now → recommended), formulas.</td><td>At P95: 4.679 cores / (1 core per Pod x 85%) = 5.50, rounded up 6; memory 4.38, rounded up 5; the larger, 6, within the module's 1 to 30.</td></tr>
+<tr><td>Time period strategy</td><td>Each period with the replicas and resources it gives, and whether it is in force, not due or disabled.</td><td>Period "evening peak" in force: at least 14.</td></tr>
+<tr><td>Metric trigger strategy</td><td>For each rule the metric over its stretch, the threshold, fired or not.</td><td>6 before, the rule gives 8; with nothing fired the count is kept.</td></tr>
+<tr><td>Fixed replicas strategy</td><td>The fixed count.</td><td>Fixed at 3.</td></tr>
+</tbody></table>
+<div data-screenshot="module-report">Status window (recommendation mode, normal): the fields and formulas of the basis, how the target stands to the current replicas, the scaling protection and the resource class.</div>
+<div data-screenshot="module-report-degraded">Status window (degraded): the reason, trigger condition and value in use of every degraded figure, since when, and what ends it.</div>
+<p>Common reasons: a metric with no history or stale data, too little history, an algorithm that failed or timed out, no eligible algorithm, no metric used for forecasting, a score below the least, no usable or certain result of the recommendation mode, and the observation after data returns. The window states each trigger condition with its figures (for example the validity a prediction is past).</p>
 <h2 id="run-mode">Run mode</h2>
 <table><thead><tr><th>Mode</th><th>Resource advice</th><th>Requests / Limits and node pool</th><th>Replicas</th></tr></thead><tbody>
 <tr><td>Observe only</td><td>None</td><td>Not changed</td><td>Not changed</td></tr>
-<tr><td>Recommend only</td><td>The recommended CPU, memory, replicas and node pool, shown only</td><td>Not changed</td><td>Not changed</td></tr>
+<tr><td>Show only</td><td>The recommended CPU, memory, replicas and node pool, shown only</td><td>Not changed</td><td>Not changed</td></tr>
 <tr><td>Admission</td><td>The same</td><td>When a workload is created or updated, admission (Kyverno) sets the Requests / Limits and the Node Selector of the node pool from the recommendation</td><td>Not changed</td></tr>
 <tr><td>Auto</td><td>The same</td><td>Besides admission, an operator started with <code>--adjust-pod-spec</code> writes them on the workload (which rolls its Pods)</td><td>The operator adjusts them from the recommendation</td></tr>
 </tbody></table>
@@ -77,13 +109,13 @@
 <h2 id="strategies">Decision modes and strategies</h2>
 <p>The forecast, the recommendation mode and the three strategies (time periods, metric triggers, fixed replicas) are used one at a time, and each shows only its own parameters; see <a href="strategies.html">Decision modes and strategies</a>.</p>
 <h2 id="node-pool">Resource class and node pool</h2>
-<p><strong>Resource class</strong> is automatic, CPU-intensive or memory-intensive. Automatic judges the recommended Pod: memory per core (GiB) at or above the system parameter <code>analysis.node_memory_heavy_gib_per_core</code> (4 by default) is memory-intensive. The module list of the resource dashboard shows it beside the name.</p>
-<p>With <strong>Node pool recommendation</strong> on, the recommendation names a pool of that class; the pools are configured under "Node pools", see <a href="node-pools.html">Node pools</a>.</p>
+<p><strong>Resource class</strong> is automatic, CPU-intensive or memory-intensive. Automatic evaluates the P95 of the use measured of one Pod: memory per core (GiB) at or above the system parameter <code>analysis.node_memory_heavy_gib_per_core</code> (4 by default) is memory-intensive; the form shows the evaluation and what it comes from. The module list, the resource dashboard and the node pool recommendation show that same result, see <a href="node-pools.html#class">Resource class</a>.</p>
+<p>With <strong>Node pool recommendation</strong> on, the recommendation names a pool of the same type as the class; the pools are configured under "Node pools", see <a href="node-pools.html#recommend">How a pool is recommended</a>.</p>
 <div data-screenshot="form-nodepool">Resource class and node pool: the line below says, for the current run mode, whether the workload is really moved to the recommended pool.</div>
 <h2 id="example">Example: a Deployment of 12 replicas</h2>
 <p>Pod Requests of 4 cores and 6 GiB, Limits of 8 cores and 16 GiB. Goal: observe first, then tighten step by step.</p>
 <table><thead><tr><th>Step</th><th>Setting</th><th>What the resource dashboard shows</th></tr></thead><tbody>
-<tr><td>1</td><td>Mode Recommend; the other coefficients follow the system.</td><td>Ways 1 and 2 give advice; the coefficients in the basis are the system ones.</td></tr>
+<tr><td>1</td><td>Run mode Show only; the other coefficients follow the system.</td><td>Ways 1 and 2 give advice; the coefficients in the basis are the system ones.</td></tr>
 <tr><td>2</td><td>Least replicas 4, most 20, scale-in at most 1 per action.</td><td>With 9 recommended and 12 now, "recommended replicas" is 9 and "this action reaches" is 11.</td></tr>
 <tr><td>3</td><td>Memory Limits coefficient 1.3.</td><td>Recommended Limits = max(recommended Requests, P99 x 1.3); the Limits formula in the basis follows.</td></tr>
 <tr><td>4</td><td>Add a period if needed: at least 8 replicas on weekdays 09:00-18:00.</td><td>The busy hours of "The normal and the busy hours" can guide the period.</td></tr>

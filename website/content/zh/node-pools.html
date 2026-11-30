@@ -1,25 +1,39 @@
 <h2 id="what">节点池是什么</h2>
-<p>节点池是一组同样规格的 Kubernetes 节点：用 Node Selector 标签区分，写明单个节点能给 Pod 的 CPU、内存（GPU 节点还有卡数）和用途。平台按模块单个 Pod 的 CPU、内存推荐最合适的节点池，和 CPU、内存、副本数的推荐一起展示；要不要真的把工作负载调过去，由模块的运行模式决定（见<a href="module-settings.html#run-mode">运行模式</a>）。</p>
-<div data-screenshot="nodepool-list">节点池管理：每个池子的类型、Node Selector 标签、单个节点的规格和状态。这里是三个演示用的池子。</div>
+<p>节点池是一组 Kubernetes 节点，分 <strong>CPU 密集型</strong>和<strong>内存密集型</strong>两类，用节点标签说明是哪些节点。平台按模块的资源类型推荐一个同类节点池，和 CPU、内存、副本数的推荐一起展示；要不要真的把工作负载调过去，由模块的运行模式决定（见<a href="module-settings.html#run-mode">运行模式</a>）。</p>
+<div data-screenshot="nodepool-list">节点池管理：每个节点池的类型、Node Selector、节点标签和状态。这里是演示用的节点池；“未分类”的两个是还没选类型的旧节点池，处于禁用状态。</div>
 <h2 id="config">怎么配置</h2>
 <p>一级菜单“节点池管理”，新增或编辑一个节点池：</p>
 <table><thead><tr><th>配置项</th><th>含义</th><th>怎么配</th></tr></thead><tbody>
-<tr><td>名称</td><td>在同一个集群里不重复。</td><td>写出规格，例如 <code>memory-4c32g</code>。</td></tr>
-<tr><td>类型</td><td>CPU 密集型、内存密集型、GPU、通用。</td><td>按节点的核数和内存比选：8 核 16 GiB 是 CPU 型，4 核 32 GiB 是内存型，带 GPU 的是 GPU 型。</td></tr>
-<tr><td>Node Selector 标签</td><td>选中这个池子里节点的标签，可以写多个。</td><td>和节点上的标签一致，例如 <code>pool = memory-4c32g</code>。</td></tr>
-<tr><td>单个节点的规格</td><td>一个节点能给 Pod 的 CPU 和内存（节点的 allocatable，不是整机规格）；GPU 池还要填每个节点的卡数。</td><td>启用的池子必须填：没有规格就没法算一个节点放几个 Pod。</td></tr>
-<tr><td>集群</td><td>池子所在的集群；留空表示每个集群里都有这样标签的节点。</td><td>多集群且各自池子不同才填。</td></tr>
-<tr><td>优先级</td><td>两个池子同样合适时，数字大的先推荐。</td><td>一般不用填。</td></tr>
+<tr><td>节点池名称</td><td>不能重复。</td><td>写出用途，例如 <code>highmem</code>。</td></tr>
+<tr><td>节点池类型</td><td>CPU 密集型或内存密集型。节点池只接收同类的模块。</td><td>按这组节点适合哪类负载选。</td></tr>
+<tr><td>Node Selector</td><td>调到这个节点池时写到 Pod 上的标签，至少一个。</td><td>和节点上的标签一致，例如 <code>pool = highmem</code>。</td></tr>
+<tr><td>节点标签</td><td>这个节点池里的节点带有的标签，平台用它在 Operator 上报的节点里找出本池节点。</td><td>例如 <code>node-type = highmem</code>；不填时按 Node Selector 查找。</td></tr>
+<tr><td>启用 / 禁用</td><td>只推荐启用的节点池。</td><td>新增时默认启用。</td></tr>
 </tbody></table>
-<div data-screenshot="nodepool-form">新增节点池：名称、类型、Node Selector 标签、单个节点的规格。</div>
+<div data-screenshot="nodepool-form">编辑节点池：名称、类型、Node Selector、节点标签和启用状态。</div>
+<p>从旧版本升级时，原来的通用型和 GPU 型节点池显示为“未分类”并被禁用，选择类型后才能启用。平台数据库要先执行 <code>--migration</code>。</p>
+<h2 id="class">资源类型</h2>
+<p>每个模块只有一个资源类型评估，模块列表、资源大盘、模块资源分析、推荐记录和节点池推荐显示的都是它：</p>
+<ol>
+<li>模块里指定了资源类型时，用指定的值。</li>
+<li>没有指定时，取模块最近一次计算里<strong>单个 Pod 实际用量的 P95</strong>：内存（GiB）÷ CPU（核）达到系统参数 <code>analysis.node_memory_heavy_gib_per_core</code>（默认 4）为内存密集型，低于它是 CPU 密集型。</li>
+<li>还没有这样的计算结果时（例如新建或禁用的模块）显示“未评估”，也不推荐节点池。</li>
+</ol>
+<p>例如单个 Pod 的 P95 是 1.222 核、1.91 GiB，每核 1.6 GiB，是 CPU 密集型；0.5 核、4 GiB 是每核 8 GiB，是内存密集型。评估依据的是实际用量，不是 Pod 申请的 Requests。</p>
 <h2 id="recommend">怎么推荐</h2>
-<p>在模块里启用“节点池推荐”。每次生成推荐时先确定模块的资源类型（模块指定，或按推荐的单个 Pod 自动识别），只在同一类型的启用节点池里选：对每个池子算一个节点放得下几个这样的 Pod、放满后 CPU 和内存各用掉多少，两项利用率平均数最高的就是推荐的池子，相同时看优先级，再看节点小的。同类池子一个都放不下时选通用型池子，并在理由里写明。</p>
-<ul><li>200m CPU、4 GiB 内存的 Pod 每核 20 GiB，是内存密集型，只在内存密集型池子里选：4 核 32 GiB 的节点放 8 个，内存用满，CPU 用 40%。</li><li>2 核、3 GiB 的 Pod 每核 1.5 GiB，是 CPU 密集型：8 核 16 GiB 的节点放 4 个，CPU 用满，内存用 75%。</li><li>要 GPU 的 Pod 只会被推荐到 GPU 池，不要 GPU 的 Pod 不会被推荐到 GPU 池。</li><li>一个节点放不下的 Pod、没启用的池子、别的集群的池子都不参与。</li></ul>
-<div data-screenshot="rec-list">资源推荐：CPU、内存、副本数旁边是推荐的节点池；详情里写出这个池子为什么合适，以及其他池子的比较。</div>
+<p>在模块里启用“节点池推荐”。每次生成推荐时：</p>
+<ol>
+<li>确定模块的资源类型。</li>
+<li>只看这一类型的启用节点池。</li>
+<li>模块所在集群上报了节点标签时，在上报的节点里数每个节点池有几个节点（带齐它的节点标签），一个也没有的节点池不推荐。</li>
+<li>节点数最多的胜出，相同时按名称顺序。集群没有上报节点标签时（没有 Operator 或版本较旧）不按节点过滤，按名称顺序取第一个。</li>
+</ol>
+<p>例如内存密集型模块有两个可选节点池：<code>highmem</code> 在本集群有 3 个节点，另一个只有 1 个，推荐 <code>highmem</code>。推荐不出时写明原因：资源类型未评估、没有启用的同类节点池、集群里没有节点带这类节点池的标签，或 Pod 申请了 GPU（节点池只分 CPU、内存两类，这样的工作负载留在原处）。</p>
+<div data-screenshot="rec-list">资源推荐：CPU、内存、副本数旁边是推荐的节点池；决策说明里写出为什么是它。</div>
 <h2 id="apply">推荐了会怎么样</h2>
 <table><thead><tr><th>运行模式</th><th>节点池</th></tr></thead><tbody>
 <tr><td>仅观察</td><td>没有推荐，也就没有节点池。</td></tr>
-<tr><td>仅推荐</td><td>只展示。</td></tr>
+<tr><td>仅展示</td><td>只展示。</td></tr>
 <tr><td>准入</td><td>工作负载创建或更新时，准入的回答里带着池子的 Node Selector，Kyverno 策略把它加到 Pod 上；池子的标签是每次回答时现读的，改了标签下一个 Pod 就用新的。</td></tr>
 <tr><td>自动</td><td>同准入；Operator 以 <code>--adjust-pod-spec</code> 启动时，还会把 Node Selector 写到工作负载的 Pod 模板上，同时去掉别的池子的标签，会滚动更新 Pod。默认的 Operator 角色没有改工作负载的权限，要用 Helm 的 <code>adjustPodSpec.enabled</code> 或 <code>deploy/operator/rbac/role-pod-spec.yaml</code> 额外授权。</td></tr>
 </tbody></table>

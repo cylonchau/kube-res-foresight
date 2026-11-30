@@ -2,8 +2,8 @@
 <p>登录页没有“来源”选项，平台按用户名在本地库里的情况决定：</p>
 <table><thead><tr><th>情况</th><th>处理</th></tr></thead><tbody>
 <tr><td>本地库有这个用户名，来源是本地</td><td>只校验本地密码，不访问目录。<code>admin</code> 因此在目录不可用时仍能登录。</td></tr>
-<tr><td>本地库有，来源是 LDAP</td><td>只向目录校验密码。</td></tr>
-<tr><td>本地库没有，LDAP 已启用</td><td>向目录认证；通过后按角色映射得出角色，并自动创建 LDAP 用户。</td></tr>
+<tr><td>本地库有，来源是 LDAP</td><td>向目录校验密码；角色用账号在平台里现有的角色。</td></tr>
+<tr><td>本地库没有，LDAP 已启用</td><td>首次登录：向目录认证；通过后按角色映射和默认角色得出角色，并自动创建 LDAP 用户。</td></tr>
 <tr><td>本地库没有，LDAP 未启用</td><td>登录失败。</td></tr></tbody></table>
 <p>目录里与本地账号同名的用户不会接管本地账号。LDAP 用户在本地的密码是随机值，无法用于本地登录，也不能在个人中心修改密码，请在目录中修改。用户列表和个人中心会显示账号来源。</p>
 <h2 id="params">参数</h2>
@@ -20,7 +20,7 @@
 <tr><td><code>ldap.group_base_dn</code> / <code>ldap.group_filter</code></td><td>不使用 memberOf 时，到组条目里查成员：过滤器里 <code>%s</code> 是用户 DN，<code>%u</code> 是登录名，如 <code>(member=%s)</code>。两项要一起有或一起空：设置其中一项而另一项为空时会自动补上常用值，清空其中一项会一起清空。</td></tr>
 <tr><td><code>ldap.group_name_attr</code></td><td>组条目里作为组名的属性，默认 <code>cn</code>。</td></tr>
 <tr><td><code>ldap.group_role_mappings</code></td><td>组到角色的映射，见下节。</td></tr>
-<tr><td><code>ldap.default_role_code</code></td><td>不在任何映射组里的用户使用的角色。留空则这些用户无法登录。</td></tr>
+<tr><td><code>ldap.default_role_code</code></td><td>不在任何映射组里的用户首次登录时授予的角色。留空则这些用户无法首次登录。</td></tr>
 <tr><td><code>ldap.timeout_seconds</code></td><td>连接和查询超时，1 到 120 秒。</td></tr>
 <tr><td><code>ldap.enabled</code></td><td>是否启用目录登录。</td></tr></tbody></table>
 <p>启用时平台会校验整套配置并连接目录检查一次，不通过就拒绝启用并说明原因，所以请把 <code>ldap.enabled</code> 放在最后设置。</p>
@@ -39,7 +39,15 @@ ou=sre,ou=平台组,dc=example,dc=com=ADMIN</code></pre>
 <li>右边是角色的<strong>编码</strong>，在“授权管理 → 角色”里查看。角色必须存在并已启用。</li>
 <li>程序按最后一个 <code>=</code> 切分，所以完整 DN 的写法可以直接用。一个组可以写多行授予多个角色。用户属于多个组时取角色的并集。</li>
 <li>以 <code>#</code> 开头的行是注释，空行忽略。格式不对或重复的行在保存时被拒绝。</li></ul>
-<p>用户不在任何映射组里时使用 <code>ldap.default_role_code</code>；两者都没有就拒绝登录。已存在的 LDAP 用户如果失去所有角色，会被停用并结束其会话。</p>
+<p>用户不在任何映射组里时使用 <code>ldap.default_role_code</code>（在系统参数页从角色列表里选）；两者都没有时拒绝首次登录。</p>
+<h2 id="first-sign-in">首次登录授权与之后的权限管理</h2>
+<table><thead><tr><th>时机</th><th>角色从哪里来</th></tr></thead><tbody>
+<tr><td>首次登录（平台里还没有这个账号）</td><td>按角色映射授予；不在任何映射组时授予默认角色。</td></tr>
+<tr><td>之后每次登录、目录同步</td><td>只刷新显示名、邮箱、电话，<strong>不改角色</strong>。管理员在“授权管理 → 用户”里增删角色，下次登录照新的权限执行；把角色全部撤掉的账号也不会被默认角色补回来。</td></tr></tbody></table>
+<ul>
+<li>改默认角色或映射只影响之后首次登录的用户；已有用户要调整，在用户管理里改。</li>
+<li>仍被默认角色或某条映射引用的角色不能删除；改它的编码时，系统参数里的引用跟着改。</li>
+<li>一个已有账号在平台里没有任何角色、按映射和默认角色现在也得不到角色时，会被禁用并结束会话。</li></ul>
 <h2 id="reuse">沿用已有的 LDAP 配置</h2>
 <p>公司里其他系统（Wiki、代码仓库、监控、CI 等）通常已经接入了同一个目录，它们的 LDAP 设置里已有这里需要的信息。照下表把已有的值填到对应参数即可：</p>
 <table><thead><tr><th>已有的信息</th><th>填到</th></tr></thead><tbody>
@@ -80,7 +88,7 @@ member: uid=alice,ou=people,dc=example,dc=com</code></pre>
 <tr><td><code>ldap.group_name_attr</code></td><td><code>cn</code>（默认）</td><td>组条目里作为组名的属性。</td></tr>
 <tr><td><code>ldap.group_role_mappings</code></td><td><pre><code>sre=ADMIN
 dev=VIEWER</code></pre></td><td>每行 <code>组=角色编码</code>。</td></tr>
-<tr><td><code>ldap.default_role_code</code></td><td>留空</td><td>不在映射组里的人无法登录。想让他们以只读登录，填一个只读角色的编码。</td></tr>
+<tr><td><code>ldap.default_role_code</code></td><td>留空</td><td>不在映射组里的人无法首次登录。想让他们以只读登录，填一个只读角色的编码。</td></tr>
 <tr><td><code>ldap.enabled</code></td><td><code>true</code></td><td>最后设置：启用时平台会校验整套配置并连一次目录。</td></tr></tbody></table>
 <p><strong>alice 登录时发生了什么：</strong></p>
 <ol>
@@ -89,7 +97,7 @@ dev=VIEWER</code></pre></td><td>每行 <code>组=角色编码</code>。</td></tr
 <li>用这个 DN 和 alice 输入的密码再登录一次。<strong>密码只由目录校验</strong>，平台不保存也不比较。</li>
 <li>读取 <code>cn</code> 和 <code>mail</code>，得到显示名 Alice Zhang 和邮箱。</li>
 <li>取组：在 <code>ou=groups,…</code> 下用 <code>(member=uid=alice,ou=people,dc=example,dc=com)</code> 搜索，找到组 <code>cn=sre</code>，组名是 <code>sre</code>。</li>
-<li>按角色映射 <code>sre=ADMIN</code>，alice 得到 <code>ADMIN</code> 角色；本地库里没有 alice，所以自动创建一个来源为 LDAP 的用户并登录。</li></ol>
+<li>按角色映射 <code>sre=ADMIN</code>，alice 得到 <code>ADMIN</code> 角色；本地库里没有 alice，所以自动创建一个来源为 LDAP 的用户并登录。以后 alice 登录只校验密码、刷新显示名和邮箱，角色以平台里的设置为准。</li></ol>
 <h3>示例二：Active Directory，直接读 memberOf</h3>
 <table><thead><tr><th>参数</th><th>值</th></tr></thead><tbody>
 <tr><td><code>ldap.url</code></td><td><code>ldaps://ad.example.com:636</code></td></tr>
@@ -107,8 +115,8 @@ CN=Platform-Readers,OU=Groups,DC=example,DC=com=VIEWER</code></pre></td></tr></t
 <li>服务账号能搜到用户：用任何 LDAP 客户端以它登录，对 <code>user_base_dn</code> 用同样的过滤器查一个已知用户，应当恰好返回一条。</li>
 <li>角色编码存在且已启用：映射右边的编码要和“授权管理 → 角色”里的一致。</li>
 <li>先试普通用户再试管理员：确认映射的角色不会把不该有的权限给了整个组。</li></ul>
-<h2 id="sync">同步与停用</h2>
-<p>目录里被删除、被禁用或不再属于任何映射组的用户，会在同步时被停用并结束会话；目录重新启用的用户会恢复，被管理员手动停用的除外。目录不可达时不会改动任何账号，避免一次故障把所有人锁在外面。</p>
+<h2 id="sync">同步与禁用</h2>
+<p>目录里被删除或被禁用的用户，会在同步时被禁用并结束会话；平台里没有任何角色、按映射和默认角色也得不到角色的账号同样处理。仍有平台角色的账号不会因为换了目录组而被禁用或改角色。目录重新启用的用户会恢复，被管理员手动禁用的除外。目录不可达时不会改动任何账号，避免一次故障把所有人锁在外面。</p>
 <h2 id="troubleshoot">排查</h2>
 <table><thead><tr><th>现象</th><th>检查</th></tr></thead><tbody>
 <tr><td>无法启用，提示目录检查失败</td><td>地址和端口、证书（自签名需要 CA 或暂时跳过校验）、服务账号和密码、网络是否通。</td></tr>

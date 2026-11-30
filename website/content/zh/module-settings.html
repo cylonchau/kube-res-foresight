@@ -1,7 +1,7 @@
 <h2 id="where">配置在哪里，怎么看生效值</h2>
 <p>在“模块管理 &gt; 模块列表”里新建或编辑模块。编辑页分四组：<strong>基础配置</strong>、<strong>计算参数</strong>、<strong>扩缩容保护与降级</strong>、<strong>模块策略</strong>；运行模式在基础信息里选。模块列表的操作栏有“参数”按钮，不进入编辑页就能按分组看到每项参数当前的生效值、单位、来源（本模块、系统设置或未设置）和含义。</p>
 <p>本页的图片取自用模拟数据搭建的演示环境（三个模块、一个模拟的 Prometheus 和 Operator 上报），数字只用来说明界面，不代表任何真实负载。</p>
-<div data-screenshot="module-list">模块列表：每个模块一行，“决策方式”一列写明现在由什么决定副本数和资源；操作栏有编辑、删除、克隆、需求和参数。</div>
+<div data-screenshot="module-list">模块列表：每个模块一行，列出资源类型、决策方式、运行状态（降级时写出是哪几项）、副本数（当前 → 目标）和运行模式；操作栏有编辑、删除、运行详情、克隆、需求和参数。</div>
 <div data-screenshot="module-params">“参数”窗口：按分组列出每项参数的当前生效值、来源（本模块、系统设置或未设置）和含义，只读。</div>
 <p>大多数计算系数填 0 表示“跟随系统设置”（系统管理 &gt; 系统设置 &gt; 资源分析与推荐）。需要整体调整时改系统设置，某个模块要特殊对待时才在模块里单独填。</p>
 <h2 id="quick-start">一次配置的顺序</h2>
@@ -10,7 +10,7 @@
 <table><thead><tr><th>配置项</th><th>含义</th><th>怎么配</th></tr></thead><tbody>
 <tr><td>名称、命名空间、Kind、工作负载</td><td>这个模块管哪个工作负载。命名空间、Kind、名称合起来不能重复。</td><td>Kind 支持 Deployment、StatefulSet、DaemonSet。</td></tr>
 <tr><td>Service、Container</td><td>指标 PromQL 里的 <code>{{service}}</code>、<code>{{container}}</code> 变量，不属于工作负载的身份。</td><td>只有指标模板用到这些变量时才填。</td></tr>
-<tr><td>运行模式</td><td>仅观察、仅推荐、准入、自动，各自能对集群做什么见下面“运行模式”；每种模式旁有问号说明。</td><td>准入与自动还要全局开关打开，默认关闭。</td></tr>
+<tr><td>运行模式</td><td>仅观察、仅展示、准入、自动，各自能对集群做什么见下面“运行模式”；每种模式旁有问号说明。</td><td>准入与自动还要全局开关打开，默认关闭。</td></tr>
 <tr><td>历史范围（默认 720 小时）、预测提前量（15 分钟）、采样步长、训练窗口步数、最少数据点、最大补点步数（3）</td><td>预测用的数据与周期。资源大盘不用它们。</td><td>历史范围至少覆盖算法需要的周期数；步长留空沿用指标查询的步长。</td></tr>
 <tr><td>最大缺失比例（30%）、最少历史占比（80%）</td><td>数据质量底线：缺得太多或历史太短，这一轮降级。</td><td>数据源经常抖动时适当放宽，而不是关掉检查。</td></tr>
 <tr><td>时区</td><td>时间周期、指标触发的生效时间和大盘按小时的分析都按它算，默认 Asia/Shanghai。</td><td>写 IANA 时区名。</td></tr>
@@ -29,7 +29,7 @@
 </tbody></table>
 <div data-screenshot="form-capacity">计算参数里的“容量与副本”。</div>
 <h2 id="coefficients">计算参数：两种模式各自的系数</h2>
-<p>编辑页只显示启用中方式的系数：算法预测启用时是“预测模式计算系数”（容量保留系数、推荐值系数、缺口上限）；推荐模式启用时是“推荐模式计算系数”，前两项是<strong>计算口径</strong>（MAX、P90、P95、P99）和<strong>统计时间窗口</strong>（跟随系统，或最近 1、7、15、30 天），见<a href="strategies.html#recommend">推荐模式</a>，其余如下表。资源大盘分析这个模块时也用推荐模式的系数。</p>
+<p>编辑页只显示启用中方式的系数：预测模式启用时是“预测模式计算系数”（容量保留系数、推荐值系数、缺口上限）；推荐模式启用时是“推荐模式计算系数”，前两项是<strong>计算口径</strong>（MAX、P90、P95、P99）和<strong>统计时间窗口</strong>（跟随系统，或最近 1、7、15、30 天），见<a href="strategies.html#recommend">推荐模式</a>，其余如下表。资源大盘分析这个模块时也用推荐模式的系数。</p>
 <p>下面是大盘推荐 Requests、Limits 和副本数的全部系数。模块填 0 跟随系统设置，括号里是系统默认。</p>
 <table><thead><tr><th>配置项</th><th>含义</th><th>怎么配</th></tr></thead><tbody>
 <tr><td>P90、P95、P99 目标占比（80%、85%、110%）</td><td>推荐后这个百分位的使用量占 Requests 的比例，推荐 Requests = 使用量 ÷ 它。</td><td>占比越小推荐越大。P99 可以大于 100%：短时超出 Requests 由 Limits 承担。</td></tr>
@@ -65,28 +65,59 @@
 <tr><td>恢复观察周期数（2）</td><td>降级恢复后要连续健康这么多个周期才解除。</td><td>避免在异常边缘频繁切换。</td></tr>
 </tbody></table>
 <p>限制怎样依次生效见<a href="scaling.html#protection">准入与伸缩</a>。</p>
-<div data-screenshot="form-bounds">副本边界：最小、最大副本数，下面写出当前设置的结果和各项限制的生效顺序。</div>
-<div data-screenshot="form-pace">扩缩容保护：步长、冷却、时间窗口限额和最小调整量，下面几行按填写的值写出两个方向的限制。</div>
+<div data-screenshot="form-bounds">副本边界：最小、最大副本数，下面写出当前设置的结果。</div>
+<div data-screenshot="form-pace">扩缩容保护：步长、冷却、时间窗口限额和最小调整量。整体说明和副本数的生效顺序收在标题旁的“?”里，每一项旁的“?”说明它自己。</div>
+<h2 id="state">运行状态、降级原因与决策依据</h2>
+<p>模块列表的“运行状态”按下面的顺序判断，显示第一个符合的状态：</p>
+<table><thead><tr><th>状态</th><th>什么时候是它</th></tr></thead><tbody>
+<tr><td>已禁用</td><td>模块已禁用：不采集、不计算、不执行。</td></tr>
+<tr><td>仅观察</td><td>运行模式是仅观察：只采集历史，不产生推荐。</td></tr>
+<tr><td>计算失败</td><td>最近的计算周期连续失败；运行详情写出次数和最近一次错误。</td></tr>
+<tr><td>等待首次计算</td><td>模块已启用，还没有产生过推荐。</td></tr>
+<tr><td>结果过期</td><td>最新推荐超过有效期，Operator 和准入不再使用它。</td></tr>
+<tr><td>降级中</td><td>最新推荐里有项目没有按决策方式取到，改用了安全值（降级默认值、工作负载原值、OOM 保护下限或上一次结果）。状态旁写出是哪几项。</td></tr>
+<tr><td>未启用决策</td><td>没有启用任何决策方式。</td></tr>
+<tr><td>运行正常</td><td>最新推荐在有效期内，各项按决策方式取得，最近的计算没有失败。</td></tr>
+</tbody></table>
+<p>只有由预测决定的项目才要求预测结果：由策略决定、或没有启用决策的模块，不会因为没有预测而算作降级。</p>
+<p>点状态、“决策方式”或操作栏的“运行详情”打开运行详情，内容跟着模块现在启用的方式走：</p>
+<table><thead><tr><th>部分</th><th>内容</th></tr></thead><tbody>
+<tr><td>状态与依据</td><td>状态、决策方式、运行模式、推荐的版本、计算时间和有效期，以及为什么是这个状态。</td></tr>
+<tr><td>降级明细</td><td>每个降级项目一行：<strong>原因</strong>、<strong>触发条件</strong>、<strong>当前使用</strong>的值和它的来源；下面写本次降级从什么时候开始、已连续健康几个周期、满几个周期解除。</td></tr>
+<tr><td>决策依据</td><td>按决策方式列字段，见下表。</td></tr>
+<tr><td>副本数：当前与目标</td><td>当前个数和就绪个数、目标个数、差几个、一句计算示例、扩缩容保护和运行模式对它的限制，以及 Operator 最近一次操作。</td></tr>
+<tr><td>资源与资源类型</td><td>推荐的 CPU、内存 Requests 和来源，以及<a href="node-pools.html#class">资源类型</a>的评估依据。</td></tr>
+</tbody></table>
+<table><thead><tr><th>决策方式</th><th>决策依据里的字段</th><th>计算示例</th></tr></thead><tbody>
+<tr><td>预测模式</td><td>决定算法与评分、预测方式、预测峰值、系数（余量、容量保留、单 Pod 安全请求量）、按各资源需要的副本数。</td><td>预测 CPU 峰值 ÷ 单 Pod 可承载 → 个数，按预测误差再加余量，落在最小、最大副本数内。</td></tr>
+<tr><td>推荐模式</td><td>计算口径与统计窗口、计算时间、单 Pod CPU 和内存用量 P90 / P95 / P99、CPU 与内存 Requests（现在 → 推荐）、公式。</td><td>按 P95 口径：4.679 核 ÷（单 Pod 1 核 × 85%）= 5.50，进一得 6；内存 4.38，进一得 5；取较大者 6 个，模块范围 1～30 内。</td></tr>
+<tr><td>时间周期策略</td><td>每个时间段的名称、给出的副本数和资源，以及生效中、未到时间或已禁用。</td><td>时间段“晚高峰”生效，至少 14 个。</td></tr>
+<tr><td>指标触发策略</td><td>每条规则最近一段时间的指标值、阈值，已触发还是未触发。</td><td>触发前 6 个，按规则得到 8 个；没有触发时保持当前个数。</td></tr>
+<tr><td>固定副本数策略</td><td>固定副本数。</td><td>固定副本数 3 个。</td></tr>
+</tbody></table>
+<div data-screenshot="module-report">运行详情（推荐模式、运行正常）：决策依据的字段和公式、当前与目标副本数的计算、扩缩容保护和资源类型。</div>
+<div data-screenshot="module-report-degraded">运行详情（降级中）：每个降级项目的原因、触发条件和当前使用的值，以及本次降级开始的时间和解除条件。</div>
+<p>常见降级原因：指标没有历史数据或数据过旧、历史数据不足、预测算法运行失败或超时、没有符合条件的算法、没有用于预测的指标、评分过低、推荐模式没有可用或确定的计算结果、数据恢复后的观察期。每种原因的触发条件在窗口里写明具体数值（例如预测超过多少有效期）。</p>
 <h2 id="run-mode">运行模式</h2>
 <table><thead><tr><th>模式</th><th>资源推荐</th><th>改 Requests / Limits 和节点池</th><th>改副本数</th></tr></thead><tbody>
 <tr><td>仅观察</td><td>不给出推荐</td><td>不改</td><td>不改</td></tr>
-<tr><td>仅推荐</td><td>给出推荐的 CPU、内存、副本数和节点池，只展示</td><td>不改</td><td>不改</td></tr>
+<tr><td>仅展示</td><td>给出推荐的 CPU、内存、副本数和节点池，只展示</td><td>不改</td><td>不改</td></tr>
 <tr><td>准入</td><td>同上</td><td>工作负载创建或更新时，准入（Kyverno）按推荐设置 Requests / Limits 和节点池的 Node Selector</td><td>不改</td></tr>
 <tr><td>自动</td><td>同上</td><td>在准入的基础上，Operator 以 <code>--adjust-pod-spec</code> 启动时也会写到工作负载上（会滚动更新 Pod）</td><td>Operator 按推荐调整</td></tr>
 </tbody></table>
 <p>准入和自动要系统设置里对应的开关打开才生效；模块的任何调整都受它的运行模式约束，运行模式不允许的事平台不会做。</p>
 <h2 id="strategies">决策方式与策略</h2>
-<p>算法预测、推荐模式，以及时间周期、指标触发、固定副本数三种策略，一次只启用一种，每种只显示自己的参数，见<a href="strategies.html">决策方式与策略</a>。</p>
+<p>预测模式、推荐模式，以及时间周期、指标触发、固定副本数三种策略，一次只启用一种，每种只显示自己的参数，见<a href="strategies.html">决策方式与策略</a>。</p>
 <h2 id="node-pool">资源类型与节点池推荐</h2>
-<p><strong>资源类型</strong>可选自动识别、CPU 密集型、内存密集型。自动识别按推荐的单个 Pod 判断：每核内存（GiB）达到系统参数 <code>analysis.node_memory_heavy_gib_per_core</code>（默认 4）为内存密集型。资源大盘的模块列表在名称旁显示它。</p>
-<p><strong>节点池推荐</strong>启用后，推荐按资源类型匹配节点池，节点池在“节点池管理”里配置，见<a href="node-pools.html">节点池管理</a>。</p>
+<p><strong>资源类型</strong>可选自动识别、CPU 密集型、内存密集型。自动识别按单个 Pod 实际用量的 P95 评估，每核内存（GiB）达到系统参数 <code>analysis.node_memory_heavy_gib_per_core</code>（默认 4）为内存密集型；编辑页写出当前评估和依据。模块列表、资源大盘和节点池推荐显示的是同一个结果，见<a href="node-pools.html#class">资源类型</a>。</p>
+<p><strong>节点池推荐</strong>启用后，推荐给出一个与资源类型相同的节点池，节点池在“节点池管理”里配置，见<a href="node-pools.html#recommend">节点池怎么推荐</a>。</p>
 <div data-screenshot="form-nodepool">资源类型与节点池推荐：下面一行按当前运行模式说明会不会真的调到推荐的池子。</div>
 <h2 id="example">示例：一个 12 副本的 Deployment</h2>
 <p>单 Pod Requests 4 核、6 GiB，Limits 8 核、16 GiB。目标：先观察，再逐步收紧。</p>
 <table><thead><tr><th>步骤</th><th>配置</th><th>在资源大盘上看到什么</th></tr></thead><tbody>
-<tr><td>1</td><td>运行模式 Recommend，其余系数跟随系统。</td><td>方案①、方案②给出建议，依据里的系数都是系统值。</td></tr>
+<tr><td>1</td><td>运行模式“仅展示”，其余系数跟随系统。</td><td>方案①、方案②给出建议，依据里的系数都是系统值。</td></tr>
 <tr><td>2</td><td>最小副本数 4、最大副本数 20，缩容单次最多 1 个。</td><td>推荐 9、现在 12 时，“推荐副本数”是 9，“本次动作到”是 11。</td></tr>
 <tr><td>3</td><td>内存 Limits 系数 1.3。</td><td>推荐 Limits = max(推荐 Requests, P99 × 1.3)，依据里的 Limits 公式随之变化。</td></tr>
 <tr><td>4</td><td>需要时再加时间周期：工作日 09:00–18:00 至少 8 个副本。</td><td>常态与高负载时段里的高峰小时可作为设置周期的依据。</td></tr>
-<tr><td>5</td><td>确认效果后再改为 Auto，并打开全局开关。</td><td>Operator 在边界、步长和冷却内调副本。</td></tr>
+<tr><td>5</td><td>确认效果后再改为“自动”，并打开全局开关。</td><td>Operator 在边界、步长和冷却内调副本。</td></tr>
 </tbody></table>
