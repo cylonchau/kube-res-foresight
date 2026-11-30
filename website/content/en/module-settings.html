@@ -1,10 +1,10 @@
 <h2 id="where">Where to configure, and how to read what is in force</h2>
-<p>Create or edit a module under "Module management &gt; Module list". The form has four groups: <strong>Base settings</strong>, <strong>Calculation</strong>, <strong>Safety bounds</strong> and <strong>Module strategies</strong>; the mode is chosen in the basic information. The operate column of the module list has a "Parameters" button: without opening the form it shows, by group, the value in force of every parameter with its unit, its source (this module, a system setting or not set) and its meaning.</p>
+<p>Create or edit a module under "Module management &gt; Module list". The form has four groups: <strong>Base settings</strong>, <strong>Calculation</strong>, <strong>Scaling protection and fallback</strong> and <strong>Module strategies</strong>; the mode is chosen in the basic information. The operate column of the module list has a "Parameters" button: without opening the form it shows, by group, the value in force of every parameter with its unit, its source (this module, a system setting or not set) and its meaning.</p>
 <p>The pictures on this page come from a demonstration environment built with simulated data (three modules, a simulated Prometheus and Operator report); the figures only explain the screens and are not any real load.</p>
 <div data-screenshot="module-params">The "Parameters" window: the value in force of every parameter by group, with its source (this module, a system setting or not set) and its meaning; read only.</div>
 <p>Most calculation coefficients take 0 to mean "follow the system setting" (System management &gt; System settings &gt; Resource analysis and recommendation). Change the system setting to move everything; set a coefficient in a module only when that module needs different treatment.</p>
 <h2 id="quick-start">The order of one configuration</h2>
-<ol><li><strong>Workload and metrics.</strong> Fill in the namespace, kind and name; pick CPU, memory and other metric templates under "Algorithm metrics" and Requests, Limits and other display-only metrics under "Monitoring display metrics". Templates come from the data sources and metric templates of <a href="metrics.html">Metrics and data quality</a>.</li><li><strong>Mode.</strong> Start with Observe or Recommend, check that the resource dashboard can be trusted, and only then consider Admission or Auto.</li><li><strong>Calculation.</strong> Most modules keep the defaults; change a coefficient when there is a definite margin to keep.</li><li><strong>Safety bounds.</strong> At least the least and most replicas; the pace when the speed of actions must be limited.</li><li><strong>Strategies.</strong> Add periods, metric triggers or fixed replicas when needed.</li><li><strong>Back on the resource dashboard</strong>, confirm in the basis that every figure uses the coefficient you set.</li></ol>
+<ol><li><strong>Workload and metrics.</strong> Fill in the namespace, kind and name; pick CPU, memory and other metric templates under "Algorithm metrics" and Requests, Limits and other display-only metrics under "Monitoring display metrics". Templates come from the data sources and metric templates of <a href="metrics.html">Metrics and data quality</a>.</li><li><strong>Mode.</strong> Start with Observe or Recommend, check that the resource dashboard can be trusted, and only then consider Admission or Auto.</li><li><strong>Calculation.</strong> Most modules keep the defaults; change a coefficient when there is a definite margin to keep.</li><li><strong>Scaling protection.</strong> At least the least and most replicas; set the time window limits, steps and cooldowns for the size of the workload.</li><li><strong>Strategies.</strong> Add periods, metric triggers or fixed replicas when needed.</li><li><strong>Back on the resource dashboard</strong>, confirm in the basis that every figure uses the coefficient you set.</li></ol>
 <h2 id="base">Base settings</h2>
 <table><thead><tr><th>Setting</th><th>Meaning</th><th>How to set it</th></tr></thead><tbody>
 <tr><td>Name, namespace, kind, workload</td><td>Which workload the module manages. Namespace, kind and name together are unique.</td><td>Kinds: Deployment, StatefulSet, DaemonSet.</td></tr>
@@ -20,7 +20,7 @@
 <ul><li>A use metric returns either <strong>one Pod</strong> or <strong>the sum of all replicas</strong>; say which in the source ("the query returns one Pod / all replicas"). When a query returns a series for each Pod, the platform says how to join them: <code>sum(...)</code> for all replicas, <code>avg(...)</code> or <code>max(...)</code> for one Pod.</li><li>Requests and Limits are display metrics and do not take part in algorithms. With an Operator report the dashboard uses the Pod template and the metric is only a cross-check.</li><li>OOM, throttling and JVM need their own metrics (OOM count, working set before the kill, CPU throttling, JVM heap); a rule with no metric does not act and the page says what is missing.</li></ul>
 <h2 id="capacity">Calculation: capacity and replicas</h2>
 <table><thead><tr><th>Setting</th><th>Meaning</th><th>Default and how to set it</th></tr></thead><tbody>
-<tr><td>Replica mode, capacity mode</td><td>Whether the replica ceiling is fixed or may rise; whether the capacity of a Pod is written or estimated from history.</td><td>Fixed and manual by default.</td></tr>
+<tr><td>Replica mode</td><td>Fixed capacity formula: replicas by the request rate only; dynamic constraints: throughput, CPU, memory and JVM heap each give a count and the largest wins.</td><td>Fixed capacity formula by default.</td></tr>
 <tr><td>Pod capacity (requests/s)</td><td>Dynamic replicas are worked out from it.</td><td>Fill it in only once verified.</td></tr>
 <tr><td>Pod CPU and memory Requests (module)</td><td>Used by the capacity calculation. The resource dashboard uses the Kubernetes Pod template, not these two.</td><td>Keep them equal to the Requests of the workload.</td></tr>
 <tr><td>Capacity reserve coefficient</td><td>How much of the capacity of a Pod may be used; the recommendation = the need / the coefficient.</td><td>0 reserves nothing; 0.8 keeps 20% free.</td></tr>
@@ -28,7 +28,7 @@
 </tbody></table>
 <div data-screenshot="form-capacity">"Capacity and replicas" under Calculation.</div>
 <h2 id="coefficients">Calculation: the coefficients of each mode</h2>
-<p>The form shows the coefficients of the mode that is on only: with the forecast, "Coefficients of the forecast mode" (capacity reserve, headroom, shortfall cap); with the recommendation mode, "Coefficients of the recommendation mode", whose first item is the <strong>basis</strong> (MAX, P90, P95, P99, see <a href="strategies.html#recommend">Recommendation mode</a>) and the rest as below. The resource dashboard analyses the module with the coefficients of the recommendation mode too.</p>
+<p>The form shows the coefficients of the mode that is on only: with the forecast, "Coefficients of the forecast mode" (capacity reserve, headroom, shortfall cap); with the recommendation mode, "Coefficients of the recommendation mode", whose first two items are the <strong>basis</strong> (MAX, P90, P95, P99) and the <strong>statistics window</strong> (the system's, or the last 1, 7, 15 or 30 days), see <a href="strategies.html#recommend">Recommendation mode</a>; the rest as below. The resource dashboard analyses the module with the coefficients of the recommendation mode too.</p>
 <p>These are all the coefficients the dashboard recommends Requests, Limits and replicas with. A module takes 0 to follow the system setting; the system default is in brackets.</p>
 <table><thead><tr><th>Setting</th><th>Meaning</th><th>How to set it</th></tr></thead><tbody>
 <tr><td>P90, P95, P99 target share (80%, 85%, 110%)</td><td>The share of the Requests the use at that percentile takes after the recommendation; recommended Requests = use / it.</td><td>The smaller the share the larger the recommendation. The P99 may be above 100%: a short excess over the Requests is carried by the Limits.</td></tr>
@@ -50,18 +50,22 @@
 <tr><td>JVM heap pressure threshold</td><td>A P99 heap use above this share of the heap maximum is heap pressure: no scale-in.</td><td>0.85 by default; 0 is off; needs the JVM heap metrics.</td></tr>
 </tbody></table>
 <div data-screenshot="form-oom">"OOM protection" under Calculation: the OOM protection coefficient, the look-back days, whether OOM lowers the score of an algorithm, and the OOM calculation coefficients.</div>
-<h2 id="bounds">Safety bounds</h2>
-<table><thead><tr><th>Setting</th><th>Meaning</th><th>How to set it</th></tr></thead><tbody>
-<tr><td>Least and most replicas</td><td>Whatever the strategies give ends inside this range; it is always the last step.</td><td>Set at least one; an unset side has no limit.</td></tr>
-<tr><td>Hard ceiling, ceiling expansion</td><td>With a dynamic most-replicas mode: when the forecast needs more, the ceiling rises by at most this share of the ceiling now per cycle, up to the hard ceiling.</td><td>Used only with a dynamic ceiling.</td></tr>
+<h2 id="bounds">Scaling protection and fallback</h2>
+<table><thead><tr><th>Setting</th><th>Meaning</th><th>Default and how to set it</th></tr></thead><tbody>
+<tr><td>Least and most replicas</td><td>The only bounds of the replicas; whatever a source gives ends between them.</td><td>Set at least the most; 0 leaves that side unlimited.</td></tr>
+<tr><td>Time window (s)</td><td>The stretch the limits are counted over, sliding.</td><td>600 by default, 60 to 86400.</td></tr>
+<tr><td>Added and removed per window at most</td><td>The replicas all actions of one direction may move together within a window.</td><td>10 added and 2 removed by default. Raise them for large modules.</td></tr>
+<tr><td>Least change</td><td>A change of fewer replicas is not made, except back into the bounds.</td><td>1 by default; not above the steps or the window limits.</td></tr>
+<tr><td>Scale-up and scale-down step</td><td>The replicas one action moves at most.</td><td>0 sets no separate limit; the window still holds.</td></tr>
+<tr><td>Scale-up and scale-down cooldown (s)</td><td>The wait since the last scaling action.</td><td>0 is none. 300 s for scaling down is a common start.</td></tr>
 <tr><td>Least and most CPU and memory</td><td>The recommended Requests does not cross them.</td><td>From the node sizes and the floor of the business.</td></tr>
-<tr><td>Most added and removed per action, scale-out and scale-in cooldown</td><td>How many replicas one action moves and the gap between actions in the same direction. They limit the speed, not the range.</td><td>0 is no limit. Removing 1 at a time is a steady start.</td></tr>
-<tr><td>Recommendation TTL (900 s), least algorithm score</td><td>How long a recommendation is valid; an algorithm scoring below the least is not used.</td><td>A TTL that is too short lets a recommendation expire before the next run.</td></tr>
-<tr><td>Fallback CPU, memory, replicas</td><td>The defaults when the forecast is not available; they pass through the bounds above.</td><td>Optional; unset keeps the value.</td></tr>
+<tr><td>Recommendation TTL (900 s), least algorithm score</td><td>How long a recommendation is valid; an algorithm scoring below the least is not used.</td><td>A TTL that is too short lets a recommendation expire before the next calculation.</td></tr>
+<tr><td>Fallback CPU, memory, replicas</td><td>The defaults when the forecast is not available.</td><td>Optional; unset keeps the value.</td></tr>
 <tr><td>Recovery cycles (2)</td><td>After a degraded run, this many healthy cycles in a row end it.</td><td>Avoids flapping at the edge of a fault.</td></tr>
 </tbody></table>
-<div data-screenshot="form-bounds">"Replica bounds" under Safety bounds: the least and most replicas and the mode of the most; the line below says what the setting comes to.</div>
-<div data-screenshot="form-pace">"Replica pace": the most replicas one action adds or removes in each direction, and the cooldowns.</div>
+<p>How the limits apply in turn is under <a href="scaling.html#protection">Admission and scaling</a>.</p>
+<div data-screenshot="form-bounds">Replica bounds: the least and most replicas, what the setting comes to, and the order the limits apply in.</div>
+<div data-screenshot="form-pace">Scaling protection: steps, cooldowns, time window limits and the least change; the lines below put the figures of both directions in words.</div>
 <h2 id="run-mode">Run mode</h2>
 <table><thead><tr><th>Mode</th><th>Resource advice</th><th>Requests / Limits and node pool</th><th>Replicas</th></tr></thead><tbody>
 <tr><td>Observe only</td><td>None</td><td>Not changed</td><td>Not changed</td></tr>
@@ -72,9 +76,10 @@
 <p>Admission and Auto need the matching system setting to be on; every change to a module is bound by its run mode, and what the run mode does not allow the platform does not do.</p>
 <h2 id="strategies">Decision modes and strategies</h2>
 <p>The forecast, the recommendation mode and the three strategies (time periods, metric triggers, fixed replicas) are used one at a time, and each shows only its own parameters; see <a href="strategies.html">Decision modes and strategies</a>.</p>
-<h2 id="node-pool">Node pool</h2>
-<p>Switch "Recommend a node pool" on in the "Node pool" section and the platform recommends the pool that fits the Pod of the module, shown with the CPU, memory and replicas; the pools are configured under "Node pools", see <a href="node-pools.html">Node pools</a>.</p>
-<div data-screenshot="form-nodepool">Node pool: once the recommendation is on, the line below says, for the current run mode, whether the workload is really moved to the recommended pool.</div>
+<h2 id="node-pool">Resource class and node pool</h2>
+<p><strong>Resource class</strong> is automatic, CPU-intensive or memory-intensive. Automatic judges the recommended Pod: memory per core (GiB) at or above the system parameter <code>analysis.node_memory_heavy_gib_per_core</code> (4 by default) is memory-intensive. The module list of the resource dashboard shows it beside the name.</p>
+<p>With <strong>Node pool recommendation</strong> on, the recommendation names a pool of that class; the pools are configured under "Node pools", see <a href="node-pools.html">Node pools</a>.</p>
+<div data-screenshot="form-nodepool">Resource class and node pool: the line below says, for the current run mode, whether the workload is really moved to the recommended pool.</div>
 <h2 id="example">Example: a Deployment of 12 replicas</h2>
 <p>Pod Requests of 4 cores and 6 GiB, Limits of 8 cores and 16 GiB. Goal: observe first, then tighten step by step.</p>
 <table><thead><tr><th>Step</th><th>Setting</th><th>What the resource dashboard shows</th></tr></thead><tbody>
