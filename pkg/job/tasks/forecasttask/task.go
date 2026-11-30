@@ -172,6 +172,12 @@ func (t *Rule) Type() string { return RuleJobType }
 
 func (t *Rule) Execute(ctx context.Context, _ *model.Job) error {
 	done, err := t.Service.RuleDecideAll(ctx)
+	// the results whose stretch of time has passed are held against the use of it, whatever happened to the calculations of this run
+	if evaluated, evalErr := t.Service.EvaluateRecommendations(ctx); evalErr != nil {
+		err = errors.Join(err, fmt.Errorf("actual evaluation: %w", evalErr))
+	} else if evaluated > 0 {
+		logger.Info("held recommendations against the use that followed", logger.Int("modules", evaluated))
+	}
 	if done > 0 {
 		logger.Info("fixed formula calculated", logger.Int("modules", done))
 	}

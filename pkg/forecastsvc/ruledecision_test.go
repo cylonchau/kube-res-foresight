@@ -17,7 +17,7 @@ import (
 func ruleFixture(t *testing.T) *fixture {
 	t.Helper()
 	f := opFixture(t)
-	require.NoError(t, f.db.AutoMigrate(&model.RuleDecision{}))
+	require.NoError(t, f.db.AutoMigrate(&model.RuleDecision{}, &model.RecommendationResult{}, &model.RecommendationRun{}, &model.RecommendationEvaluation{}))
 	f.svc.Rules = rdb.NewRuleDecisionDAO(f.db)
 	f.withRequests(t, 1.5)
 	f.withReplicas()

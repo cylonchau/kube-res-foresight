@@ -49,6 +49,8 @@ type Service struct {
 	Overprovision *rdb.OverprovisionDAO
 	// Rules keeps the calculations of the fixed formula of the resource analysis, the second source of a decision
 	Rules *rdb.RuleDecisionDAO
+	// Results keeps what the recommendation mode stores of its own: the results of its cycles, their records and the actual evaluations.
+	Results *rdb.RecommendationResultDAO
 	// Inventory holds what the operator read from the Kubernetes API (the replicas a workload is set to); nil leaves the replicas to Prometheus.
 	Inventory *rdb.InventoryDAO
 	// NodePools holds the node pools a Pod is fitted to (the recommended pool of a module that uses them); nil leaves every module without one.
@@ -90,7 +92,7 @@ type Service struct {
 func New(modules *rdb.ModuleDAO, mappings *rdb.MetricMappingDAO, datasources *rdb.DatasourceDAO, samples *rdb.SampleDAO, predictions *rdb.PredictionDAO) *Service {
 	return &Service{Modules: modules, Mappings: mappings, Datasources: datasources, Samples: samples, Predictions: predictions,
 		NewQuerier: PromQuerierFactory, NewCostQuerier: PromCostQuerier, Prices: rdb.NewCostPriceDAO(modules.DB()), Now: time.Now, Telemetry: SharedTelemetry(), RunStates: rdb.NewRunStateDAO(modules.DB()), Config: rdb.NewSysConfigDAO(modules.DB()),
-		Algorithms: rdb.NewAlgorithmDAO(modules.DB()), Overprovision: rdb.NewOverprovisionDAO(modules.DB()), Rules: rdb.NewRuleDecisionDAO(modules.DB()), Inventory: rdb.NewInventoryDAO(modules.DB()), NodePools: rdb.NewNodePoolDAO(modules.DB())}
+		Algorithms: rdb.NewAlgorithmDAO(modules.DB()), Overprovision: rdb.NewOverprovisionDAO(modules.DB()), Rules: rdb.NewRuleDecisionDAO(modules.DB()), Results: rdb.NewRecommendationResultDAO(modules.DB()), Inventory: rdb.NewInventoryDAO(modules.DB()), NodePools: rdb.NewNodePoolDAO(modules.DB())}
 }
 
 // PromQuerierFactory builds a Prometheus querier from a stored datasource.

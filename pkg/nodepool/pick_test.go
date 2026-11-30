@@ -67,6 +67,28 @@ func TestEqualFitsGoToTheHigherPriorityThenTheSmallerNode(t *testing.T) {
 	assert.Equal(t, "b", Pick([]*model.NodePool{a, b}, "", Demand{CPUMilli: 1000, MemoryBytes: 4 * gi}).Pool.Name)
 }
 
+// A module with a resource class is given a pool of that kind, even when another kind would be filled better; a general pool only when none of the kind takes the Pod.
+func TestAPodIsGivenAPoolOfItsResourceClass(t *testing.T) {
+	cpu, mem, general := pool(1, "cpu-8c16g", model.NodePoolCPU, 8, 16, 0), pool(2, "mem-4c32g", model.NodePoolMemory, 4, 32, 0), pool(3, "general", model.NodePoolGeneral, 8, 32, 0)
+	pools := []*model.NodePool{cpu, mem, general}
+	got := Pick(pools, "", Demand{CPUMilli: 200, MemoryBytes: 4 * gi, Class: model.ResourceClassCPU})
+	require.NotNil(t, got.Pool, got.Reason)
+	assert.Equal(t, "cpu-8c16g", got.Pool.Name, "the class decides which pools are considered")
+	assert.Empty(t, got.Alternatives)
+	assert.Equal(t, "mem-4c32g", Pick(pools, "", Demand{CPUMilli: 2000, MemoryBytes: 3 * gi, Class: model.ResourceClassMemory}).Pool.Name)
+
+	big := Pick(pools, "", Demand{CPUMilli: 1000, MemoryBytes: 20 * gi, Class: model.ResourceClassCPU})
+	require.NotNil(t, big.Pool, big.Reason)
+	assert.Equal(t, "general", big.Pool.Name)
+	assert.Contains(t, big.Reason, "CPU-intensive")
+	assert.Contains(t, big.Reason, "general pool")
+
+	cpu.Enabled = false
+	none := Pick([]*model.NodePool{cpu, mem}, "", Demand{CPUMilli: 200, MemoryBytes: gi, Class: model.ResourceClassCPU})
+	assert.Nil(t, none.Pool, "a pool that is switched off takes no part, and a pool of the other kind is not offered in its place")
+	assert.Contains(t, none.Reason, "no CPU-intensive pool is switched on")
+}
+
 func TestANodePoolIsValidated(t *testing.T) {
 	p := &model.NodePool{Name: "mem", Kind: model.NodePoolMemory, NodeSelector: map[string]string{"pool": "mem"}, NodeCPUMilli: 4000, NodeMemoryBytes: 32 * gi, Enabled: true}
 	require.NoError(t, p.Validate())

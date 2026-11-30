@@ -28,6 +28,8 @@ func (s *Service) chooseNodePool(ctx context.Context, m *model.ForecastModule, r
 	if rec.GPU.Set && rec.GPU.Value > 0 {
 		d.GPU = int(rec.GPU.Value)
 	}
+	// the pools of the resource class of the module come first (see nodepool.Pick); a Pod that asks for GPUs goes to a GPU pool whatever its class
+	d.Class = resourceClass(m, d.CPUMilli, d.MemoryBytes, s.memoryHeavyFrom(ctx))
 	pools, err := s.NodePools.Enabled(ctx)
 	if err != nil {
 		return &nodepool.Choice{Reason: "the node pools could not be read: " + err.Error()}

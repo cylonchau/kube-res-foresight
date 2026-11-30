@@ -238,6 +238,12 @@ type ForecastModule struct {
 	// RecCaliber is the basis of the recommendation mode: which percentile of the real use the Requests, the Limits and the replicas are worked out of. "" is MAX, the largest of the needs of
 	// P90, P95 and P99; "P90", "P95" and "P99" take that percentile alone. It plays no part in the forecast mode.
 	RecCaliber string `gorm:"type:varchar(8);not null;default:''" json:"rec_caliber" column_setting:"false"`
+	// RecWindowMinutes is the statistics window of the recommendation mode of the module: the use the percentiles are read over. 0 takes the platform's (the system parameter
+	// "Recommendation Analysis Period"); else 1, 7, 15 or 30 days.
+	RecWindowMinutes int `gorm:"not null;default:0" json:"rec_window_minutes" column_setting:"false"`
+	// ResourceClass says the module is CPU-intensive ("cpu") or memory-intensive ("memory"); "" leaves it to the calculation, by the memory per core of the recommended Pod. The node
+	// pool recommended for the module is one of that class.
+	ResourceClass string `gorm:"type:varchar(8);not null;default:''" json:"resource_class" column_setting:"false"`
 	// NodePoolEnabled makes the platform recommend the node pool whose nodes the Pod of the module fills best (see NodePool), with the CPU, the memory and the replicas. The run mode decides
 	// whether the module is moved to it: admission sets the Node Selector of a new Pod, auto adjusts the workload; the other modes only show it.
 	NodePoolEnabled bool `gorm:"not null;default:false" json:"node_pool_enabled" column_setting:"false"`
@@ -563,6 +569,14 @@ func (m *ForecastModule) Validate() error {
 	}
 	if err := m.validateScaleWindow(); err != nil {
 		return err
+	}
+	switch m.RecWindowMinutes {
+	case 0, 1440, 10080, 21600, 43200:
+	default:
+		return fmt.Errorf("rec_window_minutes must be 0 (the platform's period) or 1440, 10080, 21600 or 43200 (1, 7, 15 or 30 days)")
+	}
+	if m.ResourceClass != "" && m.ResourceClass != ResourceClassCPU && m.ResourceClass != ResourceClassMemory {
+		return fmt.Errorf("resource_class must be empty, %q or %q", ResourceClassCPU, ResourceClassMemory)
 	}
 	if m.MinPoints < 0 || m.MinPoints > 100000 {
 		return fmt.Errorf("min_points must be between 0 and 100000")
@@ -961,6 +975,9 @@ type Recommendation struct {
 	Urgent bool `gorm:"not null;default:false" json:"urgent" column_setting:"false"`
 	// RuleDecisionID is the calculation of the fixed formula this recommendation took its replicas or Pod spec from (0 = none): the way from a calculation to what the operator did with it.
 	RuleDecisionID uint `gorm:"not null;default:0;index" json:"rule_decision_id" column_setting:"false"`
+	// RuleCaliber and RuleCycleAt are the basis of that calculation and the cycle it was last confirmed in.
+	RuleCaliber string     `gorm:"type:varchar(4);not null;default:''" json:"rule_caliber" column_setting:"false"`
+	RuleCycleAt *time.Time `json:"rule_cycle_at" column_setting:"false"`
 	// DecisionMode is what decided the module when the recommendation was made (see ForecastModule.DecisionMode).
 	DecisionMode string `gorm:"type:varchar(32);not null;default:''" json:"decision_mode" column_setting:"true"`
 	// Advisory marks a recommendation that shows figures nobody may act on (a calculation of the recommendation mode that is not certain); AdvisoryReason says why. The operator and

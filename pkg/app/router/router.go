@@ -335,6 +335,12 @@ func RegisteredRouter(e *gin.Engine) {
 	v1Group.GET("/scaling-decisions", runtimeHandler.ListExecutions)
 	v1Group.GET("/scale-outcomes", runtimeHandler.ListScaleOutcomes)
 	v1Group.GET("/rule-decisions", forecastHandler.RuleDecisions)
+	// the pages of the recommendation mode read what that mode keeps of its own
+	v1Group.GET("/recommendation-mode/history", forecastHandler.RecommendationHistory)
+	v1Group.GET("/recommendation-mode/effect", forecastHandler.RecommendationEffect)
+	v1Group.GET("/recommendation-mode/evaluations", forecastHandler.RecommendationEvaluations)
+	v1Group.GET("/recommendation-mode/leaderboard", forecastHandler.RecommendationLeaderboard)
+	v1Group.GET("/recommendation-mode/runs", forecastHandler.RecommendationRuns)
 
 	ldapHandler := &v1.LDAPRouter{Service: ldapService}
 	configHandler.LDAP = ldapHandler
