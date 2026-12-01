@@ -1,7 +1,7 @@
 <h2 id="overview">两级页面：先选模块，再看分析</h2>
 <p>在“资源分析 &gt; 资源大盘”里按命名空间或关键词找到模块，进入“模块资源分析”。页面回答三件事：每个 Pod 的 CPU、内存现在用了多少；Requests 与 Limits 是否合适；副本数需要多少。集群级的节点、Pod 总量见<a href="cluster-inventory.html">集群大盘与 Operator 上报</a>。</p>
 <p>本页的图片取自用模拟数据搭建的演示环境（三个模块、一个模拟的 Prometheus 和 Operator 上报），数字只用来说明界面，不代表任何真实负载。</p>
-<div data-screenshot="dashboard-list">资源大盘的模块列表：每个模块一行，模块名称和资源类型各占一列，后面是单 Pod 的 CPU、内存 Requests 与 Limits，点“分析”进入模块资源分析。</div>
+<div data-screenshot="dashboard-list">资源大盘的模块列表：每个模块一行，模块名称和资源类型各占一列，后面是单 Pod 的 CPU、内存 Requests 与 Limits，每行有“问 AI”和“分析”两个按钮。</div>
 <p>“资源类型”单独一列（CPU 密集型、内存密集型、GPU 密集型、均衡型或未评估），和模块列表、节点池推荐是<a href="node-pools.html#class">同一套计算</a>；默认按各模块自己的口径，列表上方可以改为全部按 P90、P95、P99 或 MAX 看。鼠标停在上面看依据。四列数字和模块分析页读法相同：Operator 上报了 Pod 模板时用模板的值，否则查模块的 Prometheus 指标；鼠标停在数字上看来源。读到一个模块就显示一个，还在读的格子写“读取中”。读不到的格子写原因：Pod 模板没写是“未设置”，模块没绑定指标是“未配置指标”，查询失败是“读取失败”，鼠标停上去看详情。读到的结果保留几分钟。</p>
 <table><thead><tr><th>列</th><th>来源</th></tr></thead><tbody>
 <tr><td>CPU Requests、CPU Limits、内存 Requests、内存 Limits</td><td>Operator 上报的 Pod 模板；没有上报时用模块的指标（<code>k8s_cpu_requests</code> 等，近 1 小时的最新值，全副本合计时除以副本数）。</td></tr>
@@ -30,8 +30,8 @@
 <p>状态按三个百分位占 Requests 的比例落在哪里判断：默认 P90 合理区间 70%–85%、P95 80%–90%、P99 80%–120%；低于下限为超配（占比超过 50% 严重，30% 以上中度，其余轻度），高于上限为欠配；平时很低、只有 P99 偶尔高的，判合理，不据此下调。区间和分级都是系统参数。</p>
 <p>Limits 与 Requests 的对应关系写在依据里：现在的 Limits 是 Requests 的几倍、推荐的是几倍；推荐 Limits 不会低于推荐 Requests。“可降低”的量就是现在的 Limits 减去推荐值。</p>
 <h2 id="node-type">资源类型与节点池</h2>
-<p>方案②的表格最后一行是“资源类型与节点池”：写出模块的资源类型、评估依据（所选口径下单个 Pod 的 CPU、内存和每核内存），以及推荐的同类节点池和原因。切换页面上的“计算口径”时这一行跟着变，页面默认停在本模块的口径上；规则见<a href="node-pools.html#class">资源类型</a>与<a href="node-pools.html#recommend">节点池怎么推荐</a>。</p>
-<div data-screenshot="op-node-type">调整单 Pod 配置：当前值、按 P90、P95、P99 和 MAX 的推荐，最后一行是资源类型和推荐节点池；高亮列是本模块的计算口径。</div>
+<p>两个方案上方的“资源类型与节点池”是它们共用的分析结果：模块的资源类型、评估公式（所选口径下单个 Pod 的内存 ÷ CPU = 每核内存）和推荐的同类节点池及原因。切换页面上的“计算口径”时它跟着变，页面默认停在本模块的口径上；规则见<a href="node-pools.html#class">资源类型</a>与<a href="node-pools.html#recommend">节点池怎么推荐</a>。</p>
+<div data-screenshot="op-node-type">资源类型与节点池在两个方案之上，下面接着是方案表；高亮列是本模块的计算口径。</div>
 <h2 id="replicas">方案①：推荐副本数</h2>
 <div data-screenshot="basis-replicas-formula">“调整副本数”的计算依据：CPU、内存各自按三个百分位和 Limits 保护算副本数，再取较大的一个；下面几行写出现在每个 Pod 的使用占 Requests 的多少，说明每个资源为什么需要这么多副本。</div>
 <ol><li>每个百分位：全副本使用量 ÷ (单 Pod Requests × 目标占比)，CPU、内存分别算。</li><li>每个资源向上取整，取三个百分位里最大的；再取 CPU 与内存中较大的一个，至少 1 个。</li><li>Limits 保护：P99 全副本使用量 ÷ (单 Pod Limits × 峰值占比上限)，默认 90%，保证副本不会被减到让峰值顶到 Limits。</li><li>经过模块的最小、最大副本数。窗口内有 OOM 或 CPU 被限流时，使用量低估了需求，不减副本。</li></ol>
@@ -54,8 +54,8 @@
 <h2 id="charts">折线图怎么读</h2>
 <p>CPU、内存各一张，可切换单 Pod 与全副本：蓝色是使用量，红色 Requests、橙色 Limits（两者同样粗细），绿色是推荐 Requests、浅绿是推荐 Limits，虚线是 P90、P95、P99。两条线重合时（比如推荐值等于现在的 Requests）按条纹叠画，各露出一边。</p>
 <div data-screenshot="module-charts">CPU、内存的折线图，上面是单 Pod，下面是全副本：蓝色使用量，红色 Requests，橙色 Limits，绿色推荐 Requests，浅绿推荐 Limits。</div>
-<h2 id="ai">AI 分析与邮件</h2>
-<p>右下角的 AI 助手只在点“AI 分析”后才开始：用平台的语言模型，基于这些实测数据独立分析，写出自己的推荐配置和副本数，并说明与平台推荐的差异；打开页面或助手窗口不会触发，也不会保留上一次的结果，更不会改任何配置。</p>
+<h2 id="ai">问 AI、分析与邮件</h2>
+<p>页面上方有两个按钮。<strong>问 AI</strong>：就这个模块和页面上正在显示的数字提问。<strong>分析</strong>：打开分析窗口并开始一次 AI 分析，用平台的语言模型基于这些实测数据独立写出推荐配置和副本数，说明与平台推荐的差异；打开页面不会自动开始，也不会保留上一次的结果，更不会改任何配置。页面右下角的图标可以重新打开分析窗口。</p>
 <p>结果可以邮件发给当前登录用户。邮件主题是“集群 · 命名空间/模块 · 分析周期”，正文最前面是三张表：模块与工作负载（集群、命名空间、模块、工作负载、Pod 数、数据源）、Pod 明细（名称、节点、阶段、就绪、重启）、模块近期运行情况（副本数、CPU 与内存使用及判断、OOM、限流），然后才是副本方案与配置对比，保证邮件对应到具体模块。集群名与 Pod 名来自 Operator 上报；没有上报时，集群写数据源名并注明，Pod 写“没有 Pod 信息”。发信需要先配置<a href="smtp.html">邮件（SMTP）</a>。</p>
 <h2 id="limits">使用边界</h2>
 <ul><li>要看到准确的 Pod Requests、Limits、副本数、集群名和 Pod 名，需要 Operator 上报；没有上报时是推算，页面会标明。</li><li>Operator 只用模拟客户端测试过，没有在真实集群验证；大盘的算法用合成数据与模拟 Prometheus 验证，窗口默认值（30 分钟持续窗口、7 天分析周期）需要按各模块的负载调整。</li><li>方案是建议。写入由模块的运行模式、全局开关和 Operator 共同授权，见<a href="scaling.html">准入与伸缩</a>。</li></ul>

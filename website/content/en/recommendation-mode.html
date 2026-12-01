@@ -1,12 +1,13 @@
 <h2 id="pages">The three pages of the recommendation mode</h2>
 <p>"Recommendation mode" and "Forecast mode" are separate menus, each reading and counting its own data. How a result is worked out is in <a href="strategies.html#recommend">Decision modes and strategies</a>; the pictures come from a demo environment with simulated data.</p>
 <table><thead><tr><th>Page</th><th>What it shows</th></tr></thead><tbody>
-<tr><td>Recommendation effect report</td><td>A row per module: the newest recommendation at the chosen basis (now → recommended), the cycles of the period, how many actual evaluations were covered, and the basis that ranks first. A module that changed to another way of deciding but calculated or was evaluated in the period stays, marked "Left the mode".</td></tr>
+<tr><td>Recommendation effect report</td><td>A row per module with the essentials only: the chosen basis, how many actual evaluations were covered, the basis that ranks first and the newest calculation; "View report" opens the whole of it: the recommended configuration (now → recommended, with Limits), the newest result at every basis, and every basis against the use that came. A module that changed to another way of deciding but calculated or was evaluated in the period stays, marked "Left the mode".</td></tr>
 <tr><td>Recommendation evaluations</td><td>Each record holds the recommendation of one basis of one cycle against the use that followed it, every statistic in a column of its own.</td></tr>
 <tr><td>Recommendation task runs</td><td>A row per module of the mode, with a searchable list to pick one: calculation status and reason, basis and window, newest result; the results of the four bases and the run records, and "Calculate" for now.</td></tr>
 </tbody></table>
 <h2 id="effect">Recommendation effect report</h2>
-<div data-screenshot="rm-effect">Recommendation effect report: the newest recommendation of each module and what the actual evaluations covered.</div>
+<div data-screenshot="rm-effect">The list of the recommendation effect report: the essentials of each module, with "View report" for the whole of it.</div>
+<div data-screenshot="rm-effect-detail">One report: the recommended configuration (now → recommended, with Limits), the newest result at every basis and every basis against the use that came.</div>
 <h2 id="evaluations">Actual recommendation evaluations</h2>
 <p>Once <code>recommendation.evaluation_hours</code> (1 by default) have passed since a result, the platform holds it against the use Prometheus has of that stretch. One cycle per module and stretch is evaluated, at its four bases; stretches without a record are filled in from the newest back. A stretch with data for less than half of it, or that cannot be read, gives no record and is read again at a later run. Only certain results are evaluated. "Evaluate now" on the page checks what is due at once.</p>
 <table><thead><tr><th>Checked</th><th>Counts as fitted when</th><th>Spare</th></tr></thead><tbody>

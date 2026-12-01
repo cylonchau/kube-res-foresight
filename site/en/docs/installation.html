@@ -71,7 +71,7 @@ helm install kube-res-foresight-operator deploy/helm/kube-res-foresight-operator
   --set platform.url=http://kube-res-foresight.kube-res-foresight.svc \
   --set platform.credentialSecret.name=kube-res-foresight-platform
 kubectl -n kube-res-foresight rollout status deployment/kube-res-foresight-operator</code></pre></div>
-<p>The Operator defaults to two replicas with leader election and needs no CRD. Configure workloads and scaling rules through platform modules. Check that HPA/KEDA does not control the same target before enabling the global auto-mode setting and module Auto mode. Configure Kyverno separately for new Pod resource admission.</p>
+<p>The Operator defaults to two replicas with leader election and needs no CRD. Configure workloads and scaling rules through platform modules. Check that HPA/KEDA does not control the same target before enabling the global auto-mode setting and module Auto mode. Configure Kyverno separately for new Pod resource admission: the policy, the installation, sample requests and answers and the commands to check it in a cluster are in <code>deploy/kyverno/README.md</code> of the repository.</p>
 <h2 id="helm-monitoring">Prometheus and Grafana</h2>
 <p>With the Prometheus Operator CRDs installed, enable discovery, alert rules, and the Grafana dashboard ConfigMap. Replace the example <code>release=prom</code> selector label to match your Prometheus. Grafana needs a sidecar configured to load dashboard ConfigMaps.</p>
 <div class="code-block"><div class="code-header"><span>Bash</span><button type="button" data-copy="code-7" aria-label="Copy code">Copy</button></div><pre><code id="code-7">helm upgrade kube-res-foresight deploy/helm/kube-res-foresight \

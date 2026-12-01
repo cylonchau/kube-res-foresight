@@ -17,7 +17,7 @@
 <p>The console manages these capabilities through Platform APIs. Platform and task entry points share business rules and a database and can be combined according to deployment needs. Logical modules do not require separate services.</p>
 <h2 id="execution">Two independent execution paths</h2>
 <div data-architecture-diagram="execution"></div>
-<p><strong>New Pod resources:</strong> API Server admission invokes Kyverno, whose policy queries validated, unexpired resource advice and applies authorized requests and managed limits. Admission does not wait for collection, inference, or long queries. Unavailable advice preserves original resources.</p>
+<p><strong>New Pod resources:</strong> API Server admission invokes Kyverno, whose policy queries validated, unexpired resource advice and applies the authorized requests and managed limits to one container of the new Pod, with the node pool selector; a workload without a module stays as it is. Admission does not wait for collection, inference, or long queries. Unavailable advice preserves original resources.</p>
 <p><strong>Workload replicas:</strong> the Operator reads modules and decisions from the platform, checks bounds, readiness, cooldown, and step limits, then writes replicas through the Kubernetes Scale API. It neither reads the platform database nor changes Pod requests/limits.</p>
 <p>Authorize the paths separately. Only one controller may write a workload's replicas; the Operator and HPA/KEDA cannot control the same target simultaneously. Updated recommendations do not immediately resize running Pods.</p>
 <h2 id="storage">Storage and external dependencies</h2>
