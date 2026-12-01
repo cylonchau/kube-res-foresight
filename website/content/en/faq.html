@@ -6,6 +6,10 @@
 <p>They may manage other workloads, but must not control the same target replicas. Stop the old controller and release ownership before switching.</p>
 <h2 id="empty">Why are predictions or scores missing?</h2>
 <p>First check whether prediction is enabled and whether No prediction is selected. New modules start with prediction disabled; configured fallback defaults are intentional. Then check sources, template labels, units, history, model runs, and freshness. Actual scores require the target time to arrive and matching observations to be collected.</p>
+<h2 id="skipped">Algorithms are enabled. Why are so many runs "skipped"?</h2>
+<p>Read the common reasons of each algorithm under "Algorithm run status". The usual one is that no new data arrives: when the data source cannot be reached or a query returns nothing, a cycle has no new history to work on and is recorded as skipped, with the time of the newest sample and the reading error. It goes on by itself once the data source answers. All reasons are in <a href="evaluation.html#algorithm-runs">Algorithm run status</a>.</p>
+<h2 id="nothing-to-score">"Score now" says there is nothing to score. What now?</h2>
+<p>The reason follows the message. For a module that is not in the forecast mode no algorithm runs, and its earlier results stay readable; otherwise act on what is listed as missing, see <a href="evaluation.html#score-now">Score now</a>.</p>
 <h2 id="running-pods">Do running Pods immediately receive updated advice?</h2>
 <p>Admission affects new Pods; running configurations change through creation or rolling updates. Replica scaling is a separate action performed by the Operator.</p>
 <h2 id="stop">How do I pause automation?</h2>
