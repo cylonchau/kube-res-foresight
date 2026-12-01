@@ -85,7 +85,18 @@ func (s *Service) MetricScores(ctx context.Context, moduleID uint, since, until 
 	if err != nil {
 		return nil, err
 	}
-	runs, err := s.runsOf(ctx, mod)
+	// a module that does not forecast is scored on what it was measured on while it did
+	var stored []string
+	if !mod.Predicts() {
+		marks, err := s.Predictions.EvaluationMarks(ctx, moduleID)
+		if err != nil {
+			return nil, err
+		}
+		for _, m := range marks {
+			stored = append(stored, m.AlgorithmID)
+		}
+	}
+	runs, _, err := s.resultRuns(ctx, mod, stored)
 	if err != nil {
 		return nil, err
 	}

@@ -38,8 +38,11 @@ func (s *Service) Backtest(ctx context.Context, moduleID uint, metric string, cu
 	if err != nil {
 		return nil, err
 	}
+	if !mod.Predicts() {
+		return nil, fmt.Errorf("%w: %s", ErrNotConfigured, notForecasting(mod))
+	}
 	if len(runs) == 0 {
-		return nil, fmt.Errorf("%w: no algorithm is enabled", ErrNotConfigured)
+		return nil, ErrNoAlgorithm
 	}
 	if !dataOf(mod).Covers(metric) {
 		return nil, fmt.Errorf("%w: the module does not forecast a source %q", ErrNotConfigured, metric)

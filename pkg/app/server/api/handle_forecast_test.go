@@ -34,7 +34,7 @@ func forecastTestRouter(t *testing.T) (*gin.Engine, *model.MetricMapping) {
 	gin.SetMode(gin.TestMode)
 	db := apiTestDB(t)
 	require.NoError(t, db.AutoMigrate(&model.NodePool{}, &model.Datasource{}, &model.MetricMapping{}, &model.ForecastModule{PredictEnabled: true}, &model.AlgorithmConfig{},
-		&model.ModulePeriod{}, &model.ModuleTrigger{}, &model.MetricSeries{}, &model.MetricSample{}, &model.Prediction{}, &model.BacktestRun{}, &model.Recommendation{}, &model.PredictionEvaluation{}, &model.ScalingExecution{}, &model.MetricSource{}, &model.AlgorithmScore{}, &model.AdmissionDecision{}, &model.TrainingRun{}, &model.ScaleOutcome{}, &model.RuleDecision{}, &model.RecommendationResult{}, &model.RecommendationRun{}, &model.ModuleRunState{}, &model.SysConfig{}, &model.TaskDefinition{}, &model.Job{}, &model.OverprovisionAnalysis{}, &model.RegistrationTombstone{}))
+		&model.ModulePeriod{}, &model.ModuleTrigger{}, &model.MetricSeries{}, &model.MetricSample{}, &model.Prediction{}, &model.BacktestRun{}, &model.Recommendation{}, &model.PredictionEvaluation{}, &model.ScalingExecution{}, &model.MetricSource{}, &model.AlgorithmScore{}, &model.AdmissionDecision{}, &model.TrainingRun{}, &model.ScaleOutcome{}, &model.RuleDecision{}, &model.RecommendationResult{}, &model.RecommendationRun{}, &model.RecommendationEvaluation{}, &model.ModuleRunState{}, &model.SysConfig{}, &model.TaskDefinition{}, &model.Job{}, &model.OverprovisionAnalysis{}, &model.RegistrationTombstone{}))
 	previous := model.DB
 	model.DB = db
 	t.Cleanup(func() { model.DB = previous })
@@ -47,6 +47,7 @@ func forecastTestRouter(t *testing.T) (*gin.Engine, *model.MetricMapping) {
 
 	modules, algorithms, mappings, preds := rdb.NewModuleDAO(db), rdb.NewAlgorithmDAO(db), rdb.NewMetricMappingDAO(db), rdb.NewPredictionDAO(db)
 	svc := forecastsvc.New(modules, mappings, rdb.NewDatasourceDAO(db), rdb.NewSampleDAO(db), preds)
+	svc.Spawn = func(run func()) { run() } // what a request leaves to be done is done before it answers
 	svc.NewQuerier = func(*model.Datasource) (collector.RangeQuerier, error) { return flatQuerier{}, nil }
 	// every test starts with no algorithm enabled: the one it needs is turned on through the API
 	require.NoError(t, svc.EnsureAlgorithms(context.Background()))
@@ -101,6 +102,11 @@ func forecastTestRouter(t *testing.T) (*gin.Engine, *model.MetricMapping) {
 	r.GET("/rule-decisions", h.RuleDecisions)
 	r.GET("/recommendation-mode/modules", h.RecommendationModules)
 	r.GET("/recommendation-mode/runs", h.RecommendationRuns)
+	r.GET("/recommendation-mode/history", h.RecommendationHistory)
+	r.GET("/recommendation-mode/effect", h.RecommendationEffect)
+	r.GET("/recommendation-mode/evaluations", h.RecommendationEvaluations)
+	r.GET("/recommendation-mode/leaderboard", h.RecommendationLeaderboard)
+	r.POST("/recommendation-mode/evaluate", h.RecommendationEvaluate)
 	r.GET("/overprovision", h.OverprovisionBoard)
 	r.POST("/overprovision/run", h.OverprovisionRun)
 	r.POST("/modules/:id/change-preview", h.ModuleChangePreview)
@@ -1388,5 +1394,5 @@ func TestAModuleFollowsTheForecastsOrTheFixedFormulaAndTheDispatchDetailSaysWhic
 
 	rec = performJSON(t, r, http.MethodGet, fmt.Sprintf("/modules/%d/rule-decisions", id), "", nil)
 	require.Equal(t, http.StatusOK, rec.Code)
-	assert.EqualValues(t, 0, decodeData(t, rec.Body.Bytes())["total"])
+	assert.EqualValues(t, 1, decodeData(t, rec.Body.Bytes())["total"], "changing the module calculated it right away")
 }

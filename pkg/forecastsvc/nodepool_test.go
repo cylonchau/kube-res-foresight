@@ -18,8 +18,8 @@ func TestTheRecommendationNamesANodePoolOfTheModulesClass(t *testing.T) {
 	f := newFixture(t)
 	ctx := context.Background()
 	require.NoError(t, f.db.AutoMigrate(&model.NodePool{}, &model.RuleDecision{}))
-	require.NoError(t, f.db.Create(&model.NodePool{Name: "compute", Kind: model.NodePoolCPU, Enabled: true, NodeSelector: map[string]string{"pool": "compute"}}).Error)
-	require.NoError(t, f.db.Create(&model.NodePool{Name: "highmem", Kind: model.NodePoolMemory, Enabled: true, NodeSelector: map[string]string{"pool": "highmem"}}).Error)
+	require.NoError(t, f.db.Create(&model.NodePool{Name: "compute", Kind: model.ResourceClassCPU, Enabled: true, NodeSelector: map[string]string{"pool": "compute"}}).Error)
+	require.NoError(t, f.db.Create(&model.NodePool{Name: "highmem", Kind: model.ResourceClassMemory, Enabled: true, NodeSelector: map[string]string{"pool": "highmem"}}).Error)
 	f.dynamic(t, func(m *model.ForecastModule) {
 		m.PredictEnabled, m.NodePoolEnabled = false, false
 		m.FallbackCPUMilli, m.FallbackMemoryBytes = 200, gibOf(4)

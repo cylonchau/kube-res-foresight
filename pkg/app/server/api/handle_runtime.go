@@ -494,7 +494,26 @@ func (r *RuntimeRouter) ListExecutions(c *gin.Context) {
 		query.InternalError(c, err)
 		return
 	}
-	query.SuccessResponse(c, nil, gin.H{"list": list, "total": total, "total_capped": total >= rdb.MaxCountedRows, "page": page, "pageSize": size, "search_window_days": days})
+	refs := make([]rdb.RecommendationRef, len(list))
+	for i, e := range list {
+		refs[i] = rdb.RecommendationRef{ModuleID: e.ModuleID, Version: int(e.DecisionVersion)}
+	}
+	modes, err := r.Predictions.DecisionModesOf(c.Request.Context(), refs)
+	if err != nil {
+		query.InternalError(c, err)
+		return
+	}
+	rows := make([]executionRow, len(list))
+	for i, e := range list {
+		rows[i] = executionRow{ScalingExecution: e, DecisionMode: modes[refs[i]]}
+	}
+	query.SuccessResponse(c, nil, gin.H{"list": rows, "total": total, "total_capped": total >= rdb.MaxCountedRows, "page": page, "pageSize": size, "search_window_days": days})
+}
+
+// executionRow is a scaling record with the way of deciding of the recommendation it acted on ("" when it followed none that is kept).
+type executionRow struct {
+	*model.ScalingExecution
+	DecisionMode string `json:"decision_mode"`
 }
 
 // ListScaleOutcomes serves GET /scale-outcomes: the scale-ups the platform decided ahead of the load, with whether each was in time.

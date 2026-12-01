@@ -97,7 +97,8 @@ var menuAPIs = map[string][]string{
 		[]string{"POST /api/v1/metric-queries/test", "POST /api/v1/controls/*"},
 		moduleSettingReads(),
 	),
-	"forecast-results_history": apiList2(moduleReads(), get("/api/v1/predictions"), both("/api/v1/forecast-metrics", readMethods...), both("/api/v1/algorithms", readMethods...)),
+	// the history data of both ways of deciding
+	"forecast-actions_history": apiList2(moduleReads(), get("/api/v1/predictions", "/api/v1/recommendation-mode/history"), both("/api/v1/forecast-metrics", readMethods...), both("/api/v1/algorithms", readMethods...)),
 	"forecast-results_effect":  apiList2(moduleReads(), get("/api/v1/dataset/catalog")),
 	"forecast-results_evaluations": apiList2(moduleReads(), get("/api/v1/evaluations", "/api/v1/backtests"),
 		both("/api/v1/algorithms", readMethods...)),
@@ -110,11 +111,17 @@ var menuAPIs = map[string][]string{
 	// the monitoring metrics are read: changing a metric of a module is a button of its own (see pageButtons)
 	"monitoring_datasets": apiList2(moduleReads(), get("/api/v1/dataset/catalog"), both("/api/v1/metric-mappings", readMethods...)),
 	"monitoring_curves":   apiList2(moduleReads()),
-	"node-pool":           apiList2(both("/api/v1/node-pools", writeMethods...), get("/api/v1/clusters")),
+	"node-pool_pools":     apiList2(both("/api/v1/node-pools", writeMethods...), get("/api/v1/clusters")),
+	// a directory holds no API of its own: these two were pages once and held theirs
+	"node-pool": {},
 	"resource-analysis_cluster-dashboard": apiList2(get("/api/v1/overprovision/cluster", "/api/v1/overprovision/clusters", "/api/v1/grafana/settings", "/api/v1/grafana/dashboard"),
 		both("/api/v1/inventory", readMethods...)),
 	"forecast-results_algorithm-runs":  apiList2(moduleReads(), both("/api/v1/training-runs", readMethods...), both("/api/v1/algorithms", readMethods...)),
-	"recommendation-mode":              apiList2(moduleReads(), get("/api/v1/recommendation-mode/modules", "/api/v1/recommendation-mode/runs")),
+	"recommendation-mode":              {},
+	"recommendation-mode_effect":       apiList2(moduleReads(), get("/api/v1/recommendation-mode/effect")),
+	"recommendation-mode_evaluations":  apiList2(moduleReads(), get("/api/v1/recommendation-mode/evaluations")),
+	"recommendation-mode_leaderboard":  apiList2(moduleReads(), get("/api/v1/recommendation-mode/leaderboard")),
+	"recommendation-mode_runs":         apiList2(moduleReads(), get("/api/v1/recommendation-mode/modules", "/api/v1/recommendation-mode/runs")),
 	"forecast-actions_recommendations": apiList2(moduleReads(), get("/api/v1/recommendations", "/api/v1/resource-analysis"), both("/api/v1/snapshots", readMethods...)),
 	"forecast-actions_executions":      apiList2(moduleReads(), get("/api/v1/scaling-decisions", "/api/v1/scale-outcomes")),
 	"forecast-actions_fallbacks":       apiList2(moduleReads(), get("/api/v1/fallbacks"), both("/api/v1/snapshots", readMethods...)),
@@ -148,9 +155,9 @@ const BusinessRoleCode = "BIZ"
 var businessPermissions = []string{
 	"resource-analysis", "resource-analysis_overprovision", "resource-analysis_overprovision-detail", "resource-analysis_cluster-dashboard",
 	"forecast-modules", "forecast-modules_modules",
-	"forecast-results", "forecast-results_history", "forecast-results_effect", "forecast-results_evaluations", "forecast-results_leaderboard", "forecast-results_algorithm-runs",
-	"recommendation-mode",
-	"forecast-actions", "forecast-actions_recommendations", "forecast-actions_executions", "forecast-actions_fallbacks", "forecast-actions_admissions",
+	"forecast-results", "forecast-results_effect", "forecast-results_evaluations", "forecast-results_leaderboard", "forecast-results_algorithm-runs",
+	"recommendation-mode", "recommendation-mode_effect", "recommendation-mode_evaluations", "recommendation-mode_leaderboard", "recommendation-mode_runs",
+	"forecast-actions", "forecast-actions_history", "forecast-actions_recommendations", "forecast-actions_executions", "forecast-actions_admissions", "forecast-actions_fallbacks",
 	"monitoring", "monitoring_datasets", "monitoring_curves",
 	"ai-config", "ai-config_chat", "assistant:chat",
 }

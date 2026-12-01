@@ -9,7 +9,7 @@ import (
 	"github.com/cylonchau/kube-res-foresight/pkg/model"
 )
 
-// Demand is what decides the pool of a module: its resource class (model.ResourceClassCPU or ResourceClassMemory, "" when it is not evaluated) and whether its Pod asks for GPUs.
+// Demand is what decides the pool of a module: its resource class (one of model.ResourceClasses, "" when it is not evaluated) and whether its Pod asks for GPUs.
 type Demand struct {
 	Class string
 	GPU   int
@@ -32,7 +32,6 @@ type Fit struct {
 const (
 	CodePicked  = "picked"
 	CodeNoClass = "no_class"
-	CodeGPU     = "gpu"
 	CodeNoPool  = "no_pool"
 	CodeNoNode  = "no_node"
 	CodeUnread  = "unread"
@@ -49,19 +48,35 @@ type Choice struct {
 
 // classWords is how a resource class is said in a reason.
 func classWords(class string) string {
-	if class == model.ResourceClassMemory {
+	switch class {
+	case model.ResourceClassMemory:
 		return "memory-intensive"
+	case model.ResourceClassGPU:
+		return "GPU-intensive"
+	case model.ResourceClassBalanced:
+		return "balanced"
 	}
 	return "CPU-intensive"
+}
+
+// known says a class is one a module can have.
+func known(class string) bool {
+	for _, c := range model.ResourceClasses {
+		if c == class {
+			return true
+		}
+	}
+	return false
 }
 
 // Pick chooses the pool of a module. Only pools that are switched on and of the type the module's class is are considered; a pool none of whose nodes is in the cluster is left out
 // when the cluster reports its node labels. Of several, the one with the most matching nodes wins, then the first by name.
 func Pick(pools []*model.NodePool, d Demand, nodes Nodes) Choice {
-	switch {
-	case d.GPU > 0:
-		return Choice{Code: CodeGPU, Class: d.Class, Reason: "the Pod asks for GPUs: node pools are CPU-intensive or memory-intensive, so it is left where it is"}
-	case d.Class != model.ResourceClassCPU && d.Class != model.ResourceClassMemory:
+	// a Pod that asks for GPUs runs only on nodes that have them, whatever the rest of its use looks like
+	if d.GPU > 0 {
+		d.Class = model.ResourceClassGPU
+	}
+	if !known(d.Class) {
 		return Choice{Code: CodeNoClass, Reason: "the resource class of the module is not evaluated yet, so no node pool is recommended"}
 	}
 	var fits []Fit

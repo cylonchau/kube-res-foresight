@@ -60,6 +60,8 @@ type FallbackRecord struct {
 	At       time.Time        `json:"at"`
 	ModuleID uint             `json:"module_id"`
 	Changes  []FallbackChange `json:"changes"`
+	// DecisionMode is what decided the recommendation the record is about ("" when none that is kept).
+	DecisionMode string `json:"decision_mode"`
 	// Result is what became of the configuration the record switched to, as the state (see the snapshot states, or not_applied for a
 	// rollback) and the sentence behind it.
 	ResultState string `json:"result_state"`
@@ -193,6 +195,23 @@ func (r *ForecastRouter) ListFallbacks(c *gin.Context) {
 		}
 		out = append(out, rec)
 	}
+	// a record of what the operator did says which way of deciding the recommendation it acted on was made by
+	refs := make([]rdb.RecommendationRef, len(out))
+	for i, rec := range out {
+		if rec.DecisionMode == "" {
+			refs[i] = rdb.RecommendationRef{ModuleID: rec.ModuleID, Version: rec.Version}
+		}
+	}
+	modes, err := r.Predictions.DecisionModesOf(c.Request.Context(), refs)
+	if err != nil {
+		query.InternalError(c, err)
+		return
+	}
+	for i := range out {
+		if out[i].DecisionMode == "" {
+			out[i].DecisionMode = modes[refs[i]]
+		}
+	}
 	query.SuccessResponse(c, nil, gin.H{"list": out, "total": total, "page": page, "pageSize": size, "search_window_days": windowDays})
 }
 
@@ -203,7 +222,7 @@ func (r *ForecastRouter) degradeRecord(ctx context.Context, light *model.Recomme
 		return FallbackRecord{}, err
 	}
 	out := FallbackRecord{ID: fmt.Sprintf("d-%d", rec.ID), Kind: FallbackDegrade, At: rec.CreatedAt, ModuleID: rec.ModuleID, SnapshotID: rec.ID, Version: rec.Version,
-		Changes: []FallbackChange{}, Reasons: map[string]string{}, Notes: map[string]string{}}
+		DecisionMode: rec.DecisionMode, Changes: []FallbackChange{}, Reasons: map[string]string{}, Notes: map[string]string{}}
 	if rec.DegradeReasons != "" {
 		_ = json.Unmarshal([]byte(rec.DegradeReasons), &out.Reasons)
 	}

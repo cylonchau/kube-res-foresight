@@ -207,6 +207,8 @@ type Compare struct {
 	BucketSeconds int       `json:"bucket_seconds"`
 	From          time.Time `json:"from"`
 	To            time.Time `json:"to"`
+	// LatestForecastAt is when the newest stored forecast of the metric was made, so a page whose range holds none can say where they are.
+	LatestForecastAt *time.Time `json:"latest_forecast_at,omitempty"`
 	// ActualError is why the actual values are missing when Prometheus could not be read; the forecasts are still served.
 	ActualError string `json:"actual_error,omitempty"`
 	// ActualReplicasError is why there is no actual replica curve: the module has no replica metric, or it could not be read.
@@ -325,6 +327,11 @@ func (s *Service) Compare(ctx context.Context, moduleID uint, o CompareOptions) 
 	if perr != nil {
 		return nil, perr
 	}
+	latestAt, err := s.Predictions.LatestForecastAt(ctx, moduleID, o.Metric)
+	if err != nil {
+		return nil, err
+	}
+	out.LatestForecastAt = latestAt
 
 	if o.SkipActual && o.BucketSeconds > 0 {
 		out.BucketSeconds = o.BucketSeconds
@@ -351,9 +358,6 @@ func (s *Service) Compare(ctx context.Context, moduleID uint, o CompareOptions) 
 	}
 	latest := map[key]model.Prediction{}
 	for _, p := range rows {
-		if p.QuantilePermille != 0 && p.QuantilePermille != 500 {
-			continue
-		}
 		k := key{p.AlgorithmID, p.TargetTime.UTC()}
 		// the forecast of a target time is the newest one made at or before it; one made later would be hindsight
 		if p.PredictionTime.After(p.TargetTime) {
@@ -388,6 +392,7 @@ func (s *Service) Compare(ctx context.Context, moduleID uint, o CompareOptions) 
 	}
 	// The curves are the algorithms that run for the module now. One that was disabled or removed has forecasts in the stored history, but
 	// it is no longer an algorithm of the module and does not belong on the chart. When the algorithms cannot be read the stored ones show.
+	// A module that no longer forecasts has no algorithm that runs for it: what was forecast while it did is its history, and all of it is shown.
 	runs, runsErr := s.runsOf(ctx, mod)
 	current := map[string]bool{}
 	for _, inst := range runs {
@@ -395,7 +400,7 @@ func (s *Service) Compare(ctx context.Context, moduleID uint, o CompareOptions) 
 	}
 	ids := make([]string, 0, len(by))
 	for id := range by {
-		if runsErr == nil && !current[id] {
+		if runsErr == nil && mod.Predicts() && !current[id] {
 			continue
 		}
 		ids = append(ids, id)

@@ -132,6 +132,7 @@ func RegisteredRouter(e *gin.Engine) {
 	nodePoolGroup.GET("", nodePoolHandler.List)
 	nodePoolGroup.POST("", nodePoolHandler.Create)
 	nodePoolGroup.POST("/batch-delete", nodePoolHandler.BatchDelete)
+	nodePoolGroup.GET("/recommendations", nodePoolHandler.Recommendations)
 	nodePoolGroup.GET("/:id", nodePoolHandler.Get)
 	nodePoolGroup.PUT("/:id", nodePoolHandler.Update)
 	nodePoolGroup.DELETE("/:id", nodePoolHandler.Delete)
@@ -148,6 +149,7 @@ func RegisteredRouter(e *gin.Engine) {
 
 	forecastService := forecastsvc.New(rdb.NewModuleDAO(model.DB), rdb.NewMetricMappingDAO(model.DB), rdb.NewDatasourceDAO(model.DB),
 		rdb.NewSampleDAO(model.DB), rdb.NewPredictionDAO(model.DB))
+	nodePoolHandler.Modules, nodePoolHandler.Service = rdb.NewModuleDAO(model.DB), forecastService
 	forecastHandler := &v1.ForecastRouter{Clusters: rdb.NewClusterDAO(model.DB), Modules: rdb.NewModuleDAO(model.DB), Configs: rdb.NewAlgorithmDAO(model.DB), Mappings: rdb.NewMetricMappingDAO(model.DB),
 		Predictions: rdb.NewPredictionDAO(model.DB), Service: forecastService, Config: rdb.NewSysConfigDAO(model.DB),
 		Async: &asyncrun.Queue{Tasks: rdb.NewAsyncTaskDAO(model.DB), Jobs: rdb.NewJobDAO(model.DB)}}
@@ -336,6 +338,11 @@ func RegisteredRouter(e *gin.Engine) {
 	v1Group.GET("/rule-decisions", forecastHandler.RuleDecisions)
 	// the pages of the recommendation mode read what that mode keeps of its own
 	v1Group.GET("/recommendation-mode/modules", forecastHandler.RecommendationModules)
+	v1Group.GET("/recommendation-mode/history", forecastHandler.RecommendationHistory)
+	v1Group.GET("/recommendation-mode/effect", forecastHandler.RecommendationEffect)
+	v1Group.GET("/recommendation-mode/evaluations", forecastHandler.RecommendationEvaluations)
+	v1Group.GET("/recommendation-mode/leaderboard", forecastHandler.RecommendationLeaderboard)
+	v1Group.POST("/recommendation-mode/evaluate", forecastHandler.RecommendationEvaluate)
 	v1Group.GET("/recommendation-mode/runs", forecastHandler.RecommendationRuns)
 
 	ldapHandler := &v1.LDAPRouter{Service: ldapService}

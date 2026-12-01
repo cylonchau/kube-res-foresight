@@ -27,6 +27,9 @@ func pageButtons() []permissionSeed {
 		button("forecast-actions_executions", "forecast-actions:executions:delete", "Delete Execution Records", "header", "error", "POST /api/v1/records/batch-delete"),
 		button("forecast-actions_admissions", "forecast-actions:admissions:delete", "Delete Admission Records", "header", "error", "POST /api/v1/records/batch-delete"),
 		button("forecast-actions_recommendations", "forecast-actions:recommendations:calculate", "Calculate Recommendation Now", "row", "primary", "POST /api/v1/modules/:id/rule-decisions/run"),
+		button("recommendation-mode_runs", "recommendation-mode:runs:calculate", "Calculate Now", "row", "primary", "POST /api/v1/modules/:id/rule-decisions/run"),
+		button("recommendation-mode_evaluations", "recommendation-mode:evaluations:run", "Evaluate Now", "header", "primary", "POST /api/v1/recommendation-mode/evaluate"),
+		button("recommendation-mode_evaluations", "recommendation-mode:evaluations:delete", "Delete Evaluation Records", "header", "error", "POST /api/v1/records/batch-delete"),
 		button("monitoring_datasets", "monitoring:datasets:edit", "Edit Module Metrics", "row", "primary", "POST /api/v1/modules/:id/sources", "PUT /api/v1/modules/:id/sources/:sid",
 			"DELETE /api/v1/modules/:id/sources/:sid"),
 	}

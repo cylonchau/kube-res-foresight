@@ -27,8 +27,8 @@ var retiredMenuCodes = map[string]bool{
 	"forecast-results_overprovision": true, "forecast-results_overprovision-detail": true, "forecast-results_cluster-dashboard": true,
 	// the Resource Assessment page is gone: the fixed formula is the recommendation mode of a module, and what it calculated is read with the module's recommendations and on its resource dashboard
 	"resource-analysis_rules": true,
-	// the recommendation mode is one page, the modules with the runs of their calculation: the history, effect, evaluation and ranking pages were removed
-	"recommendation-mode_history": true, "recommendation-mode_effect": true, "recommendation-mode_evaluations": true, "recommendation-mode_leaderboard": true, "recommendation-mode_runs": true,
+	// the history data is one page of both ways of deciding, with the recommendations and execution
+	"forecast-results_history": true, "recommendation-mode_history": true,
 }
 
 // retiredButtonCodes are API permissions of removed features; the upgrade deletes them with their grants.
@@ -39,13 +39,13 @@ func IsRetiredPermission(code string) bool { return retiredMenuCodes[code] || re
 
 // IsPlatformRoute limits navigation to the supported modules and the hidden profile page.
 func IsPlatformRoute(code string) bool {
-	if code == "user-center" || code == "dashboard" || code == "node-pool" {
+	if code == "user-center" || code == "dashboard" {
 		return true
 	}
 	if code == "system_coins" || retiredMenuCodes[code] {
 		return false
 	}
-	for _, module := range []string{"system", "authorization", "task-center", "datasource", "forecast", "forecast-modules", "resource-analysis", "forecast-results", "recommendation-mode", "forecast-actions", "monitoring", "ai-config"} {
+	for _, module := range []string{"system", "authorization", "task-center", "datasource", "forecast", "forecast-modules", "resource-analysis", "forecast-results", "recommendation-mode", "forecast-actions", "node-pool", "monitoring", "ai-config"} {
 		if code == module || strings.HasPrefix(code, module+"_") {
 			return true
 		}

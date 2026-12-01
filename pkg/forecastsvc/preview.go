@@ -123,6 +123,9 @@ func (s *Service) PreviewChange(ctx context.Context, moduleID uint, hours int, c
 	if err != nil {
 		return nil, err
 	}
+	if !m.Predicts() {
+		return nil, fmt.Errorf("%w: %s", ErrNothingToScore, notForecasting(m))
+	}
 	if len(runs) == 0 {
 		return nil, fmt.Errorf("%w: no algorithm is enabled", ErrNothingToScore)
 	}

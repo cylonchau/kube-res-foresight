@@ -6,6 +6,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/cylonchau/kube-res-foresight/pkg/logger"
 	"github.com/cylonchau/kube-res-foresight/pkg/model"
 	"github.com/cylonchau/kube-res-foresight/pkg/timing"
 )
@@ -175,4 +176,36 @@ func (s *Service) forecastsAreCurrent(ctx context.Context, m *model.ForecastModu
 		return false
 	}
 	return s.now().Sub(last) <= s.Timing(ctx, timing.DecisionForecastMaxAge)
+}
+
+// RecomputeSoon makes the recommendation of a module again right away, in the background, after what decides it was changed: until then the newest recommendation is the one of the
+// settings before, and the pages that show it would speak of a mode, a basis or a node pool setting the module no longer has. A module that is off or only observed gets none.
+// What fails is logged and left to the scheduled run.
+func (s *Service) RecomputeSoon(ctx context.Context, m *model.ForecastModule) {
+	if !m.Enabled || m.Mode == model.ModeObserve {
+		return
+	}
+	id := m.ID
+	work, cancel := context.WithTimeout(context.WithoutCancel(ctx), s.Timing(ctx, timing.RefreshBudget))
+	run := func() {
+		defer cancel()
+		lock := s.pipelineLock(id)
+		lock.Lock()
+		defer lock.Unlock()
+		current, err := s.Modules.Get(work, id)
+		if err == nil {
+			err = s.refreshRule(work, current)
+		}
+		if err == nil {
+			_, _, err = s.Recommend(work, id)
+		}
+		if err != nil {
+			logger.Warn("the recommendation of a changed module could not be made again", logger.Int("module", int(id)), logger.Err(err))
+		}
+	}
+	if s.Spawn != nil {
+		s.Spawn(run)
+		return
+	}
+	go run()
 }

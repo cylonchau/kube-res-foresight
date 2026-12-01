@@ -82,6 +82,9 @@ func ruleRowOf(m *model.ForecastModule, d *DetailOverprovision, at time.Time) *m
 	}
 	row.CPUSet, row.CPUCurrentMilli, row.CPURecommendedMilli, row.CPULimitMilli, row.CPUP90, row.CPUP95, row.CPUP99, row.CPUStatus = resource(rec.CPU, advice.CPU)
 	row.MemorySet, row.MemoryCurrentBytes, row.MemoryRecommendedBytes, row.MemoryLimitBytes, row.MemoryP90, row.MemoryP95, row.MemoryP99, row.MemoryStatus = resource(rec.Memory, advice.Memory)
+	if rec.GPU != nil {
+		row.GPUP90, row.GPUP95, row.GPUP99 = rec.GPU.P90, rec.GPU.P95, rec.GPU.P99
+	}
 	if rec.CPU != nil {
 		row.Confidence = string(rec.CPU.Confidence)
 	} else if rec.Memory != nil {
@@ -231,10 +234,13 @@ func (s *Service) RuleDecide(ctx context.Context, moduleID uint) (*model.RuleDec
 		return nil, err
 	}
 	if last != nil && sameRule(last, row) {
-		if err := s.Rules.Touch(ctx, last.ID, row.CheckedAt); err != nil {
+		// the use may have moved without moving a figure the decision is made of: the percentiles kept are the ones of now
+		last.CheckedAt = row.CheckedAt
+		last.CPUP90, last.CPUP95, last.CPUP99, last.MemoryP90, last.MemoryP95, last.MemoryP99 = row.CPUP90, row.CPUP95, row.CPUP99, row.MemoryP90, row.MemoryP95, row.MemoryP99
+		last.GPUP90, last.GPUP95, last.GPUP99 = row.GPUP90, row.GPUP95, row.GPUP99
+		if err := s.Rules.Recheck(ctx, last); err != nil {
 			return nil, err
 		}
-		last.CheckedAt = row.CheckedAt
 		if err := s.storeCycle(ctx, m, d, last, minutes, started); err != nil {
 			return nil, err
 		}

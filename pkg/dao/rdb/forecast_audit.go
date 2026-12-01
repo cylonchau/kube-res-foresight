@@ -396,3 +396,37 @@ func (dao *PredictionDAO) ModuleSummaries(ctx context.Context, modules []*model.
 	}
 	return out, nil
 }
+
+// RecommendationRef names one recommendation: the module and its version.
+type RecommendationRef struct {
+	ModuleID uint
+	Version  int
+}
+
+// DecisionModesOf are the ways of deciding of the recommendations named, for the records that acted on them. A recommendation that is no longer kept is left out.
+func (dao *PredictionDAO) DecisionModesOf(ctx context.Context, refs []RecommendationRef) (map[RecommendationRef]string, error) {
+	out := map[RecommendationRef]string{}
+	wanted := map[RecommendationRef]bool{}
+	var modules []uint
+	var versions []int
+	for _, r := range refs {
+		if r.ModuleID == 0 || r.Version <= 0 || wanted[r] {
+			continue
+		}
+		wanted[r] = true
+		modules, versions = append(modules, r.ModuleID), append(versions, r.Version)
+	}
+	if len(wanted) == 0 {
+		return out, nil
+	}
+	var rows []model.Recommendation
+	if err := dao.db.WithContext(ctx).Select("module_id", "version", "decision_mode").Where("module_id IN ? AND version IN ?", modules, versions).Find(&rows).Error; err != nil {
+		return nil, err
+	}
+	for _, r := range rows {
+		if ref := (RecommendationRef{r.ModuleID, r.Version}); wanted[ref] {
+			out[ref] = r.DecisionMode
+		}
+	}
+	return out, nil
+}

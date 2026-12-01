@@ -74,7 +74,7 @@ func runDetail(samples []model.MetricSample, in forecast.Input, stepSeconds, max
 func (s *Service) loadTarget(ctx context.Context, m *model.AlgorithmRun, metric string) (forecast.Input, *model.MetricSeries, error) {
 	series, err := s.Samples.Series(ctx, m.ID, metric)
 	if err != nil {
-		return forecast.Input{}, nil, fmt.Errorf("%w: no collected history for %s", ErrNotConfigured, metric)
+		return forecast.Input{}, nil, fmt.Errorf("%w: no collected history for %s%s", ErrNotConfigured, metric, s.collectFailure(ctx, m.ID, metric))
 	}
 	step := time.Duration(series.StepSeconds) * time.Second
 	now := s.now()
@@ -97,13 +97,13 @@ func (s *Service) loadTarget(ctx context.Context, m *model.AlgorithmRun, metric 
 	}
 	in, _, ok := collector.ToInput(points, from, to, step, m.MaxFillSteps, fill)
 	if !ok {
-		return forecast.Input{}, series, fmt.Errorf("%w: no stored samples for %s", ErrNotConfigured, metric)
+		return forecast.Input{}, series, s.noNewData(ctx, series, m.ID, metric, to)
 	}
 	if m.MinPoints > 0 && len(in.Values) < m.MinPoints {
 		return forecast.Input{}, series, fmt.Errorf("%w: %s has %d usable points, the module needs at least %d", ErrInsufficientData, metric, len(in.Values), m.MinPoints)
 	}
 	if lag := to.Sub(in.End); lag > staleAfter(m, step) {
-		return forecast.Input{}, series, fmt.Errorf("%w: newest %s sample is %s old", ErrStale, metric, lag.Round(time.Second))
+		return forecast.Input{}, series, s.staleData(ctx, m.ID, metric, in.End, lag)
 	}
 	if len(samples) > 1 {
 		span := int((samples[len(samples)-1].TS-samples[0].TS)/int64(series.StepSeconds)) + 1

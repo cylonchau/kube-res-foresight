@@ -43,6 +43,8 @@ type Service struct {
 	// Config reads the system parameters the pipeline follows (the Pod resource spec policy); nil keeps the defaults.
 	Config      *rdb.SysConfigDAO
 	Predictions *rdb.PredictionDAO
+	// Spawn runs work that goes on after a request is answered; nil runs it in a goroutine of its own (a test runs it in place).
+	Spawn func(func())
 	// RunStates holds what the scheduled pipeline remembers per module; built from the module DAO's handle.
 	RunStates *rdb.RunStateDAO
 	// Overprovision keeps the results of the over-provisioning analysis (P10 A2).

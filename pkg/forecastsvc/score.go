@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"math"
 	"sort"
+	"strings"
 	"time"
 
 	"github.com/cylonchau/kube-res-foresight/pkg/forecast"
@@ -14,7 +15,7 @@ import (
 )
 
 // ErrNothingToScore means no algorithm instance is bound to the module or no usable history exists to replay.
-var ErrNothingToScore = fmt.Errorf("%w: nothing to score", ErrNotConfigured)
+var ErrNothingToScore error = &stepError{"nothing to score", ErrNotConfigured}
 
 // calcInputs turns the values of each source into the inputs of the multi-metric calculation. A source with no
 // entry in values is missing, and why[key] says why.
@@ -100,6 +101,9 @@ func (s *Service) ScoreModule(ctx context.Context, moduleID uint) ([]*model.Algo
 	if err != nil {
 		return nil, err
 	}
+	if !m.Predicts() {
+		return nil, fmt.Errorf("%w: %s", ErrNothingToScore, notForecasting(m))
+	}
 	if len(bs) == 0 {
 		return nil, fmt.Errorf("%w: no algorithm is enabled", ErrNothingToScore)
 	}
@@ -122,10 +126,12 @@ func (s *Service) ScoreModule(ctx context.Context, moduleID uint) ([]*model.Algo
 
 	var rows []*model.AlgorithmScore
 	weight := map[string]float64{}
+	var why failures
 	for i, b := range bs {
 		stepReport(ctx, "score: "+b.Key(), i, len(bs), rows)
 		row, err := s.scoreInstance(ctx, m, b, currentReplicas, oomGrid)
 		if err != nil {
+			why.add(b.Key(), err)
 			continue // an instance with nothing to replay has no score yet; the others are still ranked
 		}
 		rows = append(rows, row)
@@ -136,7 +142,8 @@ func (s *Service) ScoreModule(ctx context.Context, moduleID uint) ([]*model.Algo
 		weight[row.Algorithm] = w
 	}
 	if len(rows) == 0 {
-		return nil, ErrNothingToScore
+		// what stopped each of them is said: "nothing to score" alone leaves nothing to act on
+		return nil, fmt.Errorf("%w: %s", ErrNothingToScore, why.String())
 	}
 	sort.SliceStable(rows, func(i, j int) bool {
 		a, b := rows[i].Score*weight[rows[i].Algorithm], rows[j].Score*weight[rows[j].Algorithm]
@@ -203,7 +210,13 @@ func (s *Service) scoreInstance(ctx context.Context, m *model.ForecastModule, in
 		grids[src.Key] = in
 	}
 	if len(grids) == 0 {
-		return nil, fmt.Errorf("%w: no source has usable history", ErrNothingToScore)
+		var said []string
+		for _, src := range sources {
+			if reason := why[src.Key]; reason != "" {
+				said = append(said, reason)
+			}
+		}
+		return nil, fmt.Errorf("%w: no source has usable history (%s)", ErrNothingToScore, strings.Join(said, "; "))
 	}
 	// the windows end at the newest sample every source has
 	end := time.Time{}

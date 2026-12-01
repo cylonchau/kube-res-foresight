@@ -12,16 +12,9 @@ func init() {
 	RegisterModel(&ClusterNodeLabel{})
 }
 
-// The types of a node pool: what the nodes of the pool are good for. They are the two resource classes a module can have (ResourceClassCPU, ResourceClassMemory).
-const (
-	// NodePoolCPU is a pool of CPU-intensive nodes.
-	NodePoolCPU = "cpu"
-	// NodePoolMemory is a pool of memory-intensive nodes.
-	NodePoolMemory = "memory"
-)
-
-// NodePoolKinds lists the types.
-var NodePoolKinds = []string{NodePoolCPU, NodePoolMemory}
+// NodePoolKinds lists the types of a node pool: what the nodes of the pool are good for. They are the resource classes a module can have (ResourceClasses), and a module is
+// recommended a pool of the type of its class.
+var NodePoolKinds = ResourceClasses
 
 // NodePool is a group of Kubernetes nodes a workload can be steered to: its name, its type, the Node Selector put on a Pod that goes there, and the labels its nodes carry. The
 // platform recommends a module a pool of the type its resource class is; whether the module is moved to it is decided by its run mode (see ForecastModule.NodePoolEnabled).
@@ -106,7 +99,7 @@ func (p *NodePool) Validate() error {
 		return fmt.Errorf("the name of the node pool is required")
 	}
 	if !oneOf(p.Kind, NodePoolKinds) {
-		return fmt.Errorf("the type of the node pool must be %q (CPU-intensive) or %q (memory-intensive)", NodePoolCPU, NodePoolMemory)
+		return fmt.Errorf("the type of the node pool must be one of %s", strings.Join(NodePoolKinds, ", "))
 	}
 	if len(p.NodeSelector) == 0 {
 		return fmt.Errorf("the Node Selector of the node pool is required")

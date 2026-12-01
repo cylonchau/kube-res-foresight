@@ -458,6 +458,10 @@ func (s *Service) measuredNeeds(ctx context.Context, m *model.ForecastModule, si
 	if err != nil {
 		return nil, nil, "the sources of the module could not be read: " + err.Error()
 	}
+	if len(bs) == 0 {
+		// no algorithm runs for the module (it is not in the forecast mode): its measured load is read from its sources all the same
+		bs = boundSet{dataOf(m)}
+	}
 	if len(s.demandSources(ctx, bs, cfg)) == 0 {
 		return nil, bs, "the load cannot be turned into replicas: no workload-level CPU, memory or request-rate series with a per-Pod request or capacity"
 	}

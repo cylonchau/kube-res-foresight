@@ -62,7 +62,8 @@ func TestTheBusinessRoleHasThePagesOfTheForecastsAndTheChatAndNothingOfTheSystem
 		{"GET", "/api/v1/assistant/conversations"}, {"POST", "/api/v1/assistant/conversations"}, {"GET", "/api/v1/assistant/conversations/4"},
 		{"PUT", "/api/v1/assistant/conversations/4"}, {"DELETE", "/api/v1/assistant/conversations/4"}, {"POST", "/api/v1/assistant/conversations/batch-delete"},
 		{"GET", "/api/v1/assistant/status"}, {"POST", "/api/v1/assistant/skill"}, {"POST", "/api/v1/assistant/mail-me"},
-		{"GET", "/api/v1/recommendation-mode/modules"}, {"GET", "/api/v1/recommendation-mode/runs"},
+		{"GET", "/api/v1/recommendation-mode/modules"}, {"GET", "/api/v1/recommendation-mode/runs"}, {"GET", "/api/v1/recommendation-mode/effect"},
+		{"GET", "/api/v1/recommendation-mode/evaluations"}, {"GET", "/api/v1/recommendation-mode/leaderboard"}, {"GET", "/api/v1/recommendation-mode/history"},
 		{"GET", "/api/v1/dataset/catalog"}, {"GET", "/api/v1/metric-mappings"}, {"GET", "/api/v1/modules/5/sources"}, {"GET", "/api/v1/modules/5/state"},
 		{"GET", "/api/v1/configs/analysis.rec_p90_target_percent"}, {"GET", "/api/v1/configs/operator.degrade_hold_seconds"},
 	}
@@ -76,6 +77,7 @@ func TestTheBusinessRoleHasThePagesOfTheForecastsAndTheChatAndNothingOfTheSystem
 		{"GET", "/api/v1/assistant/tasks"}, {"GET", "/api/v1/assistant/skills"}, {"GET", "/api/v1/diagnostics/database"}, {"GET", "/api/v1/operation-logs"},
 		{"DELETE", "/api/v1/operation-logs"}, {"GET", "/api/v1/jobs"}, {"POST", "/api/v1/metric-mappings"}, {"GET", "/api/v1/node-pools"}, {"GET", "/api/v1/configs/notify.email.password"}, {"GET", "/api/v1/configs"},
 		{"PUT", "/api/v1/configs/analysis.rec_p90_target_percent"}, {"DELETE", "/api/v1/records/batch-delete"}, {"POST", "/api/v1/records/batch-delete"}, {"GET", "/api/v1/dashboard"}, {"POST", "/api/v1/overprovision/run"}, {"POST", "/api/v1/operator/inventory"}, {"GET", "/api/v1/operator/inventory-targets"}, {"POST", "/api/v1/inventory/nodes"},
+		{"POST", "/api/v1/recommendation-mode/evaluate"}, {"GET", "/api/v1/node-pools/recommendations"},
 	}
 	for _, c := range no {
 		assert.False(t, allowed(t, db, BusinessRoleCode, c[0], c[1]), "%s %s is not for the business role", c[0], c[1])
