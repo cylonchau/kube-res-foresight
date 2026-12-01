@@ -40,9 +40,11 @@ type LiveQuery struct {
 	Per    string `json:"per"`
 	Step   string `json:"step"`
 	Points int    `json:"points"`
-	// Error says why there are no points; Skipped is true when the time limit of the request was over before the query was sent or answered.
+	// Error says why there are no points; Skipped is true when the time limit of the request was over before the query was sent or answered, Failed when the data source
+	// refused it or could not be reached (a query that was answered with no data is neither).
 	Error   string `json:"error,omitempty"`
 	Skipped bool   `json:"skipped,omitempty"`
+	Failed  bool   `json:"failed,omitempty"`
 }
 
 // liveRead is what the loader keeps of reading Prometheus.
@@ -206,7 +208,7 @@ func (l *opLoader) readLive() {
 			if querier, err = l.s.querierOf(l.ctx, j.ds); err != nil {
 				mu.Unlock()
 				<-slots
-				l.live.queries[j.index].Error = err.Error()
+				l.live.queries[j.index].Error, l.live.queries[j.index].Failed = err.Error(), true
 				resultcache.Finished(l.ctx)
 				continue
 			}
@@ -222,7 +224,7 @@ func (l *opLoader) readLive() {
 			// the first point is one step after the start: a window of a day at 5 minutes is 288 points, not 289
 			points, err := collector.Fetch(askCtx, querier, j.expr, l.from.Add(j.step), l.to, j.step, collector.Options{Attempts: 1, Concurrency: 1})
 			if err != nil {
-				q.Error = err.Error() + seriesHint(err.Error())
+				q.Error, q.Failed = err.Error()+seriesHint(err.Error()), true
 				return
 			}
 			scale := j.src.Scale

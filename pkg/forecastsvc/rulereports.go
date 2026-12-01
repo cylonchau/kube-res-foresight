@@ -168,15 +168,6 @@ func rankCalibers(scores []*rdb.CaliberScore) []*RankedCaliber {
 	return out
 }
 
-// RuleLeaderboard ranks the bases by the actual evaluations since a time, of one module or of all together (moduleID 0).
-func (s *Service) RuleLeaderboard(ctx context.Context, moduleID uint, since time.Time) ([]*RankedCaliber, error) {
-	scores, err := s.Results.Scores(ctx, rdb.RecEvaluationFilter{ModuleID: moduleID, Since: &since}, false)
-	if err != nil {
-		return nil, err
-	}
-	return rankCalibers(scores), nil
-}
-
 // RuleEffectRow is the effect of the recommendation mode on one module over a period.
 type RuleEffectRow struct {
 	ModuleID  uint   `json:"module_id"`

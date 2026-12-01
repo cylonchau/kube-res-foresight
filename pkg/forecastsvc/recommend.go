@@ -146,8 +146,10 @@ type RuleDetail struct {
 	Calculation *model.RuleDecision `json:"calculation,omitempty"`
 	Unavailable string              `json:"unavailable,omitempty"`
 	Replicas    bool                `json:"replicas_taken,omitempty"`
-	CPU         bool                `json:"cpu_taken,omitempty"`
-	Memory      bool                `json:"memory_taken,omitempty"`
+	// ReplicasFirst says the decision changes the replicas and leaves the Requests as they are (see oneWayAtATime).
+	ReplicasFirst bool `json:"replicas_first,omitempty"`
+	CPU           bool `json:"cpu_taken,omitempty"`
+	Memory        bool `json:"memory_taken,omitempty"`
 	// what the algorithms said, before the rule took the field (absent when the field did not come from an algorithm)
 	AlgorithmReplicas int64 `json:"algorithm_replicas,omitempty"`
 	AlgorithmCPUMilli int64 `json:"algorithm_cpu_milli,omitempty"`
@@ -755,9 +757,11 @@ func (s *Service) decide(ctx context.Context, moduleID uint, failed map[string]s
 	}
 	var ruleRow *model.RuleDecision
 	ruleWhy := ""
+	var ruleStatus RuleStatus
 	if m.FollowsRule() {
 		// a calculation that is not certain is shown as it is, and nothing acts on it; with none that is recent there are no figures
-		ruleRow, ruleWhy = s.RuleCurrent(ctx, m)
+		ruleStatus = s.RuleStatusOf(ctx, m)
+		ruleRow, ruleWhy = ruleStatus.Row, ruleStatus.Why
 		if ruleRow != nil {
 			ruleDetail.DecisionID, ruleDetail.Calculation = ruleRow.ID, ruleRow
 			if m.HasReplicas() {
@@ -856,6 +860,7 @@ func (s *Service) decide(ctx context.Context, moduleID uint, failed map[string]s
 	takeRuleResources(&rec, ruleRow, ruleDetail)
 	if m.FollowsRule() {
 		onlyTheCalculation(&rec, ruleWhy)
+		oneWayAtATime(m, &rec, current, ruleDetail)
 	}
 	// the sentence of a figure nothing gave speaks of a forecast only where one is made
 	if !m.Predicts() {
@@ -927,10 +932,11 @@ func (s *Service) decide(ctx context.Context, moduleID uint, failed map[string]s
 	detail.Need = s.needOf(ctx, m, bs, detail, rec, recFree, plan0, current, effectiveMax, conservatism, now)
 	if m.FollowsRule() {
 		ruleNeed(detail.Need, ruleRow)
-		if ruleWhy != "" {
+		// only a fault degrades: waiting for a calculation and a history still too short are the ordinary course of the mode
+		if ruleStatus.Fault() {
 			code := DegradeRuleUnavailable
-			if ruleRow != nil {
-				code = DegradeRuleUncertain
+			if ruleStatus.Kind == RuleNoData {
+				code = DegradeRuleNoData
 			}
 			fields := []string{"cpu", "memory"}
 			if m.HasReplicas() {
@@ -969,8 +975,8 @@ func (s *Service) decide(ctx context.Context, moduleID uint, failed map[string]s
 		row.RuleCaliber, row.RuleCycleAt = model.CaliberName(ruleRow.Caliber), &at
 	}
 	row.DecisionMode = detail.DecisionMode
-	if ruleRow != nil && ruleWhy != "" {
-		row.Advisory, row.AdvisoryReason = true, clip(ruleWhy, 400)
+	if ruleWhy != "" {
+		row.Advisory, row.AdvisoryKind, row.AdvisoryReason = true, ruleStatus.Kind, clip(ruleWhy, 400)
 	}
 	if np := detail.NodePool; np != nil && np.Pool != nil {
 		row.NodePoolID, row.NodePool = np.Pool.PoolID, np.Pool.Name
@@ -1011,6 +1017,28 @@ func (s *Service) decide(ctx context.Context, moduleID uint, failed map[string]s
 		}
 	}
 	return row, detail, nil
+}
+
+// oneWayAtATime keeps a module the platform scales and sets the Pod spec of (auto mode) to one of the two ways of adjusting it. The formula gives the replicas that carry the use
+// with the Requests the Pods have now, and the Requests that carry it with the replicas that run now: each is right with the other left alone, and applying both counts the
+// difference twice (a workload with generous Requests would lose replicas and Requests at once and be left short). When the decision changes the replicas the Requests stay;
+// they are taken again once the replicas stand where the formula puts them. The memory an OOM kill asks for is raised whatever happens.
+func oneWayAtATime(m *model.ForecastModule, rec *decision.Recommendation, current int, d *RuleDetail) {
+	if m.Mode != model.ModeAuto || !m.HasReplicas() || rec.Replicas.Source != decision.SourceRule || !rec.Replicas.Set {
+		return
+	}
+	if current > 0 && rec.Replicas.Value == int64(current) {
+		return
+	}
+	for _, f := range []*decision.Field{&rec.CPUMilli, &rec.MemoryBytes} {
+		if f.Source != decision.SourceRule || f.Floored {
+			continue
+		}
+		*f = decision.Field{Source: decision.SourceOriginal, Reason: fmt.Sprintf(
+			"this decision changes the replicas from %d to %d, worked out with the Requests the Pods have: the Requests stay. Changing the Pod instead is the other way, and applying both would count the same difference twice",
+			current, rec.Replicas.Value)}
+	}
+	d.ReplicasFirst = true
 }
 
 // onlyTheCalculation leaves a module of the recommendation mode with what its calculation gave: a field the calculation did not give is left as the workload has it, not filled with the
@@ -1056,6 +1084,24 @@ func ruleNeed(n *NeedDetail, rd *model.RuleDecision) {
 		if rd.CurrentReplicas > 0 {
 			n.Replicas.Current = int64(rd.CurrentReplicas)
 		}
+	}
+	// the figures the formula was worked out with are the ones to read its result against
+	if rd.CPUCurrentMilli > 0 {
+		n.CPU.Current, n.CurrentFrom = rd.CPUCurrentMilli, "calculation"
+	}
+	if rd.MemoryCurrentBytes > 0 {
+		n.Memory.Current, n.CurrentFrom = rd.MemoryCurrentBytes, "calculation"
+	}
+	n.Total = totalsOfTheRunningPods(n)
+}
+
+// totalsOfTheRunningPods are the totals of a calculation of the recommendation mode: the Pods that run times the figure of one Pod of each column. The replicas the formula
+// asks for are the other way to the same end, worked out with the Requests as they are, so they are not multiplied with the recommended Requests.
+func totalsOfTheRunningPods(n *NeedDetail) NeedTotals {
+	pods := n.Replicas.Current
+	return NeedTotals{
+		NeededCPUMilli: pods * n.CPU.Needed, RecommendedCPUMilli: pods * n.CPU.Recommended, CurrentCPUMilli: pods * n.CPU.Current,
+		NeededMemoryBytes: pods * n.Memory.Needed, RecommendedMemoryBytes: pods * n.Memory.Recommended, CurrentMemoryBytes: pods * n.Memory.Current,
 	}
 }
 

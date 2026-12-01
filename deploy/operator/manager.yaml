@@ -71,7 +71,7 @@ spec:
             # action once): the file is in an emptyDir, so it survives a restart of the container.
             - --report-spool-file=/var/spool/kube-res-foresight-operator/reports.jsonl
             # What the platform last gave (the modules and their decisions) and what the operator changed lately, so a restart while the platform is away goes
-            # on from it, and the time windows keep counting.
+            # on from it, and a cooldown keeps counting.
             - --state-file=/var/spool/kube-res-foresight-operator/state.json
             # The inventory, read-only: the nodes, and the workloads of the modules with their Pods and the requests and limits of their containers, for the
             # resource pages of the platform. 0 turns it off (and the read access to nodes and pods in rbac/role.yaml is then not needed).

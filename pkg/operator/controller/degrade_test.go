@@ -172,7 +172,7 @@ func TestHoldingKeepsTheReplicasAndOnlyADegradedModuleAppliesItsFallbackInSteps(
 func TestAnOutageHoldsThenDegradesInStepsRecoversWithoutShrinkingAtOnceAndKeepsEveryRecord(t *testing.T) {
 	clock := now
 	p := &fakePlatform{modules: []PlatformModule{apiModule()}, replicas: 4}
-	p.modules[0].FallbackReplicas, p.modules[0].MaxReplicas = 12, 20
+	p.modules[0].FallbackReplicas, p.modules[0].MaxReplicas, p.modules[0].ScaleDownMaxStep = 12, 20, 2
 	srv := httptest.NewServer(p.handler())
 	t.Cleanup(srv.Close)
 	c := fake.NewClientBuilder().WithScheme(testScheme(t)).WithObjects(deployment(4, 4)).Build()
@@ -225,7 +225,7 @@ func TestAnOutageHoldsThenDegradesInStepsRecoversWithoutShrinkingAtOnceAndKeepsE
 	assert.EqualValues(t, 12, round(time.Minute), "first answer after the outage")
 	assert.EqualValues(t, 12, round(time.Minute), "second answer: two answers are not enough before the stable period")
 	assert.EqualValues(t, 12, round(2*time.Minute), "three minutes after the first answer")
-	assert.EqualValues(t, 10, round(2*time.Minute+time.Second), "five minutes after the first answer: the platform decides again, two replicas to a time window")
+	assert.EqualValues(t, 10, round(2*time.Minute+time.Second), "five minutes after the first answer: the platform decides again, a step of two at a time")
 
 	// the platform got every action, once, in the order they were taken, with the state of the module and what the replicas followed
 	p.mu.Lock()

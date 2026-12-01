@@ -104,7 +104,6 @@ func Apply(dst, src *model.ForecastModule, groups []string) {
 			}
 			dst.ScaleUpMaxStep, dst.ScaleDownMaxStep = src.ScaleUpMaxStep, src.ScaleDownMaxStep
 			dst.ScaleUpCooldownSeconds, dst.ScaleDownCooldownSeconds = src.ScaleUpCooldownSeconds, src.ScaleDownCooldownSeconds
-			dst.ScaleWindowSeconds, dst.ScaleWindowMaxUp, dst.ScaleWindowMaxDown, dst.ScaleMinStep = src.ScaleWindowSeconds, src.ScaleWindowMaxUp, src.ScaleWindowMaxDown, src.ScaleMinStep
 		case GroupData:
 			dst.LookbackHours, dst.HorizonMinutes, dst.MaxFillSteps = src.LookbackHours, src.HorizonMinutes, src.MaxFillSteps
 			dst.StepSeconds, dst.WindowSteps, dst.MinPoints, dst.RunIntervalMinutes = src.StepSeconds, src.WindowSteps, src.MinPoints, src.RunIntervalMinutes

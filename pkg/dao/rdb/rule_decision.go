@@ -62,7 +62,7 @@ func (dao *RuleDecisionDAO) LatestOfAll(ctx context.Context) (map[uint]*model.Ru
 // Recheck stores that a calculation came out the same again: when, and the percentiles of the use as they are now.
 func (dao *RuleDecisionDAO) Recheck(ctx context.Context, row *model.RuleDecision) error {
 	return dao.db.WithContext(ctx).Model(&model.RuleDecision{}).Where("id = ?", row.ID).
-		Select("checked_at", "cpu_p90", "cpu_p95", "cpu_p99", "memory_p90", "memory_p95", "memory_p99", "gpu_p90", "gpu_p95", "gpu_p99").Updates(row).Error
+		Select("checked_at", "caution", "cpu_p90", "cpu_p95", "cpu_p99", "memory_p90", "memory_p95", "memory_p99", "gpu_p90", "gpu_p95", "gpu_p99").Updates(row).Error
 }
 
 // List is the calculations of a module, newest first.

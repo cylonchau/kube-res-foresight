@@ -136,6 +136,9 @@ func (s *Service) IngestChanges(ctx context.Context, c *model.Cluster, batch clu
 	if out.Added, err = s.DAO.AddChanges(ctx, c.Name, rows); err != nil {
 		return nil, err
 	}
+	if _, err = s.recordHPA(ctx, c, batch.Changes); err != nil {
+		return nil, err
+	}
 	return out, nil
 }
 

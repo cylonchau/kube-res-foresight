@@ -250,10 +250,11 @@ func evaluate(rows []*model.RecommendationResult, use *WindowOverprovision, repl
 				e.CPUTotalP99 = use.CPU.Total.P99
 			}
 			if r.CPUSet && r.CPUMilli > 0 {
-				// with a recommended number of replicas the question is whether they carry the use of all the Pods together; else whether one Pod's Requests holds one Pod's use
+				// the question is whether the Pods that ran, each with the recommended Requests, would have carried the use of all of them together (one Pod's use when that is not
+				// known). The recommended replicas are the other way to the same end, worked out with the Requests as they were: multiplying the two would count both.
 				need, usual, offered := u.P99, u.P95, float64(r.CPUMilli)/1000
-				if r.ReplicasSet && r.Replicas > 0 && use.CPU.Total != nil {
-					need, usual, offered = use.CPU.Total.P99, use.CPU.Total.P95, offered*float64(r.Replicas)
+				if replicas > 0 && use.CPU.Total != nil {
+					need, usual, offered = use.CPU.Total.P99, use.CPU.Total.P95, offered*float64(replicas)
 				}
 				e.CPUChecked, e.CPUUsed = true, need/offered
 				e.CPUCovered = e.CPUUsed <= 1+1e-9
@@ -273,6 +274,12 @@ func evaluate(rows []*model.RecommendationResult, use *WindowOverprovision, repl
 				e.MemoryCovered = e.MemoryUsed <= 1+1e-9
 				e.MemorySpare = math.Max(0, 1-u.P95/float64(r.MemoryBytes))
 			}
+		}
+		if u := use.JVMHeapRaw; u != nil {
+			e.JVMMeasured, e.JVMHeapP90, e.JVMHeapP95, e.JVMHeapP99, e.JVMHeapMax = true, u.P90, u.P95, u.P99, u.Max
+		}
+		if u := use.GPURaw; u != nil {
+			e.GPUMeasured, e.GPUP90, e.GPUP95, e.GPUP99, e.GPUMax = true, u.P90, u.P95, u.P99, u.Max
 		}
 		if !e.CPUChecked && !e.MemoryChecked {
 			continue

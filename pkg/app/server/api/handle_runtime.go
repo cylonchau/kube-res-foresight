@@ -112,25 +112,26 @@ type OperatorDecision struct {
 	CreatedAt *time.Time `json:"created_at,omitempty"`
 	Source    string     `json:"source,omitempty"`
 	Reason    string     `json:"reason"`
+	// Hold says there is nothing to apply and nothing wrong: leave the replicas as they are, without the fallback. It is set when the platform means it (auto mode closed,
+	// the module not scaled, a recommendation that is only shown or keeps the original); not when a decision that should be there has expired.
+	Hold bool `json:"hold,omitempty"`
 	// Algorithm and Score are the algorithm instance whose forecast decided the replicas and its score.
 	Algorithm string  `json:"algorithm,omitempty"`
 	Score     float64 `json:"score,omitempty"`
 	// Refreshed says the platform made this recommendation again for this request, because the stored one was older than the
 	// operator should act on (the decision comes before the action).
 	Refreshed bool `json:"refreshed,omitempty"`
-	// Urgent says the replicas come from the load measured now, because the forecast was behind it. The cooldown, the step and the time window of the module hold for it
-	// as for any other change.
+	// Urgent says the replicas come from the load measured now, because the forecast was behind it. The cooldown and the step of the module hold for it as for any other
+	// change.
 	Urgent bool `json:"urgent,omitempty"`
 	// Calculation is set for a decision made of the recommendation mode: the basis it was calculated at and the cycle that last confirmed it.
 	Calculation *OperatorCalculation `json:"calculation,omitempty"`
 	// MinReplicas is the floor and MaxReplicas the most the module may be scaled out to: the two bounds of the module, nothing else. The operator refuses a decision outside them.
 	MinReplicas int `json:"min_replicas,omitempty"`
 	MaxReplicas int `json:"max_replicas,omitempty"`
-	// WindowUsedUp and WindowUsedDown are the replicas the reports of the operator say were added and removed within the time window of the module that ends now, and LastScaledAt
-	// the time of the latest action within that window (or within the longer of its cooldowns): an operator that has just started counts them, so a restart gives no new allowance.
-	WindowUsedUp   int        `json:"window_used_up,omitempty"`
-	WindowUsedDown int        `json:"window_used_down,omitempty"`
-	LastScaledAt   *time.Time `json:"last_scaled_at,omitempty"`
+	// LastScaledAt is the latest action the operator reported within the longer of the module's cooldowns (nil = none): an operator that has just started counts from it,
+	// so a restart does not end a cooldown.
+	LastScaledAt *time.Time `json:"last_scaled_at,omitempty"`
 	// PodSpec is what the module asks the operator to put on the Pod template of the workload besides the replicas: the CPU and memory Requests (and the Limits the module
 	// manages) and the Node Selector of the recommended node pool. It is there only for a module in auto mode; an operator that is not set to adjust the Pod spec ignores it.
 	PodSpec *OperatorPodSpec `json:"pod_spec,omitempty"`
@@ -242,21 +243,26 @@ func (r *RuntimeRouter) Decision(c *gin.Context) {
 		out.Reason = reason
 		query.SuccessResponse(c, nil, out)
 	}
+	// hold answers that the workload is to stay as it is: the operator keeps the replicas and does not take the fallback
+	hold := func(reason string) {
+		out.Hold = true
+		deny(reason)
+	}
 	switch {
 	case !r.modeOpen(c, ConfigAllowAutoMode):
-		deny("auto mode is switched off by an administrator (forecast.allow_auto_mode)")
+		hold("auto mode is switched off by an administrator (forecast.allow_auto_mode)")
 		return
 	case !m.Enabled:
-		deny("module is disabled")
+		hold("module is disabled")
 		return
 	case m.Mode != model.ModeAuto:
-		deny(fmt.Sprintf("module is in %s mode, not auto", m.Mode))
+		hold(fmt.Sprintf("module is in %s mode, not auto", m.Mode))
 		return
 	case m.Bypass:
-		deny("module is in bypass: the operator must leave the replicas alone")
+		hold("module is in bypass: the operator must leave the replicas alone")
 		return
 	case !m.HasReplicas():
-		deny("a DaemonSet has no replica count: the operator has nothing to scale")
+		hold("a DaemonSet has no replica count: the operator has nothing to scale")
 		return
 	}
 	rec, refreshed, err := r.latestRecommendation(c, m.ID)
@@ -267,21 +273,21 @@ func (r *RuntimeRouter) Decision(c *gin.Context) {
 	out.Refreshed = refreshed
 	switch {
 	case rec == nil:
-		deny("no recommendation has been made yet")
+		hold("no recommendation has been made yet")
 		return
 	case !r.now().Before(rec.ValidUntil):
 		deny("the latest recommendation has expired")
 		return
 	case rec.Advisory:
-		deny("the latest recommendation is shown only and not acted on: " + rec.AdvisoryReason)
+		hold("the latest recommendation is shown only and not acted on: " + rec.AdvisoryReason)
 		return
 	case !rec.ReplicasSet || rec.Replicas < 1:
-		deny("the latest recommendation keeps the original replicas")
+		hold("the latest recommendation keeps the original replicas")
 		return
 	}
 	switch {
 	case m.MaxReplicas > 0 && rec.Replicas > m.MaxReplicas, rec.Replicas < m.MinReplicas:
-		deny("the latest recommendation is outside the module's current replica bounds")
+		hold("the latest recommendation is outside the module's current replica bounds")
 		return
 	}
 	validUntil := rec.ValidUntil.UTC()
@@ -303,14 +309,13 @@ func (r *RuntimeRouter) Decision(c *gin.Context) {
 	query.SuccessResponse(c, nil, out)
 }
 
-// scalingSoFar fills what the module has already used of its time window, from the actions the operator reported.
+// scalingSoFar fills when the module was last scaled, from the actions the operator reported, as far back as a cooldown of the module reaches.
 func (r *RuntimeRouter) scalingSoFar(ctx context.Context, m *model.ForecastModule, out *OperatorDecision) error {
-	pace := *m
-	pace.FillScaleWindow()
-	now := r.now()
-	window := time.Duration(pace.ScaleWindowSeconds) * time.Second
-	back := max(window, time.Duration(pace.ScaleUpCooldownSeconds)*time.Second, time.Duration(pace.ScaleDownCooldownSeconds)*time.Second)
-	done, err := r.Predictions.ScalingSince(ctx, m.ID, now.Add(-back))
+	back := max(time.Duration(m.ScaleUpCooldownSeconds)*time.Second, time.Duration(m.ScaleDownCooldownSeconds)*time.Second)
+	if back <= 0 {
+		return nil
+	}
+	done, err := r.Predictions.ScalingSince(ctx, m.ID, r.now().Add(-back))
 	if err != nil {
 		return err
 	}
@@ -318,14 +323,6 @@ func (r *RuntimeRouter) scalingSoFar(ctx context.Context, m *model.ForecastModul
 		if out.LastScaledAt == nil || e.CreatedAt.After(*out.LastScaledAt) {
 			at := e.CreatedAt.UTC()
 			out.LastScaledAt = &at
-		}
-		if !e.CreatedAt.After(now.Add(-window)) {
-			continue
-		}
-		if e.Desired > e.Current {
-			out.WindowUsedUp += e.Desired - e.Current
-		} else {
-			out.WindowUsedDown += e.Current - e.Desired
 		}
 	}
 	return nil
@@ -347,11 +344,6 @@ type OperatorModule struct {
 	ScaleDownMaxStep         int `json:"scale_down_max_step"`
 	ScaleUpCooldownSeconds   int `json:"scale_up_cooldown_seconds"`
 	ScaleDownCooldownSeconds int `json:"scale_down_cooldown_seconds"`
-	// The time window every action is counted in, the most replicas added and removed within it, and the smallest change acted on.
-	ScaleWindowSeconds int `json:"scale_window_seconds"`
-	ScaleWindowMaxUp   int `json:"scale_window_max_up"`
-	ScaleWindowMaxDown int `json:"scale_window_max_down"`
-	ScaleMinStep       int `json:"scale_min_step"`
 }
 
 // OperatorModules answers GET /operator/modules with the workloads the operator may scale now: enabled modules in auto
@@ -362,6 +354,8 @@ func (r *RuntimeRouter) OperatorModules(c *gin.Context) {
 	if !ok {
 		return
 	}
+	// the module sync is the request an operator makes most often: it is how the platform knows the operator is there
+	r.Gate.Seen(c, cl)
 	out := struct {
 		AutoAllowed bool             `json:"auto_allowed"`
 		Modules     []OperatorModule `json:"modules"`
@@ -383,12 +377,10 @@ func (r *RuntimeRouter) OperatorModules(c *gin.Context) {
 		if m.Mode != model.ModeAuto || m.Bypass || !m.HasReplicas() || (m.WorkloadKind != model.KindDeployment && m.WorkloadKind != model.KindStatefulSet) {
 			continue
 		}
-		m.FillScaleWindow()
 		out.Modules = append(out.Modules, OperatorModule{Name: m.Name, Namespace: m.Namespace, WorkloadKind: m.WorkloadKind, Workload: m.Workload,
 			MinReplicas: m.MinReplicas, MaxReplicas: m.MaxReplicas, FallbackReplicas: m.FallbackReplicas,
 			ScaleUpMaxStep: m.ScaleUpMaxStep, ScaleDownMaxStep: m.ScaleDownMaxStep,
-			ScaleUpCooldownSeconds: m.ScaleUpCooldownSeconds, ScaleDownCooldownSeconds: m.ScaleDownCooldownSeconds,
-			ScaleWindowSeconds: m.ScaleWindowSeconds, ScaleWindowMaxUp: m.ScaleWindowMaxUp, ScaleWindowMaxDown: m.ScaleWindowMaxDown, ScaleMinStep: m.ScaleMinStep})
+			ScaleUpCooldownSeconds: m.ScaleUpCooldownSeconds, ScaleDownCooldownSeconds: m.ScaleDownCooldownSeconds})
 	}
 	query.SuccessResponse(c, nil, out)
 }
@@ -464,7 +456,13 @@ func (r *RuntimeRouter) Report(c *gin.Context) {
 		ModuleID: m.ID, Namespace: clip(req.Namespace, 253), Scaler: clip(req.Scaler, 253), TargetKind: clip(req.TargetKind, 32),
 		TargetName: clip(req.TargetName, 253), Current: req.Current, Ready: req.Ready, Desired: req.Desired,
 		Action: clip(req.Action, 16), Result: req.Result, Reason: clip(req.Reason, 512), DecisionVersion: req.DecisionVersion,
-		DecisionSource: clip(req.DecisionSource, 16), DegradeState: clip(req.State, 16), Operator: clip(req.Operator, 253),
+		DecisionSource: clip(req.DecisionSource, 16), DegradeState: clip(req.State, 16), Operator: clip(req.Operator, 253), Source: model.ScalingSourceOperator,
+	}
+	if req.DecisionVersion > 0 {
+		if row.DecisionLabel, err = r.Predictions.VersionLabel(c.Request.Context(), m.ID, int(req.DecisionVersion)); err != nil {
+			query.InternalError(c, err)
+			return
+		}
 	}
 	now := r.now()
 	row.ReportedAt, row.CreatedAt = &now, now
@@ -589,7 +587,8 @@ func (r *RuntimeRouter) recordAdmission(c *gin.Context, m *model.ForecastModule,
 			return // one more Pod of a revision already answered for: scaling or a replaced Pod, not an admission to record
 		}
 	}
-	_ = r.Predictions.SaveAdmission(ctx, &model.AdmissionDecision{ModuleID: m.ID, Namespace: clip(namespace, 253),
+	label, _ := r.Predictions.VersionLabel(ctx, m.ID, out.Version)
+	_ = r.Predictions.SaveAdmission(ctx, &model.AdmissionDecision{ModuleID: m.ID, Namespace: clip(namespace, 253), VersionLabel: label,
 		Workload: clip(workload, 253), Container: clip(container, 253), Applied: out.Apply, Reason: clip(out.Reason, 512), Version: out.Version,
 		CPUMilli: out.Resources.CPUMilli, MemoryBytes: out.Resources.MemoryBytes, GPU: out.Resources.GPU,
 		OriginalCPUMilli: original[0], OriginalMemoryBytes: original[1], LimitCPUMilli: out.Limits.CPUMilli, LimitMemoryBytes: out.Limits.MemoryBytes,
@@ -728,7 +727,11 @@ func (r *RuntimeRouter) Admission(c *gin.Context) {
 		return
 	}
 	out.Apply = true
-	out.Reason = "recommendation " + strconv.Itoa(rec.Version) + " applies"
+	version := rec.VersionLabel
+	if version == "" {
+		version = strconv.Itoa(rec.Version)
+	}
+	out.Reason = "applied " + version
 	if out.NodePool != "" {
 		out.Reason += ", on the node pool " + out.NodePool
 	}
@@ -740,6 +743,6 @@ func (r *RuntimeRouter) Admission(c *gin.Context) {
 
 func executionFilter(c *gin.Context) rdb.ExecutionFilter {
 	moduleID, _ := strconv.ParseUint(c.Query("module_id"), 10, 64)
-	return rdb.ExecutionFilter{ModuleID: uint(moduleID), Result: c.Query("result"), Action: c.Query("action"), Keyword: c.Query("keyword"),
+	return rdb.ExecutionFilter{ModuleID: uint(moduleID), Result: c.Query("result"), Action: c.Query("action"), Keyword: c.Query("keyword"), Source: c.Query("source"),
 		Since: timeQuery(c, "from"), Until: timeQuery(c, "to"), Sort: c.Query("sort_by"), Dir: c.Query("sort_order")}
 }

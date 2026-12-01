@@ -46,26 +46,30 @@ func ruleRowOf(m *model.ForecastModule, d *DetailOverprovision, at time.Time) *m
 	}
 	row.Period, row.Partial, row.Caliber = rec.Label, d.Partial, m.RecCaliber
 	var formulas []string
-	certain, read := true, false
+	certain, read, used := true, false, false
 	resource := func(r *overprovision.Result, a *AdviceResource) (set bool, current, recommended, limit int64, p90, p95, p99 float64, status string) {
 		if r == nil || a == nil {
 			return
 		}
 		read = true
-		if !a.Certain {
-			certain = false
-			if row.Caution == "" {
-				row.Caution = r.Resource + ": " + a.Caution
-			}
-		}
+		used = used || r.Usage.Points > 0
+		// A calculation can be acted on when the use gave a figure at the basis of the module. A resource whose Requests are not known has no verdict (over or under), and its
+		// figure is worked out of the use all the same; a window shorter than the platform's is the module's own choice.
 		suggested, suggestedLimit, formula := atCaliber(r, m.RecCaliber)
 		if formula != "" {
 			formulas = append(formulas, r.Resource+": "+formula)
 		}
-		if suggested <= 0 && r.Suggested > 0 {
+		if suggested <= 0 {
 			certain = false
 			if row.Caution == "" {
-				row.Caution = r.Resource + ": there is no figure for " + m.RecCaliber + " (its share of the Requests is not set)"
+				switch {
+				case r.Usage.Points == 0:
+					row.Caution = r.Resource + ": no usage data over the window"
+				case r.Suggested <= 0:
+					row.Caution = fmt.Sprintf("%s: not enough data over the window yet (%.0f%% of it has data)", r.Resource, r.Coverage*100)
+				default:
+					row.Caution = r.Resource + ": there is no figure for " + m.RecCaliber + " (its share of the Requests is not set)"
+				}
 			}
 		}
 		scale := 1000.0
@@ -73,12 +77,12 @@ func ruleRowOf(m *model.ForecastModule, d *DetailOverprovision, at time.Time) *m
 			scale = 1
 		}
 		// the percentiles kept are the ones the formula is worked out of: of the use held for the sustain window when one is set, so the figures and the formulas agree
-		used := r.Usage
+		held := r.Usage
 		if r.Sustained != nil {
-			used = *r.Sustained
+			held = *r.Sustained
 		}
 		return suggested > 0, int64(math.Round(r.Request * scale)), int64(math.Round(suggested * scale)), int64(math.Round(suggestedLimit * scale)),
-			used.P90, used.P95, used.P99, string(r.Status)
+			held.P90, held.P95, held.P99, string(r.Status)
 	}
 	row.CPUSet, row.CPUCurrentMilli, row.CPURecommendedMilli, row.CPULimitMilli, row.CPUP90, row.CPUP95, row.CPUP99, row.CPUStatus = resource(rec.CPU, advice.CPU)
 	row.MemorySet, row.MemoryCurrentBytes, row.MemoryRecommendedBytes, row.MemoryLimitBytes, row.MemoryP90, row.MemoryP95, row.MemoryP99, row.MemoryStatus = resource(rec.Memory, advice.Memory)
@@ -116,11 +120,11 @@ func ruleRowOf(m *model.ForecastModule, d *DetailOverprovision, at time.Time) *m
 			row.Caution = "no analysis"
 		}
 	}
-	if d.Partial {
+	row.NoData = !used
+	// a metric the formula is made of that was not answered in time leaves the figures short; one that only shows something else does not
+	if late := unanswered(d); len(late) > 0 {
 		certain = false
-		if row.Caution == "" || !strings.HasPrefix(row.Caution, "partial") {
-			row.Caution = "partial: some figures of the module could not be read"
-		}
+		row.Caution = "partial: not answered in time: " + strings.Join(late, ", ")
 	}
 	row.Certain = certain
 	row.Reasons = clip(overprovision.JoinReasons(reasons), 400)
@@ -154,28 +158,115 @@ func atCaliber(r *overprovision.Result, caliber string) (suggested, limit float6
 	return 0, 0, ""
 }
 
-// RuleCurrent is the newest calculation of a module that is recent enough to be shown as what the recommendation mode says, certain or not, and why nothing may act on it ("" when it may). nil
-// when there is none that is recent; why then says so.
-func (s *Service) RuleCurrent(ctx context.Context, m *model.ForecastModule) (*model.RuleDecision, string) {
+// Why a module of the recommendation mode has no figures it may act on. Stale, unreadable and no data are faults, and degrade the module; pending and uncertain are the ordinary
+// course of the mode (a first calculation on its way, a history still too short) and do not.
+const (
+	RulePending    = model.AdvisoryPending
+	RuleUncertain  = model.AdvisoryUncertain
+	RuleNoData     = "no_data"
+	RuleStale      = "stale"
+	RuleUnreadable = "unreadable"
+)
+
+// RuleStatus is where the calculation of a module of the recommendation mode stands: the calculation that may be shown (nil when there is none that is recent), the kind
+// ("" when it may be acted on) and the sentence.
+type RuleStatus struct {
+	Row  *model.RuleDecision
+	Kind string
+	Why  string
+}
+
+// Fault says the mode is not working as it should: the figures that ought to be there are not.
+func (r RuleStatus) Fault() bool {
+	return r.Kind == RuleNoData || r.Kind == RuleStale || r.Kind == RuleUnreadable
+}
+
+// RuleStatusOf is where the calculation of a module stands. A module that was changed (switched to the mode, given another basis or window) less than RuleMaxAge ago waits for its
+// next calculation; one that has waited longer is not being calculated, and that is a fault.
+func (s *Service) RuleStatusOf(ctx context.Context, m *model.ForecastModule) RuleStatus {
 	if !m.FollowsRule() {
-		return nil, ""
+		return RuleStatus{}
 	}
 	last, err := s.Rules.Latest(ctx, m.ID)
-	switch {
-	case err != nil:
-		return nil, "the calculation could not be read: " + err.Error()
-	case last == nil:
-		return nil, "no calculation of the fixed formula has been made for the module yet"
-	case s.now().Sub(last.CheckedAt) > RuleMaxAge:
-		return nil, fmt.Sprintf("the newest calculation of the fixed formula is %s old, older than %s", s.now().Sub(last.CheckedAt).Round(time.Minute), RuleMaxAge)
-	case last.Caliber != m.RecCaliber:
-		return nil, "the basis of the module changed after the newest calculation: the next calculation uses the new one"
-	case last.Period != periodLabel(s.recMinutes(ctx, m)):
-		return nil, "the statistics window of the module changed after the newest calculation: the next calculation uses the new one"
-	case !last.Certain:
-		return last, "the newest calculation of the fixed formula is not certain: " + last.Caution
+	if err != nil {
+		return RuleStatus{Kind: RuleUnreadable, Why: "the calculation could not be read: " + err.Error()}
 	}
-	return last, ""
+	now := s.now()
+	changed := !m.UpdatedAt.IsZero() && now.Sub(m.UpdatedAt) < RuleMaxAge
+	waiting := func(why string) RuleStatus {
+		if changed {
+			return RuleStatus{Kind: RulePending, Why: why}
+		}
+		return RuleStatus{Kind: RuleStale, Why: why + s.lastFailure(ctx, m.ID)}
+	}
+	switch {
+	case last == nil:
+		return waiting("no calculation of the fixed formula has been made for the module yet")
+	case last.Caliber != m.RecCaliber:
+		return waiting("the basis of the module changed after the newest calculation: the next calculation uses the new one")
+	case last.Period != periodLabel(s.recMinutes(ctx, m)):
+		return waiting("the statistics window of the module changed after the newest calculation: the next calculation uses the new one")
+	case now.Sub(last.CheckedAt) > RuleMaxAge:
+		return RuleStatus{Kind: RuleStale, Why: fmt.Sprintf("the newest calculation of the fixed formula is %s old, older than %s", now.Sub(last.CheckedAt).Round(time.Minute), RuleMaxAge) +
+			s.lastFailure(ctx, m.ID)}
+	case !last.Certain && last.NoData:
+		return RuleStatus{Row: last, Kind: RuleNoData, Why: "the metrics gave no use of the CPU or the memory to calculate from: " + last.Caution}
+	case !last.Certain:
+		return RuleStatus{Row: last, Kind: RuleUncertain, Why: "the newest calculation of the fixed formula is not certain: " + last.Caution}
+	}
+	return RuleStatus{Row: last}
+}
+
+// lastFailure is the tail of a reason about a calculation that is not being made: what the newest cycle said when it failed ("" when it did not).
+func (s *Service) lastFailure(ctx context.Context, moduleID uint) string {
+	if s.Results == nil {
+		return ""
+	}
+	runs, err := s.Results.LatestRuns(ctx, []uint{moduleID})
+	if err != nil || runs[moduleID] == nil || runs[moduleID].Status != model.RunFailed {
+		return ""
+	}
+	return "; the last cycle failed: " + clip(runs[moduleID].Message, 220)
+}
+
+// RuleCurrent is the newest calculation of a module that is recent enough to be shown as what the recommendation mode says, certain or not, and why nothing may act on it ("" when it
+// may). nil when there is none that is recent; why then says so.
+func (s *Service) RuleCurrent(ctx context.Context, m *model.ForecastModule) (*model.RuleDecision, string) {
+	status := s.RuleStatusOf(ctx, m)
+	return status.Row, status.Why
+}
+
+// unread is why the data source did not answer the use of a module at all ("" when it answered something, or the module asks nothing): every usage query of the CPU and the
+// memory failed or was not answered in time.
+func unread(d *DetailOverprovision) string {
+	if d == nil || d.ModuleOverprovision == nil {
+		return ""
+	}
+	var said []string
+	for _, q := range d.Queries {
+		if q.Kind != "cpu" && q.Kind != "memory" {
+			continue
+		}
+		if !q.Failed && !q.Skipped {
+			return ""
+		}
+		said = append(said, q.Kind+": "+q.Error)
+	}
+	if len(said) == 0 {
+		return ""
+	}
+	return clip("the data source did not answer the usage metrics: "+strings.Join(said, "; "), 380)
+}
+
+// unanswered are the metrics of the formula that were not answered in time.
+func unanswered(d *DetailOverprovision) []string {
+	var out []string
+	for _, q := range d.Queries {
+		if q.Skipped && recommendKinds[q.Kind] && q.Kind != "jvm_heap_used" && q.Kind != "gpu" {
+			out = append(out, q.Kind)
+		}
+	}
+	return out
 }
 
 // refreshRule makes the calculation of a module of the recommendation mode when the newest one is missing, old or of another basis, so that the decision made right after has figures to take.
@@ -211,7 +302,7 @@ func sameRule(a, b *model.RuleDecision) bool {
 	return a.ReplicasSet == b.ReplicasSet && a.CurrentReplicas == b.CurrentReplicas && a.RecommendedReplicas == b.RecommendedReplicas &&
 		a.CPUSet == b.CPUSet && a.CPURecommendedMilli == b.CPURecommendedMilli && a.CPUCurrentMilli == b.CPUCurrentMilli &&
 		a.MemorySet == b.MemorySet && a.MemoryRecommendedBytes == b.MemoryRecommendedBytes && a.MemoryCurrentBytes == b.MemoryCurrentBytes &&
-		a.Certain == b.Certain && a.Mode == b.Mode && a.Caliber == b.Caliber && a.Period == b.Period
+		a.Certain == b.Certain && a.NoData == b.NoData && a.Mode == b.Mode && a.Caliber == b.Caliber && a.Period == b.Period
 }
 
 // RuleDecide makes the calculation of the fixed formula for a module now, from Prometheus (the same reading as the dashboard) and the Pod spec from Kubernetes, and stores it. A calculation
@@ -228,6 +319,12 @@ func (s *Service) RuleDecide(ctx context.Context, moduleID uint) (*model.RuleDec
 		s.failedCycle(ctx, m, minutes, started, err)
 		return nil, err
 	}
+	// a data source that answers nothing of the use gives no calculation: the one before stands until it is too old, and the cycle says why
+	if why := unread(d); why != "" && m.FollowsRule() {
+		cause := errors.New(why)
+		s.failedCycle(ctx, m, minutes, started, cause)
+		return nil, cause
+	}
 	row := ruleRowOf(m, d, s.now())
 	last, err := s.Rules.Latest(ctx, moduleID)
 	if err != nil {
@@ -235,7 +332,7 @@ func (s *Service) RuleDecide(ctx context.Context, moduleID uint) (*model.RuleDec
 	}
 	if last != nil && sameRule(last, row) {
 		// the use may have moved without moving a figure the decision is made of: the percentiles kept are the ones of now
-		last.CheckedAt = row.CheckedAt
+		last.CheckedAt, last.Caution = row.CheckedAt, row.Caution
 		last.CPUP90, last.CPUP95, last.CPUP99, last.MemoryP90, last.MemoryP95, last.MemoryP99 = row.CPUP90, row.CPUP95, row.CPUP99, row.MemoryP90, row.MemoryP95, row.MemoryP99
 		last.GPUP90, last.GPUP95, last.GPUP99 = row.GPUP90, row.GPUP95, row.GPUP99
 		if err := s.Rules.Recheck(ctx, last); err != nil {

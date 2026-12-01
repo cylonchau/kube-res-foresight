@@ -26,8 +26,9 @@ const (
 	DegradeLowScore        = "low_score"            // every usable algorithm scored below the module minimum (or has no score yet)
 	DegradePredictTimeout  = "predict_timeout"      // the forecast did not finish in time
 	DegradeHeldLast        = "held_last"            // a fixed algorithm has nothing usable now: its last result is held for a while
-	DegradeRuleUnavailable = "rule_unavailable"     // recommendation mode: there is no recent calculation to take
-	DegradeRuleUncertain   = "rule_uncertain"       // recommendation mode: the calculation is shown and not acted on
+	DegradeRuleUnavailable = "rule_unavailable"     // recommendation mode: the calculation is not being made, or cannot be read
+	DegradeRuleUncertain   = "rule_uncertain"       // recommendation mode, in records of earlier releases: a calculation that was only shown (no longer a degradation)
+	DegradeRuleNoData      = "rule_no_data"         // recommendation mode: the metrics gave no use to calculate from
 	DegradeNoForecastData  = "no_forecast_metric"   // forecast mode: no metric of the module is forecast, so there is nothing an algorithm could give
 )
 

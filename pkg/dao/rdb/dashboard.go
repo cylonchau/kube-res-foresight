@@ -45,7 +45,8 @@ func (dao *PredictionDAO) LatestRecommendations(ctx context.Context) (map[uint]*
 // AppliedExecutionsInWindow are the replica changes the operator made, for every module, at or after a time, oldest first.
 func (dao *PredictionDAO) AppliedExecutionsInWindow(ctx context.Context, since time.Time) ([]*model.ScalingExecution, error) {
 	var list []*model.ScalingExecution
-	err := dao.db.WithContext(ctx).Where("result = ? AND created_at >= ?", model.ExecApplied, since).Order("created_at ASC, id ASC").Limit(20000).Find(&list).Error
+	err := dao.db.WithContext(ctx).Where("result = ? AND created_at >= ? AND source <> ?", model.ExecApplied, since, model.ScalingSourceHPA).Order("created_at ASC, id ASC").
+		Limit(20000).Find(&list).Error
 	return list, err
 }
 

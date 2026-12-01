@@ -30,11 +30,13 @@ const (
 // ReportRecommendation is the newest recommendation of the module.
 type ReportRecommendation struct {
 	Version        int       `json:"version"`
+	VersionLabel   string    `json:"version_label"`
 	ComputedAt     time.Time `json:"computed_at"`
 	ValidUntil     time.Time `json:"valid_until"`
 	TTLSeconds     int       `json:"ttl_seconds"`
 	DecisionMode   string    `json:"decision_mode"`
 	Advisory       bool      `json:"advisory"`
+	AdvisoryKind   string    `json:"advisory_kind,omitempty"`
 	AdvisoryReason string    `json:"advisory_reason,omitempty"`
 }
 
@@ -111,25 +113,24 @@ type ReportBasis struct {
 
 // ReportPace is how fast the operator may move the replicas.
 type ReportPace struct {
-	WindowSeconds       int `json:"window_seconds"`
-	WindowMaxUp         int `json:"window_max_up"`
-	WindowMaxDown       int `json:"window_max_down"`
 	StepUp              int `json:"step_up"`
 	StepDown            int `json:"step_down"`
 	CooldownUpSeconds   int `json:"cooldown_up_seconds"`
 	CooldownDownSeconds int `json:"cooldown_down_seconds"`
-	MinStep             int `json:"min_step"`
 }
 
 // ModuleReport is the report of one module.
 type ModuleReport struct {
-	ModuleID     uint      `json:"module_id"`
-	Name         string    `json:"name"`
-	At           time.Time `json:"at"`
-	State        string    `json:"state"`
-	Enabled      bool      `json:"enabled"`
-	RunMode      string    `json:"run_mode"`
-	DecisionMode string    `json:"decision_mode"`
+	// OperatorSeenAt and OperatorOffline say when the operator of the module's cluster was last heard from (a module in auto mode only).
+	OperatorSeenAt  *time.Time `json:"operator_seen_at,omitempty"`
+	OperatorOffline bool       `json:"operator_offline,omitempty"`
+	ModuleID        uint       `json:"module_id"`
+	Name            string     `json:"name"`
+	At              time.Time  `json:"at"`
+	State           string     `json:"state"`
+	Enabled         bool       `json:"enabled"`
+	RunMode         string     `json:"run_mode"`
+	DecisionMode    string     `json:"decision_mode"`
 	// Outdated says the newest recommendation was made with another way of deciding than the module has now: the next cycle uses the new one.
 	Outdated       bool                  `json:"outdated"`
 	Recommendation *ReportRecommendation `json:"recommendation,omitempty"`
@@ -231,12 +232,10 @@ func (s *Service) ReportOf(ctx context.Context, moduleID uint) (*ModuleReport, e
 			return nil, err
 		}
 	}
-	m.FillScaleWindow()
 	out := &ModuleReport{ModuleID: m.ID, Name: m.Name, At: now, Enabled: m.Enabled, RunMode: m.Mode, DecisionMode: m.DecisionMode(),
 		State: model.ModuleStateOf(m, latest, run.ConsecutiveFailures, now), Fields: []ReportField{},
-		Run: ReportRun{Failures: run.ConsecutiveFailures, LastError: run.LastError, LastRunAt: run.LastRunAt, LastSuccessAt: run.LastSuccessAt},
-		Pace: ReportPace{WindowSeconds: m.ScaleWindowSeconds, WindowMaxUp: m.ScaleWindowMaxUp, WindowMaxDown: m.ScaleWindowMaxDown, StepUp: m.ScaleUpMaxStep, StepDown: m.ScaleDownMaxStep,
-			CooldownUpSeconds: m.ScaleUpCooldownSeconds, CooldownDownSeconds: m.ScaleDownCooldownSeconds, MinStep: m.ScaleMinStep},
+		Run:               ReportRun{Failures: run.ConsecutiveFailures, LastError: run.LastError, LastRunAt: run.LastRunAt, LastSuccessAt: run.LastSuccessAt},
+		Pace:              ReportPace{StepUp: m.ScaleUpMaxStep, StepDown: m.ScaleDownMaxStep, CooldownUpSeconds: m.ScaleUpCooldownSeconds, CooldownDownSeconds: m.ScaleDownCooldownSeconds},
 		Replicas:          ReportReplicas{Applies: m.HasReplicas(), ReportField: ReportField{Field: "replicas"}, Min: m.MinReplicas, Max: m.MaxReplicas},
 		RuleMaxAgeMinutes: int(RuleMaxAge / time.Minute), MinScore: m.MinScore, MinSeasons: s.Count(ctx, timing.MinSeasons)}
 	if out.Class, err = s.ClassOf(ctx, m); err != nil {
@@ -246,9 +245,14 @@ func (s *Service) ReportOf(ctx context.Context, moduleID uint) (*ModuleReport, e
 	if err != nil {
 		return nil, err
 	}
+	if err := s.WithOperators(ctx, []*model.ForecastModule{m}, summaries); err != nil {
+		return nil, err
+	}
 	sum := summaries[m.ID]
+	out.State = model.WithOperator(out.State, m, sum.OperatorOffline)
+	out.OperatorSeenAt, out.OperatorOffline = sum.OperatorSeenAt, sum.OperatorOffline
 	out.Replicas.Current, out.Replicas.Ready, out.Replicas.CurrentFrom, out.Replicas.CurrentAt = sum.ActualReplicas, sum.ReadyReplicas, sum.ActualFrom, sum.ActualAt
-	executions, _, err := s.Predictions.SearchExecutions(ctx, rdb.ExecutionFilter{ModuleID: m.ID}, 1, 1)
+	executions, _, err := s.Predictions.SearchExecutions(ctx, rdb.ExecutionFilter{ModuleID: m.ID, Source: model.ScalingSourceOperator}, 1, 1)
 	if err != nil {
 		return nil, err
 	}
@@ -259,7 +263,7 @@ func (s *Service) ReportOf(ctx context.Context, moduleID uint) (*ModuleReport, e
 	if latest != nil {
 		out.Outdated = latest.DecisionMode != "" && latest.DecisionMode != out.DecisionMode
 		out.Recommendation = &ReportRecommendation{Version: latest.Version, ComputedAt: latest.CreatedAt, ValidUntil: latest.ValidUntil, TTLSeconds: m.TTLSeconds, DecisionMode: latest.DecisionMode,
-			Advisory: latest.Advisory, AdvisoryReason: latest.AdvisoryReason}
+			Advisory: latest.Advisory, AdvisoryKind: latest.AdvisoryKind, AdvisoryReason: latest.AdvisoryReason, VersionLabel: latest.VersionLabel}
 		if latest.Detail != "" {
 			var d RecommendDetail
 			if err := json.Unmarshal([]byte(latest.Detail), &d); err != nil {
@@ -304,6 +308,10 @@ func (s *Service) ReportOf(ctx context.Context, moduleID uint) (*ModuleReport, e
 	out.Basis = basisOf(m, out.DecisionMode, detail)
 	if latest != nil && latest.Degraded {
 		episode := &ReportDegradation{HealthyCycles: run.HealthyCycles, NeedCycles: m.RecoverCycles}
+		// the forecast waits for healthy cycles in a row before it is taken again; the recommendation mode recovers with its next calculation
+		if !m.Predicts() {
+			episode.HealthyCycles, episode.NeedCycles = 0, 0
+		}
 		since, err := s.Predictions.DegradedSince(ctx, m.ID, latest.Version)
 		if err != nil {
 			return nil, err

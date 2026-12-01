@@ -100,6 +100,16 @@ func Migrate(driver string) error {
 	if err := repairBrokenRemarks(model.DB); err != nil {
 		return err
 	}
+	if n, err := labelDecisionVersions(model.DB); err != nil {
+		return err
+	} else if n > 0 {
+		fmt.Printf("upgrade: %d recommendations have a decision version of the day they were made now\n", n)
+	}
+	if n, err := rejudgeEvaluations(model.DB); err != nil {
+		return err
+	} else if n > 0 {
+		fmt.Printf("upgrade: %d evaluations of the recommendation mode judge the CPU by the Pods that ran now\n", n)
+	}
 	if n, err := renameGeneralNodePools(model.DB); err != nil {
 		return err
 	} else if n > 0 {
@@ -228,8 +238,7 @@ func seedPlatformPermissions() error {
 		{permission: model.Permission{Name: "Recommendation Mode", Code: "recommendation-mode", Type: "DIRECTORY", FeRoute: "/recommendation-mode", FeComponent: "layout.base", Icon: "carbon:calculator", Sort: 27, Visible: true, Status: true}},
 		{permission: model.Permission{Name: "Recommendation Effect Report", Code: "recommendation-mode_effect", Type: "MENU", FeRoute: "/recommendation-mode/effect", FeComponent: "view.recommendation-mode_effect", Icon: "carbon:report-data", Sort: 1, Visible: true, Status: true}, parentCode: "recommendation-mode"},
 		{permission: model.Permission{Name: "Recommendation Evaluation Records", Code: "recommendation-mode_evaluations", Type: "MENU", FeRoute: "/recommendation-mode/evaluations", FeComponent: "view.recommendation-mode_evaluations", Icon: "carbon:chart-evaluation", Sort: 2, Visible: true, Status: true}, parentCode: "recommendation-mode"},
-		{permission: model.Permission{Name: "Recommendation Leaderboard", Code: "recommendation-mode_leaderboard", Type: "MENU", FeRoute: "/recommendation-mode/leaderboard", FeComponent: "view.recommendation-mode_leaderboard", Icon: "carbon:trophy", Sort: 3, Visible: true, Status: true}, parentCode: "recommendation-mode"},
-		{permission: model.Permission{Name: "Recommendation Task Runs", Code: "recommendation-mode_runs", Type: "MENU", FeRoute: "/recommendation-mode/runs", FeComponent: "view.recommendation-mode_runs", Icon: "carbon:analytics", Sort: 4, Visible: true, Status: true}, parentCode: "recommendation-mode"},
+		{permission: model.Permission{Name: "Recommendation Task Runs", Code: "recommendation-mode_runs", Type: "MENU", FeRoute: "/recommendation-mode/runs", FeComponent: "view.recommendation-mode_runs", Icon: "carbon:analytics", Sort: 3, Visible: true, Status: true}, parentCode: "recommendation-mode"},
 		{permission: model.Permission{Name: "Resource Dashboard", Code: "resource-analysis_overprovision", Type: "MENU", FeRoute: "/resource-analysis/overprovision", FeComponent: "view.resource-analysis_overprovision", Icon: "carbon:chart-multitype", Sort: 5, Visible: true, Status: true}, parentCode: "resource-analysis"},
 		{permission: model.Permission{Name: "Resource Dashboard Detail", Code: "resource-analysis_overprovision-detail", Type: "MENU", FeRoute: "/resource-analysis/overprovision-detail", FeComponent: "view.resource-analysis_overprovision-detail", Icon: "carbon:chart-multitype", Sort: 5, Visible: false, Status: true}, parentCode: "resource-analysis"},
 		{permission: model.Permission{Name: "Cluster Dashboard", Code: "resource-analysis_cluster-dashboard", Type: "MENU", FeRoute: "/resource-analysis/cluster-dashboard", FeComponent: "view.resource-analysis_cluster-dashboard", Icon: "carbon:kubernetes", Sort: 6, Visible: true, Status: true}, parentCode: "resource-analysis"},

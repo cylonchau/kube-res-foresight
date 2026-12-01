@@ -117,14 +117,26 @@ type RecommendationEvaluation struct {
 	Replicas         int   `gorm:"not null;default:0" json:"replicas"`
 
 	// the use that followed: of one Pod (cores, bytes), the replicas that ran and the CPU of all of them together
-	CPUP90         float64 `gorm:"column:cpu_p90;not null;default:0" json:"cpu_p90"`
-	CPUP95         float64 `gorm:"column:cpu_p95;not null;default:0" json:"cpu_p95"`
-	CPUP99         float64 `gorm:"column:cpu_p99;not null;default:0" json:"cpu_p99"`
-	CPUMax         float64 `gorm:"column:cpu_max;not null;default:0" json:"cpu_max"`
-	MemoryP90      float64 `gorm:"column:memory_p90;not null;default:0" json:"memory_p90"`
-	MemoryP95      float64 `gorm:"column:memory_p95;not null;default:0" json:"memory_p95"`
-	MemoryP99      float64 `gorm:"column:memory_p99;not null;default:0" json:"memory_p99"`
-	MemoryMax      float64 `gorm:"column:memory_max;not null;default:0" json:"memory_max"`
+	CPUP90    float64 `gorm:"column:cpu_p90;not null;default:0" json:"cpu_p90"`
+	CPUP95    float64 `gorm:"column:cpu_p95;not null;default:0" json:"cpu_p95"`
+	CPUP99    float64 `gorm:"column:cpu_p99;not null;default:0" json:"cpu_p99"`
+	CPUMax    float64 `gorm:"column:cpu_max;not null;default:0" json:"cpu_max"`
+	MemoryP90 float64 `gorm:"column:memory_p90;not null;default:0" json:"memory_p90"`
+	MemoryP95 float64 `gorm:"column:memory_p95;not null;default:0" json:"memory_p95"`
+	MemoryP99 float64 `gorm:"column:memory_p99;not null;default:0" json:"memory_p99"`
+	MemoryMax float64 `gorm:"column:memory_max;not null;default:0" json:"memory_max"`
+	// the JVM heap used (bytes) and the GPUs used (cards) by one Pod, each statistic in a column of its own; JVMMeasured and GPUMeasured say whether the module measured them
+	// over the stretch. P90, P95, P99 and the maximum are read of the samples as CPU and memory are: the nearest rank, and the largest sample.
+	JVMMeasured    bool    `gorm:"column:jvm_measured;not null;default:false" json:"jvm_measured"`
+	JVMHeapP90     float64 `gorm:"column:jvm_heap_p90;not null;default:0" json:"jvm_heap_p90"`
+	JVMHeapP95     float64 `gorm:"column:jvm_heap_p95;not null;default:0" json:"jvm_heap_p95"`
+	JVMHeapP99     float64 `gorm:"column:jvm_heap_p99;not null;default:0" json:"jvm_heap_p99"`
+	JVMHeapMax     float64 `gorm:"column:jvm_heap_max;not null;default:0" json:"jvm_heap_max"`
+	GPUMeasured    bool    `gorm:"column:gpu_measured;not null;default:false" json:"gpu_measured"`
+	GPUP90         float64 `gorm:"column:gpu_p90;not null;default:0" json:"gpu_p90"`
+	GPUP95         float64 `gorm:"column:gpu_p95;not null;default:0" json:"gpu_p95"`
+	GPUP99         float64 `gorm:"column:gpu_p99;not null;default:0" json:"gpu_p99"`
+	GPUMax         float64 `gorm:"column:gpu_max;not null;default:0" json:"gpu_max"`
 	ActualReplicas int     `gorm:"not null;default:0" json:"actual_replicas"`
 	CPUTotalP99    float64 `gorm:"column:cpu_total_p99;not null;default:0" json:"cpu_total_p99"`
 	CPUChecked     bool    `gorm:"column:cpu_checked;not null;default:false" json:"cpu_checked"`

@@ -7,6 +7,8 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	"github.com/cylonchau/kube-res-foresight/pkg/model"
 )
 
 // The curves of the chart are the algorithms that run for the module now. An algorithm that was disabled keeps its forecasts in the
@@ -33,6 +35,7 @@ func TestTheComparisonShowsOnlyTheAlgorithmsThatRunForTheModuleNow(t *testing.T)
 	both, err := f.svc.Compare(ctx, f.module.ID, opts)
 	require.NoError(t, err)
 	assert.Equal(t, map[string]bool{"naive": true, "ewma": true}, ids(both))
+	assert.Equal(t, model.PerTotal, both.Per, "a template of the workload counts all its Pods together")
 
 	cfg, err := f.svc.Algorithms.Get(ctx, "ewma")
 	require.NoError(t, err)

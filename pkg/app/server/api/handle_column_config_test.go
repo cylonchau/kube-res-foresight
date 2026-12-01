@@ -84,7 +84,7 @@ func TestUpdateColumnConfigDoesNotCountStructuralColumns(t *testing.T) {
 	// columns remain checked without consuming any of those two business-column slots.
 	payload := map[string]string{
 		"view_name": "task_center_audit",
-		"config":    `[{"key":"__selection__","checked":true},{"key":"expand","checked":true},{"key":"id","checked":true},{"key":"job_type","checked":true},{"key":"status","checked":true},{"key":"operate","checked":true}]`,
+		"config":    `[{"key":"__selection__","checked":true},{"key":"expand","checked":true},{"key":"id","checked":true},{"key":"job_type","checked":true},{"key":"status","checked":true},{"key":"stat_cpu_p90","checked":true},{"key":"stat_cpu_p99","checked":true},{"key":"operate","checked":true}]`,
 	}
 	recorder := performJSON(t, router, http.MethodPost, "/columns/config", "", payload)
 	require.Equal(t, http.StatusOK, recorder.Code)

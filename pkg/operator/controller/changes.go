@@ -494,7 +494,7 @@ func (d *detector) workloadDeleted(v workloadView) clusteragent.Change {
 
 func hpaSnapshot(h *autoscalingv2.HorizontalPodAutoscaler) *clusteragent.Snapshot {
 	s := &clusteragent.Snapshot{Max: i32(h.Spec.MaxReplicas), Current: i32(h.Status.CurrentReplicas), Desired: i32(h.Status.DesiredReplicas),
-		Target: h.Spec.ScaleTargetRef.Kind + "/" + h.Spec.ScaleTargetRef.Name}
+		Target: h.Spec.ScaleTargetRef.Kind + "/" + h.Spec.ScaleTargetRef.Name, Metrics: hpaMetrics(h)}
 	min := int32(1)
 	if h.Spec.MinReplicas != nil {
 		min = *h.Spec.MinReplicas

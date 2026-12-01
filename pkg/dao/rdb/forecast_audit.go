@@ -174,6 +174,8 @@ type ExecutionFilter struct {
 	Until    *time.Time
 	Sort     string
 	Dir      string
+	// Source narrows to one source of change ("operator" or "hpa").
+	Source string
 }
 
 var executionSorts = map[string]string{
@@ -192,6 +194,9 @@ func (dao *PredictionDAO) SearchExecutions(ctx context.Context, f ExecutionFilte
 	if f.Action != "" {
 		q = q.Where("action = ?", f.Action)
 	}
+	if f.Source != "" {
+		q = q.Where("source = ?", f.Source)
+	}
 	if kw := strings.TrimSpace(f.Keyword); kw != "" {
 		like := "%" + kw + "%"
 		q = q.Where("target_name LIKE ? OR namespace LIKE ? OR scaler LIKE ? OR reason LIKE ?", like, like, like, like)
@@ -208,7 +213,8 @@ func (dao *PredictionDAO) SearchExecutions(ctx context.Context, f ExecutionFilte
 	}
 	page, pageSize = normalizePage(page, pageSize)
 	var list []*model.ScalingExecution
-	err = q.Order(order(f.Sort, f.Dir, executionSorts, "id DESC")).Offset(pageOffset(page, pageSize)).Limit(pageSize).Find(&list).Error
+	// by when the change was made: a report that came late, or the record of an autoscaler, has its place among the others by that time and not by when it was stored
+	err = q.Order(order(f.Sort, f.Dir, executionSorts, "created_at DESC, id DESC")).Offset(pageOffset(page, pageSize)).Limit(pageSize).Find(&list).Error
 	return list, total, err
 }
 
@@ -270,18 +276,25 @@ func (dao *PredictionDAO) SearchBacktests(ctx context.Context, f BacktestFilter,
 // degraded now.
 type ModuleSummary struct {
 	// State is the running state of the module (see model.ModuleStateOf), and DegradedFields the figures of its newest recommendation that fell back, field -> reason code.
-	State           string            `json:"state"`
-	DegradedFields  map[string]string `json:"degraded_fields,omitempty"`
-	ValidUntil      *time.Time        `json:"valid_until,omitempty"`
-	ReplicasSource  string            `json:"replicas_source,omitempty"`
-	LatestVersion   int               `json:"latest_version"`
-	LatestAt        *time.Time        `json:"latest_at"`
-	Degraded        bool              `json:"degraded"`
-	DegradeReasons  string            `json:"degrade_reasons"`
-	OOMFloor        bool              `json:"oom_floor"`
-	ConsecutiveFail int               `json:"consecutive_failures"`
-	LastError       string            `json:"last_error"`
-	HealthyCycles   int               `json:"healthy_cycles"`
+	State          string            `json:"state"`
+	DegradedFields map[string]string `json:"degraded_fields,omitempty"`
+	ValidUntil     *time.Time        `json:"valid_until,omitempty"`
+	ReplicasSource string            `json:"replicas_source,omitempty"`
+	LatestVersion  int               `json:"latest_version"`
+	LatestLabel    string            `json:"latest_label"`
+	LatestAt       *time.Time        `json:"latest_at"`
+	// AdvisoryReason says why the newest recommendation is only shown ("" when it may be acted on).
+	AdvisoryReason string `json:"advisory_reason,omitempty"`
+	// OperatorSeenAt is when the operator of the module's cluster was last heard from, and OperatorOffline that it has been away too long; both are filled for a module in
+	// auto mode only.
+	OperatorSeenAt  *time.Time `json:"operator_seen_at,omitempty"`
+	OperatorOffline bool       `json:"operator_offline,omitempty"`
+	Degraded        bool       `json:"degraded"`
+	DegradeReasons  string     `json:"degrade_reasons"`
+	OOMFloor        bool       `json:"oom_floor"`
+	ConsecutiveFail int        `json:"consecutive_failures"`
+	LastError       string     `json:"last_error"`
+	HealthyCycles   int        `json:"healthy_cycles"`
 	// Current is the configuration the workload is meant to run with now: what the newest snapshot sets, a resource it does not
 	// set is null (shown empty), and the replica count the operator last reported (Actual*).
 	CPUMilli       *int64 `json:"cpu_milli"`
@@ -310,7 +323,7 @@ func (dao *PredictionDAO) ModuleSummaries(ctx context.Context, modules []*model.
 
 	var latest []model.Recommendation
 	if err := dao.db.WithContext(ctx).Table("recommendation AS r").
-		Select("r.module_id, r.version, r.created_at, r.valid_until, r.degraded, r.degrade_reasons, r.oom_floor, r.cpu_set, r.cpu_milli, r.memory_set, r.memory_bytes, r.replicas_set, r.replicas, r.replicas_source, r.gpu_set, r.gpu").
+		Select("r.module_id, r.version, r.created_at, r.valid_until, r.degraded, r.degrade_reasons, r.oom_floor, r.cpu_set, r.cpu_milli, r.memory_set, r.memory_bytes, r.replicas_set, r.replicas, r.replicas_source, r.gpu_set, r.gpu, r.advisory, r.advisory_kind, r.advisory_reason, r.version_label").
 		Joins("JOIN (SELECT module_id, MAX(version) AS v FROM recommendation WHERE module_id IN ? GROUP BY module_id) AS m ON m.module_id = r.module_id AND m.v = r.version", ids).
 		Scan(&latest).Error; err != nil {
 		return nil, err
@@ -323,6 +336,7 @@ func (dao *PredictionDAO) ModuleSummaries(ctx context.Context, modules []*model.
 		at, until := r.CreatedAt, r.ValidUntil
 		s.LatestVersion, s.LatestAt, s.Degraded, s.DegradeReasons, s.OOMFloor = r.Version, &at, r.Degraded, r.DegradeReasons, r.OOMFloor
 		s.ValidUntil, s.ReplicasSource = &until, r.ReplicasSource
+		s.LatestLabel, s.AdvisoryReason = r.VersionLabel, r.AdvisoryReason
 		if r.Degraded && r.DegradeReasons != "" {
 			_ = json.Unmarshal([]byte(r.DegradeReasons), &s.DegradedFields)
 		}
@@ -349,7 +363,7 @@ func (dao *PredictionDAO) ModuleSummaries(ctx context.Context, modules []*model.
 	var executions []model.ScalingExecution
 	if err := dao.db.WithContext(ctx).Table("scaling_execution AS e").
 		Select("e.module_id, e.current, e.ready, e.created_at").
-		Joins("JOIN (SELECT module_id, MAX(id) AS id FROM scaling_execution WHERE module_id IN ? GROUP BY module_id) AS m ON m.id = e.id", ids).
+		Joins("JOIN (SELECT module_id, MAX(id) AS id FROM scaling_execution WHERE module_id IN ? AND source <> ? GROUP BY module_id) AS m ON m.id = e.id", ids, model.ScalingSourceHPA).
 		Scan(&executions).Error; err != nil {
 		return nil, err
 	}

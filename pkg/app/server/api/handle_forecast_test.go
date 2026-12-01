@@ -105,7 +105,6 @@ func forecastTestRouter(t *testing.T) (*gin.Engine, *model.MetricMapping) {
 	r.GET("/recommendation-mode/history", h.RecommendationHistory)
 	r.GET("/recommendation-mode/effect", h.RecommendationEffect)
 	r.GET("/recommendation-mode/evaluations", h.RecommendationEvaluations)
-	r.GET("/recommendation-mode/leaderboard", h.RecommendationLeaderboard)
 	r.POST("/recommendation-mode/evaluate", h.RecommendationEvaluate)
 	r.GET("/overprovision", h.OverprovisionBoard)
 	r.POST("/overprovision/run", h.OverprovisionRun)

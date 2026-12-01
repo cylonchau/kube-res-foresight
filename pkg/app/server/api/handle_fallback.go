@@ -35,6 +35,8 @@ var fallbackReasons = map[string]bool{
 	forecastsvc.DegradeNoData: true, forecastsvc.DegradeStaleData: true, forecastsvc.DegradeInsufficient: true,
 	forecastsvc.DegradePredictorFailed: true, forecastsvc.DegradeNoPrediction: true, forecastsvc.DegradeStalePrediction: true,
 	forecastsvc.DegradeNotEligible: true, forecastsvc.DegradeRecovering: true, "oom_floor": true, reasonDecisionUnavailable: true, forecastsvc.DegradeNoForecastData: true,
+	forecastsvc.DegradeRuleUnavailable: true, forecastsvc.DegradeRuleNoData: true, forecastsvc.DegradeRuleUncertain: true, forecastsvc.DegradeHeldLast: true,
+	forecastsvc.DegradeLowScore: true, forecastsvc.DegradePredictTimeout: true,
 }
 
 // ConfigPoint is one configuration value of a record: the value, and where it came from.
@@ -51,6 +53,9 @@ type FallbackChange struct {
 	Note     string      `json:"note,omitempty"`
 	Original ConfigPoint `json:"original"`
 	Target   ConfigPoint `json:"target"`
+	// NowTrigger and NowNote are the cause of the newest recommendation of the episode (of the last one before it ended), when it is another than the one it began with.
+	NowTrigger string `json:"now_trigger,omitempty"`
+	NowNote    string `json:"now_note,omitempty"`
 }
 
 // FallbackRecord is one episode of a degradation, or one rollback of a change that was not applied.
@@ -67,9 +72,11 @@ type FallbackRecord struct {
 	ResultState string `json:"result_state"`
 	Result      string `json:"result"`
 	// SnapshotID and Version name the snapshot of a degradation; ExecutionID the operator report of a rollback.
-	SnapshotID  uint `json:"snapshot_id,omitempty"`
-	Version     int  `json:"version,omitempty"`
-	ExecutionID uint `json:"execution_id,omitempty"`
+	SnapshotID uint `json:"snapshot_id,omitempty"`
+	Version    int  `json:"version,omitempty"`
+	// VersionLabel is the decision version as it is read.
+	VersionLabel string `json:"version_label,omitempty"`
+	ExecutionID  uint   `json:"execution_id,omitempty"`
 	// RecoveredAt is when the episode ended (the first later healthy snapshot, or the first later successful execution).
 	RecoveredAt     *time.Time `json:"recovered_at"`
 	DurationSeconds int64      `json:"duration_seconds"`
@@ -221,7 +228,7 @@ func (r *ForecastRouter) degradeRecord(ctx context.Context, light *model.Recomme
 	if err != nil {
 		return FallbackRecord{}, err
 	}
-	out := FallbackRecord{ID: fmt.Sprintf("d-%d", rec.ID), Kind: FallbackDegrade, At: rec.CreatedAt, ModuleID: rec.ModuleID, SnapshotID: rec.ID, Version: rec.Version,
+	out := FallbackRecord{ID: fmt.Sprintf("d-%d", rec.ID), Kind: FallbackDegrade, At: rec.CreatedAt, ModuleID: rec.ModuleID, SnapshotID: rec.ID, Version: rec.Version, VersionLabel: rec.VersionLabel,
 		DecisionMode: rec.DecisionMode, Changes: []FallbackChange{}, Reasons: map[string]string{}, Notes: map[string]string{}}
 	if rec.DegradeReasons != "" {
 		_ = json.Unmarshal([]byte(rec.DegradeReasons), &out.Reasons)
@@ -270,13 +277,45 @@ func (r *ForecastRouter) degradeRecord(ctx context.Context, light *model.Recomme
 	if d := end.Sub(rec.CreatedAt); d > 0 {
 		out.DurationSeconds = int64(d / time.Second)
 	}
-	return out, nil
+	return out, r.causeInForce(ctx, &out, next)
+}
+
+// causeInForce adds to the changes of an episode the cause of its newest recommendation, or of the last one before the healthy one that ended it, where it is another than the
+// cause it began with: the record then says why it began and why it still stands.
+func (r *ForecastRouter) causeInForce(ctx context.Context, out *FallbackRecord, ended *model.Recommendation) error {
+	var last *model.Recommendation
+	var err error
+	if ended != nil {
+		last, err = r.Predictions.PreviousRecommendation(ctx, out.ModuleID, ended.Version)
+	} else {
+		last, err = r.Predictions.LatestRecommendation(ctx, out.ModuleID)
+	}
+	if err != nil || last == nil || last.Version <= out.Version || !last.Degraded {
+		return err
+	}
+	full, err := r.Predictions.RecommendationByID(ctx, last.ID)
+	if err != nil {
+		return err
+	}
+	reasons := map[string]string{}
+	if full.DegradeReasons != "" {
+		_ = json.Unmarshal([]byte(full.DegradeReasons), &reasons)
+	}
+	var detail forecastsvc.RecommendDetail
+	_ = json.Unmarshal([]byte(full.Detail), &detail)
+	for i := range out.Changes {
+		change := &out.Changes[i]
+		if code := reasons[change.Field]; code != "" && code != change.Trigger {
+			change.NowTrigger, change.NowNote = code, detail.DegradeNotes[change.Field]
+		}
+	}
+	return nil
 }
 
 // executionRecord builds the record of an operator report that did not go as decided: a rollback when a change was not applied,
 // a degradation when the operator had no usable decision.
 func (r *ForecastRouter) executionRecord(ctx context.Context, e *model.ScalingExecution, now time.Time) (FallbackRecord, error) {
-	out := FallbackRecord{ID: fmt.Sprintf("e-%d", e.ID), At: e.CreatedAt, ModuleID: e.ModuleID, ExecutionID: e.ID, Version: int(e.DecisionVersion),
+	out := FallbackRecord{ID: fmt.Sprintf("e-%d", e.ID), At: e.CreatedAt, ModuleID: e.ModuleID, ExecutionID: e.ID, Version: int(e.DecisionVersion), VersionLabel: e.DecisionLabel,
 		Reasons: map[string]string{}, Notes: map[string]string{}}
 	change := FallbackChange{Field: "replicas", Note: e.Reason, Original: ConfigPoint{Set: true, Value: int64(e.Desired), Source: "decision"},
 		Target: ConfigPoint{Set: true, Value: int64(e.Current), Source: "previous"}}

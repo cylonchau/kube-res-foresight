@@ -83,16 +83,15 @@ type platformEnvelope struct {
 		CreatedAt   *time.Time     `json:"created_at"`
 		Source      string         `json:"source"`
 		Reason      string         `json:"reason"`
+		Hold        bool           `json:"hold"`
 		Algorithm   string         `json:"algorithm"`
 		Score       float64        `json:"score"`
 		MinReplicas int32          `json:"min_replicas"`
 		MaxReplicas int32          `json:"max_replicas"`
 		Urgent      bool           `json:"urgent"`
 		PodSpec     *PodSpecChange `json:"pod_spec"`
-		// what the reports of the operator say was moved within the time window, and when it was last
-		WindowUsedUp   int32      `json:"window_used_up"`
-		WindowUsedDown int32      `json:"window_used_down"`
-		LastScaledAt   *time.Time `json:"last_scaled_at"`
+		// when the platform last heard of a scaling action of the module: a cooldown counts from it
+		LastScaledAt *time.Time `json:"last_scaled_at"`
 	} `json:"data"`
 }
 
@@ -198,6 +197,10 @@ func (d *PlatformDecider) Decide(ctx context.Context, s *Scaler) (*Decision, err
 		return nil, unreachable(fmt.Errorf("platform error %d: %s", env.Code, env.Msg))
 	}
 	if !env.Data.Available {
+		if env.Data.Hold {
+			// the platform means the workload to stay as it is: that is its answer, not a missing decision
+			return &Decision{Hold: true, Source: "platform", Reason: env.Data.Reason}, nil
+		}
 		return nil, fmt.Errorf("platform has no decision: %s", env.Data.Reason)
 	}
 	if env.Data.Replicas < 0 {
@@ -205,7 +208,7 @@ func (d *PlatformDecider) Decide(ctx context.Context, s *Scaler) (*Decision, err
 	}
 	return &Decision{Replicas: env.Data.Replicas, Source: "platform:" + env.Data.Source, Version: env.Data.Version, ValidUntil: env.Data.ValidUntil, CreatedAt: env.Data.CreatedAt, Reason: env.Data.Reason,
 		Algorithm: env.Data.Algorithm, Score: env.Data.Score, MinReplicas: env.Data.MinReplicas, MaxReplicas: env.Data.MaxReplicas, Urgent: env.Data.Urgent, PodSpec: env.Data.PodSpec,
-		WindowUsedUp: env.Data.WindowUsedUp, WindowUsedDown: env.Data.WindowUsedDown, LastScaledAt: env.Data.LastScaledAt}, nil
+		LastScaledAt: env.Data.LastScaledAt}, nil
 }
 
 // Report implements Reporter.

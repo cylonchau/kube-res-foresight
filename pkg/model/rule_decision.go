@@ -58,7 +58,9 @@ type RuleDecision struct {
 	Confidence   string `gorm:"type:varchar(8);not null;default:''" json:"confidence"`
 	// Certain says the formula can be followed: the confidence is not low, no verdict is unknown and every figure of the module was read. A calculation that is not certain is shown
 	// and is not used for a decision.
-	Certain bool   `gorm:"not null;default:false" json:"certain"`
+	Certain bool `gorm:"not null;default:false" json:"certain"`
+	// NoData says the metrics gave no use at all (none is bound, or the data source has none for the window): a fault, where too little data is only a matter of time.
+	NoData  bool   `gorm:"not null;default:false" json:"no_data"`
 	Caution string `gorm:"type:varchar(120);not null;default:''" json:"caution"`
 	Partial bool   `gorm:"not null;default:false" json:"partial"`
 	Reasons string `gorm:"type:varchar(400);not null;default:''" json:"reasons"`

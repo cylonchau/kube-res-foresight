@@ -85,6 +85,15 @@ func (dao *PredictionDAO) SnapshotByID(ctx context.Context, id uint) (*model.Rec
 	return &rec, nil
 }
 
+// RecommendationByID is one recommendation with everything it holds, whether it is kept as a snapshot or not.
+func (dao *PredictionDAO) RecommendationByID(ctx context.Context, id uint) (*model.Recommendation, error) {
+	var rec model.Recommendation
+	if err := dao.db.WithContext(ctx).Where("id = ?", id).Take(&rec).Error; err != nil {
+		return nil, err
+	}
+	return &rec, nil
+}
+
 // NextSnapshotVersion is the version of the first snapshot of the module after the given one: the span of a snapshot runs
 // until it. 0 means the snapshot is still the current one.
 func (dao *PredictionDAO) NextSnapshotVersion(ctx context.Context, moduleID uint, version int) (int, error) {
@@ -264,11 +273,18 @@ func (dao *PredictionDAO) PreviousHealthy(ctx context.Context, moduleID uint, be
 	return &rec, nil
 }
 
+// deliberateHolds are the platform's answers that ask the operator to leave a workload as it is: nothing is wrong with a module whose operator holds for one of them.
+var deliberateHolds = []string{"shown only and not acted on", "keeps the original replicas", "no recommendation has been made yet", "module is disabled", "mode, not auto",
+	"module is in bypass", "auto mode is switched off"}
+
 // ProblemExecutions lists the operator reports that did not go as decided: an error, a conflict, and a hold because there was no
 // usable decision (held for a cooldown or a step limit is pacing, not a problem). Newest first.
 func (dao *PredictionDAO) ProblemExecutions(ctx context.Context, moduleID uint, since, until *time.Time, limit int) ([]*model.ScalingExecution, error) {
 	q := dao.db.WithContext(ctx).Model(&model.ScalingExecution{}).Where("(result IN ? OR (result = ? AND (reason LIKE ? OR reason LIKE ?)))",
 		[]string{model.ExecError, model.ExecConflict}, model.ExecHeld, "%decision unavailable%", "%decision expired%")
+	for _, onPurpose := range deliberateHolds {
+		q = q.Where("NOT (result = ? AND reason LIKE ?)", model.ExecHeld, "%"+onPurpose+"%")
+	}
 	if moduleID != 0 {
 		q = q.Where("module_id = ?", moduleID)
 	}
@@ -287,7 +303,7 @@ func (dao *PredictionDAO) ProblemExecutions(ctx context.Context, moduleID uint, 
 // or found the replicas already right: its time is when a failed or held change was resolved. nil while it is not.
 func (dao *PredictionDAO) NextSuccessfulExecution(ctx context.Context, moduleID uint, afterID uint) (*model.ScalingExecution, error) {
 	var e model.ScalingExecution
-	err := dao.db.WithContext(ctx).Where("module_id = ? AND id > ? AND result IN ?", moduleID, afterID, []string{model.ExecApplied, model.ExecObserved}).
+	err := dao.db.WithContext(ctx).Where("module_id = ? AND id > ? AND result IN ? AND source <> ?", moduleID, afterID, []string{model.ExecApplied, model.ExecObserved}, model.ScalingSourceHPA).
 		Order("id ASC").Limit(1).Find(&e).Error
 	if err != nil || e.ID == 0 {
 		return nil, err

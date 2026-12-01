@@ -110,6 +110,10 @@ func (r *ForecastRouter) ListModules(c *gin.Context) {
 	}
 	classes := map[uint]map[string]forecastsvc.ModuleClass{}
 	if r.Service != nil {
+		if err = r.Service.WithOperators(c.Request.Context(), list, summaries); err != nil {
+			query.InternalError(c, err)
+			return
+		}
 		if classes, err = r.Service.ClassTables(c.Request.Context(), list); err != nil {
 			query.InternalError(c, err)
 			return
@@ -171,7 +175,6 @@ func (r *ForecastRouter) CreateModule(c *gin.Context) {
 		LimitCPURatio: req.LimitCPURatio, LimitMemoryRatio: req.LimitMemoryRatio,
 		ScaleUpMaxStep: req.ScaleUpMaxStep, ScaleDownMaxStep: req.ScaleDownMaxStep,
 		ScaleUpCooldownSeconds: req.ScaleUpCooldownSeconds, ScaleDownCooldownSeconds: req.ScaleDownCooldownSeconds,
-		ScaleWindowSeconds: req.ScaleWindowSeconds, ScaleWindowMaxUp: req.ScaleWindowMaxUp, ScaleWindowMaxDown: req.ScaleWindowMaxDown, ScaleMinStep: req.ScaleMinStep,
 		FallbackMinHistoryRatio: req.FallbackMinHistoryRatio, MaxMissingRatio: req.MaxMissingRatio,
 		TTLSeconds: req.TTLSeconds, MinScore: req.MinScore,
 		MinCPUMilli: req.MinCPUMilli, MaxCPUMilli: req.MaxCPUMilli, MinMemoryBytes: req.MinMemoryBytes, MaxMemoryBytes: req.MaxMemoryBytes,
@@ -304,8 +307,7 @@ func applyModuleUpdate(m *model.ForecastModule, req *apis.ModuleUpdateReq) {
 		&m.OOMLookbackDays: req.OOMLookbackDays, &m.RecoverCycles: req.RecoverCycles, &m.RecSustainMinutes: req.RecSustainMinutes,
 		&m.ScaleUpMaxStep: req.ScaleUpMaxStep, &m.ScaleDownMaxStep: req.ScaleDownMaxStep,
 		&m.ScaleUpCooldownSeconds: req.ScaleUpCooldownSeconds, &m.ScaleDownCooldownSeconds: req.ScaleDownCooldownSeconds,
-		&m.RecWindowMinutes:   req.RecWindowMinutes,
-		&m.ScaleWindowSeconds: req.ScaleWindowSeconds, &m.ScaleWindowMaxUp: req.ScaleWindowMaxUp, &m.ScaleWindowMaxDown: req.ScaleWindowMaxDown, &m.ScaleMinStep: req.ScaleMinStep,
+		&m.RecWindowMinutes: req.RecWindowMinutes,
 	} {
 		if src != nil {
 			*dst = *src

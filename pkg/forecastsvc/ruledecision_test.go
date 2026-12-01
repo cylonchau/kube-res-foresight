@@ -90,8 +90,9 @@ func TestAModuleThatFollowsTheFixedFormulaTakesItsReplicasAndPodSpecFromIt(t *te
 	assert.Equal(t, model.DecisionAlgorithm, detail.Rule.Source)
 }
 
-// A calculation that is old gives nothing, and the module keeps what the workload has: no default stands where a result is expected. One that is not certain is shown as it came out and
-// nothing acts on it (the operator and admission refuse it); the detail carries the calculation and says why.
+// A calculation that is old gives nothing, and the module keeps what the workload has: no default stands where a result is expected, and the module is degraded: the figures that
+// ought to be there are not. One that is not certain is shown as it came out and nothing acts on it (the operator and admission refuse it); the detail carries the calculation and
+// says why, and the module is not degraded: too little history is the ordinary course of the mode. One whose metrics gave no use at all is a fault.
 func TestACalculationThatIsOldOrNotCertainIsNotActedOn(t *testing.T) {
 	f := ruleFixture(t)
 	ctx := context.Background()
@@ -113,7 +114,8 @@ func TestACalculationThatIsOldOrNotCertainIsNotActedOn(t *testing.T) {
 	assert.Contains(t, detail.Rule.Unavailable, "older than")
 	assert.Nil(t, detail.Rule.Calculation)
 	assert.Equal(t, DegradeRuleUnavailable, detail.Degraded["cpu"])
-	assert.False(t, rec.Advisory)
+	assert.True(t, rec.Advisory, "nothing may act on it")
+	assert.Equal(t, RuleStale, rec.AdvisoryKind)
 
 	require.NoError(t, f.db.Model(&model.RuleDecision{}).Where("id = ?", rule.ID).Updates(map[string]any{"checked_at": f.svc.now(), "certain": false, "caution": "low confidence"}).Error)
 	rec, detail, err = f.svc.Recommend(ctx, f.module.ID)
@@ -124,11 +126,35 @@ func TestACalculationThatIsOldOrNotCertainIsNotActedOn(t *testing.T) {
 	assert.Contains(t, detail.Rule.Unavailable, "not certain: low confidence")
 	require.NotNil(t, detail.Rule.Calculation)
 	assert.Equal(t, rule.ID, detail.Rule.Calculation.ID)
-	assert.Equal(t, DegradeRuleUncertain, detail.Degraded["replicas"])
+	assert.Empty(t, detail.Degraded, "a calculation that is only shown is not a degradation")
+	assert.False(t, rec.Degraded)
+	assert.Equal(t, RuleUncertain, rec.AdvisoryKind)
+	current, err := f.svc.Modules.Get(ctx, f.module.ID)
+	require.NoError(t, err)
+	assert.Equal(t, model.StateUncertain, model.ModuleStateOf(current, rec, 0, f.svc.now()))
 	assert.Equal(t, "recommend", rec.DecisionMode)
 	require.NotNil(t, detail.Need)
 	assert.Equal(t, "rule", detail.Need.Basis)
 	assert.EqualValues(t, rule.RecommendedReplicas, detail.Need.Replicas.Needed)
+
+	require.NoError(t, f.db.Model(&model.RuleDecision{}).Where("id = ?", rule.ID).Updates(map[string]any{"no_data": true, "caution": "cpu: no usage data over the window"}).Error)
+	rec, detail, err = f.svc.Recommend(ctx, f.module.ID)
+	require.NoError(t, err)
+	assert.Equal(t, DegradeRuleNoData, detail.Degraded["cpu"])
+	assert.True(t, rec.Degraded)
+
+	// a module switched to the mode a moment ago waits for its first calculation, which is not a fault; one that has waited past the age of a calculation is not being calculated
+	require.NoError(t, f.db.Where("module_id = ?", f.module.ID).Delete(&model.RuleDecision{}).Error)
+	current, err = f.svc.Modules.Get(ctx, f.module.ID)
+	require.NoError(t, err)
+	current.UpdatedAt = f.svc.now().Add(-time.Minute)
+	status := f.svc.RuleStatusOf(ctx, current)
+	assert.Equal(t, RulePending, status.Kind)
+	assert.False(t, status.Fault())
+	current.UpdatedAt = f.svc.now().Add(-RuleMaxAge - time.Minute)
+	status = f.svc.RuleStatusOf(ctx, current)
+	assert.Equal(t, RuleStale, status.Kind)
+	assert.True(t, status.Fault())
 }
 
 // The basis of a module picks the percentile its calculation rests on: MAX takes the largest need of P90, P95 and P99, a percentile alone takes that one; the stored calculation says

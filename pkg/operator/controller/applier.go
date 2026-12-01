@@ -115,7 +115,7 @@ func (a *Applier) Evaluate(ctx context.Context, s *Scaler, key string) {
 	current, ready = scale.Spec.Replicas, tgt.ready()
 	observed = true
 
-	in = PlanInput{Now: now, Spec: s.Spec, Current: current, Ready: ready, LastScale: s.LastScale, Recent: s.Recent}
+	in = PlanInput{Now: now, Spec: s.Spec, Current: current, Ready: ready, LastScale: s.LastScale}
 	conflict, err := a.conflict(ctx, s)
 	if err != nil {
 		finish("error", Report{Current: current, Ready: ready, Reason: err.Error()})
@@ -159,13 +159,13 @@ func (a *Applier) Evaluate(ctx context.Context, s *Scaler, key string) {
 			finish("error", rep)
 			return
 		}
-		s.scaled(now, plan.Desired-current)
+		s.scaled(now)
 		outcome = "applied"
 		a.Metrics.recordScale(plan.Action, "applied")
 		log.Info("scaled target", "target", s.Target.Name, "from", current, "to", plan.Desired, "reason", plan.Reason)
 	}
 	// the Pod spec is written after the replicas: only from the platform's own, fresh answer, never from one the operator remembered or one it has just got back
-	if a.AdjustPodSpec && in.Conflict == "" && in.Decision != nil && in.Decision.PodSpec != nil && !in.Decision.Cached && !in.Decision.Recovering {
+	if a.AdjustPodSpec && in.Conflict == "" && in.Decision != nil && !in.Decision.Hold && in.Decision.PodSpec != nil && !in.Decision.Cached && !in.Decision.Recovering {
 		note, err := a.applyPodSpec(ctx, tgt, in.Decision.PodSpec)
 		switch {
 		case err != nil:
@@ -249,7 +249,7 @@ func (a *Applier) shouldReport(key string, rep Report) bool {
 	if a.lastReport == nil {
 		a.lastReport = map[string]string{}
 	}
-	// a change of the replicas is reported every time, even when it reads like the one before: the platform counts the changes of the time window from these reports
+	// a change of the replicas is reported every time, even when it reads like the one before: each is a record of its own, and the platform counts the cooldown from them
 	changed := rep.Result == "applied" && rep.Action != string(ActionNone)
 	if a.lastReport[key] == signature && !changed {
 		return false

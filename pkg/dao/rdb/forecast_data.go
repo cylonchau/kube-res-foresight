@@ -347,8 +347,22 @@ func (dao *PredictionDAO) SaveRecommendation(ctx context.Context, rec *model.Rec
 			return err
 		}
 		rec.Version = latest.Version + 1
+		if rec.CreatedAt.IsZero() {
+			rec.CreatedAt = tx.NowFunc()
+		}
+		rec.VersionLabel = model.VersionLabelAfter(latest.VersionLabel, rec.CreatedAt)
 		return tx.Create(rec).Error
 	})
+}
+
+// VersionLabel is the decision version of one recommendation as it is read ("" when it is not kept).
+func (dao *PredictionDAO) VersionLabel(ctx context.Context, moduleID uint, version int) (string, error) {
+	var labels []string
+	err := dao.db.WithContext(ctx).Model(&model.Recommendation{}).Where("module_id = ? AND version = ?", moduleID, version).Limit(1).Pluck("version_label", &labels).Error
+	if err != nil || len(labels) == 0 {
+		return "", err
+	}
+	return labels[0], nil
 }
 
 // LatestRecommendation returns the newest recommendation, nil when none exists. It is returned even when
@@ -557,7 +571,7 @@ func (dao *PredictionDAO) SaveExecutionOnce(ctx context.Context, e *model.Scalin
 func (dao *PredictionDAO) ScalingSince(ctx context.Context, moduleID uint, since time.Time) ([]*model.ScalingExecution, error) {
 	var list []*model.ScalingExecution
 	err := dao.db.WithContext(ctx).Select("id", "created_at", "current", "desired", "action").
-		Where("module_id = ? AND result = ? AND action <> ? AND created_at > ?", moduleID, model.ExecApplied, "None", since.UTC()).
+		Where("module_id = ? AND result = ? AND action <> ? AND created_at > ? AND source <> ?", moduleID, model.ExecApplied, "None", since.UTC(), model.ScalingSourceHPA).
 		Order("created_at ASC").Limit(maxScalingSince).Find(&list).Error
 	return list, err
 }
