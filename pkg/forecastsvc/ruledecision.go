@@ -18,6 +18,9 @@ import (
 // (model.RuleDecision); a module that follows the rule takes the newest certain one as its replicas and Pod spec, and then everything else works as it does for the forecasts: the bounds,
 // the periods, the triggers, the pace of the operator, and what the mode of the module allows.
 
+// NoModeReason is why nothing acts on the recommendation of a module with no way of deciding on.
+const NoModeReason = "no decision mode is on: the forecast, the recommendation mode and the strategies are all off"
+
 const (
 	// RuleMaxAge is how old the calculation a module follows may be: older, the module does not follow it (the figures may not be the use of now).
 	RuleMaxAge = 30 * time.Minute

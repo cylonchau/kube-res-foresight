@@ -113,6 +113,17 @@ func computedSource(s decision.Source) bool {
 	return s == decision.SourceAlgorithm || s == decision.SourceRule
 }
 
+// specAmount writes a CPU (millicores) or memory (bytes) figure of a spec as a manifest does; no CPU figure reaches a MiB in millicores.
+func specAmount(v int64) string {
+	switch {
+	case v < mib:
+		return fmt.Sprintf("%dm", v)
+	case v%mib == 0:
+		return fmt.Sprintf("%dMi", v/mib)
+	}
+	return fmt.Sprintf("%.1fMi", float64(v)/float64(mib))
+}
+
 // pinOne decides one field of the spec: take the computed value, or keep the pinned one.
 // computed is the field after rounding; prev is what the latest snapshot carried (0 = none); prevFromAlgorithm says that value
 // was itself a forecast result and not an override.
@@ -132,12 +143,12 @@ func pinOne(f decision.Field, prev int64, prevFromAlgorithm bool, lo, hi int64, 
 	change := math.Abs(float64(f.Value-prev)) / float64(prev)
 	if change <= ratio {
 		f.Value = prev
-		f.Reason += fmt.Sprintf("; the Pod spec is kept at %d: the forecast moved %.1f%%, within the %.0f%% that changes it", prev, change*100, ratio*100)
+		f.Reason += fmt.Sprintf("; the Pod spec is kept at %s: the forecast moved %.1f%%, within the %.0f%% that changes it", specAmount(prev), change*100, ratio*100)
 		return f, true, fmt.Sprintf("kept: the forecast moved %.1f%%, within %.0f%%", change*100, ratio*100)
 	}
 	if f.Value < prev && changedAt != nil && now.Sub(*changedAt) < hold {
 		f.Value = prev
-		f.Reason += fmt.Sprintf("; the Pod spec is kept at %d: a decrease waits until the spec has stood for %s (changed %s ago)", prev, hold, now.Sub(*changedAt).Round(time.Minute))
+		f.Reason += fmt.Sprintf("; the Pod spec is kept at %s: a decrease waits until the spec has stood for %s (changed %s ago)", specAmount(prev), hold, now.Sub(*changedAt).Round(time.Minute))
 		return f, true, fmt.Sprintf("kept: a decrease of %.1f%% waits out the %s hold", change*100, hold)
 	}
 	return f, false, fmt.Sprintf("taken: the forecast moved %.1f%%, more than %.0f%%", change*100, ratio*100)

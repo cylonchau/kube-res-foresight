@@ -145,7 +145,9 @@ type OperatorCalculation struct {
 
 // OperatorPodSpec is the Pod spec of the recommendation as the operator is to write it. A figure that is 0 is left as the workload has it.
 type OperatorPodSpec struct {
-	Version          int    `json:"version"`
+	Version int `json:"version"`
+	// Container is the container the figures are for, as the module names it; empty when it names none (the operator then writes to a Pod of one container only).
+	Container        string `json:"container,omitempty"`
 	CPUMilli         int64  `json:"cpu_milli,omitempty"`
 	MemoryBytes      int64  `json:"memory_bytes,omitempty"`
 	LimitCPUMilli    int64  `json:"limit_cpu_milli,omitempty"`
@@ -160,7 +162,7 @@ type OperatorPodSpec struct {
 // podSpecOf is the Pod spec the operator is asked to write for a module: the Requests of the recommendation within the bounds of the module (the same checks admission makes), the Limits
 // the module manages, and the Node Selector of the pool. nil when there is nothing to write.
 func (r *RuntimeRouter) podSpecOf(ctx context.Context, m *model.ForecastModule, rec *model.Recommendation) *OperatorPodSpec {
-	spec := &OperatorPodSpec{Version: rec.Version}
+	spec := &OperatorPodSpec{Version: rec.Version, Container: m.Container}
 	if rec.CPUSet && rec.CPUMilli >= 1 && (m.MinCPUMilli == 0 || rec.CPUMilli >= m.MinCPUMilli) && (m.MaxCPUMilli == 0 || rec.CPUMilli <= m.MaxCPUMilli) {
 		spec.CPUMilli = rec.CPUMilli
 		if m.LimitCPURatio > 0 {
@@ -536,7 +538,9 @@ type AdmissionAnswer struct {
 	Module     string     `json:"module,omitempty"`
 	Version    int        `json:"version,omitempty"`
 	ValidUntil *time.Time `json:"valid_until,omitempty"`
-	Resources  struct {
+	// Container is the container of the Pod the resources are for; a policy changes that one and no other.
+	Container string `json:"container,omitempty"`
+	Resources struct {
 		CPUMilli    int64 `json:"cpu_milli,omitempty"`
 		MemoryBytes int64 `json:"memory_bytes,omitempty"`
 		// GPU is the number of GPU cards of a new Pod; it applies to new Pods only, never to running ones.
@@ -596,15 +600,25 @@ func (r *RuntimeRouter) recordAdmission(c *gin.Context, m *model.ForecastModule,
 		RequestUID: &uid, Operation: clip(strings.ToUpper(strings.TrimSpace(c.Query("operation"))), 12)})
 }
 
-// Admission answers GET /admission/recommendations?namespace=&workload=&container= with the requests a new Pod
-// of that workload may be given. It never answers with replicas; limits only for a module that manages them. The caller may pass the
-// container's current limits (limit_cpu_milli, limit_memory_bytes); a request above a limit is dropped, since
-// the API server would reject such a Pod.
+// Admission answers GET /admission/recommendations?namespace=&kind=&workload=&containers= with the requests a new Pod
+// of that workload may be given. Only a module of the caller's cluster answers (the cluster the credential is bound to, else the default
+// one; a caller may name it in the X-kube-res-foresight-Cluster header). The answer names the one container it is for (see
+// admissionTarget). It never answers with replicas; limits only for a module that manages them. A request above a limit the container
+// keeps is dropped, since the API server would reject such a Pod: the limits come with the containers, or in limit_cpu_milli and
+// limit_memory_bytes.
 func (r *RuntimeRouter) Admission(c *gin.Context) {
 	namespace, workload, container := c.Query("namespace"), c.Query("workload"), c.Query("container")
 	if namespace == "" || workload == "" {
 		query.BadRequest(c, fmt.Errorf("namespace and workload are required"))
 		return
+	}
+	cl, ok := r.Gate.For(c)
+	if !ok {
+		return
+	}
+	containers := parseAdmissionContainers(c.Query("containers"))
+	if container == "" && len(containers) > 0 {
+		container = containers[0].Name
 	}
 	var out AdmissionAnswer
 	var found *model.ForecastModule
@@ -627,8 +641,12 @@ func (r *RuntimeRouter) Admission(c *gin.Context) {
 		return
 	}
 	var m *model.ForecastModule
-	if len(modules) > 0 {
-		m = modules[0]
+	for _, candidate := range modules {
+		// the same workload name in another cluster is another workload
+		if inventorysvc.InCluster(candidate, cl) {
+			m = candidate
+			break
+		}
 	}
 	// every answer about a module is kept, a refusal as much as an applied one: that includes the answer given while the
 	// switch is off, otherwise a platform whose Kyverno policy calls it would show no admission record at all
@@ -675,6 +693,19 @@ func (r *RuntimeRouter) Admission(c *gin.Context) {
 
 	limitCPU, _ := strconv.ParseInt(c.Query("limit_cpu_milli"), 10, 64)
 	limitMem, _ := strconv.ParseInt(c.Query("limit_memory_bytes"), 10, 64)
+	// a question about the creation of a workload ("-") is about no container
+	if container != "-" {
+		target, why := admissionTarget(m, containers, container)
+		if why != "" {
+			deny(why)
+			return
+		}
+		out.Container, container = target.Name, target.Name
+		if len(containers) > 0 {
+			original[0], original[1] = target.CPUMilli, target.MemoryBytes
+			limitCPU, limitMem = target.LimitCPUMilli, target.LimitMemoryBytes
+		}
+	}
 	var notes []string
 	if rec.CPUSet {
 		switch {

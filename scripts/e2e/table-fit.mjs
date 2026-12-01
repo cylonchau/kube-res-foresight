@@ -1,7 +1,7 @@
 // Audit of the table columns of the list pages against a scratch installation that already holds data (run it after
 // modules-algorithms.mjs, on the same server): for each column the width the table gives it, the widest content in its cells,
-// and the white space between them. A column is flagged when it is much wider than anything in it, or when its text is cut
-// off with no tooltip. This is how the "too wide, blank columns" of a page is measured instead of judged by eye.
+// and the white space between them. A column is flagged when it is much wider than anything in it, and listed under CUT
+// when text in it is cut off at its width. This is how the "too wide, blank columns" of a page is measured instead of judged by eye.
 // Usage: node scripts/e2e/table-fit.mjs  (E2E_URL, E2E_CHROME, PLAYWRIGHT_MODULE, E2E_PASSWORD optional)
 import { pathToFileURL } from 'node:url';
 const { chromium } = await import(process.env.PLAYWRIGHT_MODULE ? pathToFileURL(process.env.PLAYWRIGHT_MODULE).href : '@playwright/test');
@@ -59,8 +59,8 @@ try {
           td.appendChild(probe);
           widest = Math.max(widest, probe.getBoundingClientRect().width);
           td.removeChild(probe);
-          const inner = td.querySelector('.n-ellipsis, .n-data-table-td__ellipsis');
-          if (inner && inner.scrollWidth > inner.clientWidth + 1) cut += 1;
+          const inner = [...td.querySelectorAll('.n-ellipsis, .n-data-table-td__ellipsis, .copyable__value, .copy-text__value')];
+          if (inner.some(el => el.scrollWidth > el.clientWidth + 1)) cut += 1;
         }
         out.push({ title, width: Math.round(width), widest: Math.round(widest), cells, cut, blank: Math.round(width - widest - 24), sliderHead: Math.round(th.querySelector('.n-data-table-th__title')?.getBoundingClientRect().width || 0) });
       });
@@ -68,6 +68,11 @@ try {
     }, slack);
     const wide = report.columns.filter(c => c.cells > 0 && c.blank > slack && c.title !== '操作');
     const header = `${route} (${report.rows} rows)`;
+    const narrow = report.columns.filter(c => c.cut > 0 && c.title !== '操作');
+    if (narrow.length) {
+      console.log(`CUT  ${header}`);
+      for (const c of narrow) console.log(`       ${c.title.split('\n')[0]}: column ${c.width}px, widest content ${c.widest}px, ${c.cut} of ${c.cells} cells cut off`);
+    }
     if (!wide.length) {
       console.log(`ok   ${header}`);
       continue;

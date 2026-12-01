@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/cylonchau/kube-res-foresight/pkg/decision"
 	"github.com/cylonchau/kube-res-foresight/pkg/model"
 )
 
@@ -155,11 +156,11 @@ func (s *Service) oomFloor(ctx context.Context, m *model.ForecastModule, bs boun
 	}
 	out.Active, out.FloorBytes = true, int64(math.Ceil(float64(base)*m.OOMMemoryUplift))
 	if m.LimitMemoryRatio > 0 && out.Limit > 0 {
-		out.Reason = fmt.Sprintf("%d OOM kill(s) in %d days, latest %s; max(working set %d, request in force %d = limit %d / limit ratio %.2g) x OOM uplift %.2g",
-			out.Events, m.OOMLookbackDays, last.Format(time.RFC3339), out.WorkingSet, inForce, out.Limit, m.LimitMemoryRatio, m.OOMMemoryUplift)
+		out.Reason = fmt.Sprintf("%d OOM kill(s) in %d days, latest %s; max(working set %s, request in force %s = limit %s / limit ratio %.2g) x OOM uplift %.2g",
+			out.Events, m.OOMLookbackDays, last.Format(time.RFC3339), decision.MemoryText(out.WorkingSet), decision.MemoryText(inForce), decision.MemoryText(out.Limit), m.LimitMemoryRatio, m.OOMMemoryUplift)
 	} else {
-		out.Reason = fmt.Sprintf("%d OOM kill(s) in %d days, latest %s; max(working set %d, limit %d) x OOM uplift %.2g",
-			out.Events, m.OOMLookbackDays, last.Format(time.RFC3339), out.WorkingSet, out.Limit, m.OOMMemoryUplift)
+		out.Reason = fmt.Sprintf("%d OOM kill(s) in %d days, latest %s; max(working set %s, limit %s) x OOM uplift %.2g",
+			out.Events, m.OOMLookbackDays, last.Format(time.RFC3339), decision.MemoryText(out.WorkingSet), decision.MemoryText(out.Limit), m.OOMMemoryUplift)
 	}
 	return out, nil
 }

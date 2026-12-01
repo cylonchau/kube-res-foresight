@@ -42,7 +42,9 @@ type Decision struct {
 
 // PodSpecChange is the Pod spec the platform asks for. A figure that is 0 is left as the workload has it.
 type PodSpecChange struct {
-	Version          int64             `json:"version"`
+	Version int64 `json:"version"`
+	// Container is the container the Requests and Limits are for; empty means the only container of the template (see targetContainer).
+	Container        string            `json:"container"`
 	CPUMilli         int64             `json:"cpu_milli"`
 	MemoryBytes      int64             `json:"memory_bytes"`
 	LimitCPUMilli    int64             `json:"limit_cpu_milli"`

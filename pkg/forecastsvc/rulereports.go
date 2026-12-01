@@ -189,6 +189,9 @@ type RuleEffectRow struct {
 	// Actual is the score of the chosen basis over the period; Best the basis that ranks first (nil when nothing was evaluated).
 	Actual *RankedCaliber `json:"actual"`
 	Best   *RankedCaliber `json:"best"`
+	// Results is what the newest cycle gave at every basis and Calibers how each basis did over the period, best first: the report of one module.
+	Results  []*model.RecommendationResult `json:"results"`
+	Calibers []*RankedCaliber              `json:"calibers"`
 }
 
 // RuleEffect reports the recommendation mode module by module since a time.
@@ -233,6 +236,7 @@ func (s *Service) RuleEffect(ctx context.Context, since time.Time) ([]*RuleEffec
 			row.Computed, row.Uncertain, row.Failed = c[model.RunComputed], c[model.RunUncertain], c[model.RunFailed]
 		}
 		ranked := rankCalibers(byModule[m.ID])
+		row.Results, row.Calibers = append([]*model.RecommendationResult{}, latest[m.ID]...), ranked
 		for _, r := range ranked {
 			if r.Caliber == row.Caliber {
 				row.Actual = r

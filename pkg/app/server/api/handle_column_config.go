@@ -74,8 +74,8 @@ func isStructuralColumnKey(key string) bool {
 	case "__selection__", "selection", "expand", "__expand__",
 		"action", "actions", "operate", "operation", "operations", "__action__", "__operation__",
 		"id",
-		// the resource class of a module and the reason of a degradation or rollback are part of what a row is: always shown (see SYSTEM_COLUMN_KEYS of the console)
-		"module_class", "fallback_trigger":
+		// the resource class of a module, the reason of a degradation or rollback and the state of a recommendation are part of what a row is: always shown (see SYSTEM_COLUMN_KEYS of the console)
+		"module_class", "fallback_trigger", "rec_state":
 		return true
 	default:
 		return false

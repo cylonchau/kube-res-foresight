@@ -12,7 +12,7 @@ cluster: verify each step in a test cluster first (see "What is verified" below)
 | Platform chart | Helm chart `deploy/helm/kube-res-foresight` (Deployment, config, secrets, migration, Service, Ingress, ServiceMonitor, alerts, Grafana dashboard) | an image, and a database for anything but a trial; see its README |
 | Grafana dashboard | `deploy/grafana/kube-res-foresight-dashboard.json` (also in the chart) | Prometheus scraping the platform and the operator; see `deploy/grafana/README.md` |
 | kube-res-foresight-operator (image target `operator`) | Helm chart `deploy/helm/kube-res-foresight-operator` (RBAC, Deployment, metrics) or the plain `deploy/operator/` manifests | cluster access only; reads decisions from the platform over HTTPS |
-| Kyverno policy | `deploy/kyverno/kube-res-foresight-requests.yaml` | Kyverno; **reference draft, not verified** |
+| Kyverno policy | `deploy/kyverno/kube-res-foresight-requests.yaml`; requests, answers and checks in `deploy/kyverno/README.md` | Kyverno; **the rules as they are now have not been run in a cluster** |
 
 Platform metrics: set `metrics.listen` (for example `127.0.0.1:9100`) to serve `/metrics`, `/healthz` and `/readyz`.
 `kube_res_foresight_*` series are labelled only by module, metric, algorithm, resource, source, state and datasource. The

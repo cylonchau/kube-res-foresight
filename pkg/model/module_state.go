@@ -30,6 +30,8 @@ const (
 const (
 	AdvisoryPending   = "pending"
 	AdvisoryUncertain = "uncertain"
+	// AdvisoryNoMode is a module with no way of deciding switched on: what its recommendation holds is shown and nothing acts on it.
+	AdvisoryNoMode = "no_mode"
 )
 
 // WithOperator is the state of a module once it is known whether its operator is there: a module that is scaled and would otherwise read as fine says the operator is away.

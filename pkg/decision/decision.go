@@ -422,7 +422,7 @@ func applyFloor(f Field, floor int64, why string, max int64) Field {
 	if f.Source == SourceOriginal {
 		f.Source = SourceOOMFloor
 	}
-	f.Reason += fmt.Sprintf("; raised to the OOM floor %d bytes (%s)", floor, why)
+	f.Reason += fmt.Sprintf("; raised to the OOM floor %s (%s)", MemoryText(floor), why)
 	if max > 0 && f.Value > max {
 		f.Value, f.Clamped, f.FloorCapped = max, true, true
 		f.Reason += fmt.Sprintf("; the module maximum %d is below the floor and caps it", max)

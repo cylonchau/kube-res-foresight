@@ -25,10 +25,11 @@ there is no resource to apply for the operator).
 
 ## Admission (Kyverno): requests and limits of new Pods
 
-`deploy/kyverno/kube-res-foresight-requests.yaml` (ClusterPolicy `kube-res-foresight-resources`, verified on Kyverno 1.19.1) sets the requests
-of new Pods and, for a module with `limit_cpu_ratio` / `limit_memory_ratio`, the limits. Modules in `admission` **or** `auto` mode
-are served. A workload without a module, a platform that is down, a wrong credential and an expired recommendation all leave the
-Pod as declared; none of them fails the Pod.
+`deploy/kyverno/kube-res-foresight-requests.yaml` (ClusterPolicy `kube-res-foresight-resources`) sets the requests and, for a module with
+`limit_cpu_ratio` / `limit_memory_ratio`, the limits of **one container** of a new Pod (the one the module names, else the only one), and
+the node pool selector. Modules in `admission` **or** `auto` mode are served. A workload without a module, a platform that is down, a
+wrong credential and an expired recommendation all leave the Pod as declared; none of them fails the Pod. An earlier version of the
+policy was run on Kyverno 1.19.1 here; the rules as they are now have not been. See `deploy/kyverno/README.md`.
 
 ```sh
 python deploy/testbed/seed_platform.py --platform http://127.0.0.1:20001 --mode admission --limit-cpu-ratio 2 --limit-memory-ratio 2 --credentials-dir .
@@ -59,7 +60,7 @@ Run only one operator for a cluster (leader election keeps two replicas of it fr
 
 `deploy/kyverno/kube-res-foresight-require-module.yaml` refuses to create a Deployment, StatefulSet or DaemonSet in `forecast-test`
 that no platform module manages; `kube-res-foresight-requests.yaml` (above) then sets the requests/limits of the Pods of a managed
-workload from its module, and the platform writes an admission decision record for every question.
+workload from its module. The platform keeps an admission record for each question about a deployment and for the first Pod of each revision.
 
 ```sh
 # once: the Kyverno credential Secret (a developer credential with only "Admission Recommendations (read)"), the RBAC, the two policies

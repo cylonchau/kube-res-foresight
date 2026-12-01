@@ -20,12 +20,25 @@ type PageContext struct {
 	Namespace string `json:"namespace"`
 	Workload  string `json:"workload"`
 	Pod       string `json:"pod"`
+	// Field and Value are the one item the question is about, as the window shows it (a figure, a parameter and what it is set to).
+	Field string `json:"field"`
+	Value string `json:"value"`
+	// Facts are the lines of the window the user asks from ("label: value"), saved or not: a form being filled in has nothing stored yet.
+	Facts []string `json:"facts"`
 }
 
 const maxContextRunes = 80
 
+// maxFacts and maxFactRunes bound what a window sends of itself: enough for the longest form, and no way to send a document.
+const (
+	maxFacts     = 80
+	maxFactRunes = 200
+)
+
 // tidy keeps a field of the context to a plain short line: it is text from the browser, and it goes into a prompt.
-func tidy(s string) string {
+func tidy(s string) string { return tidyTo(s, maxContextRunes) }
+
+func tidyTo(s string, limit int) string {
 	var b strings.Builder
 	for _, r := range strings.TrimSpace(s) {
 		switch {
@@ -34,13 +47,13 @@ func tidy(s string) string {
 		default:
 			b.WriteRune(r)
 		}
-		if b.Len() > maxContextRunes*4 {
+		if b.Len() > limit*4 {
 			break
 		}
 	}
 	out := []rune(strings.Join(strings.Fields(b.String()), " "))
-	if len(out) > maxContextRunes {
-		out = out[:maxContextRunes]
+	if len(out) > limit {
+		out = out[:limit]
 	}
 	return string(out)
 }
@@ -50,8 +63,14 @@ func (p *PageContext) Clean() *PageContext {
 	if p == nil {
 		return nil
 	}
-	c := &PageContext{Page: tidy(p.Page), Title: tidy(p.Title), ModuleID: p.ModuleID, Namespace: tidy(p.Namespace), Workload: tidy(p.Workload), Pod: tidy(p.Pod)}
-	if c.Page == "" && c.Title == "" && c.ModuleID == 0 && c.Namespace == "" && c.Workload == "" && c.Pod == "" {
+	c := &PageContext{Page: tidy(p.Page), Title: tidy(p.Title), ModuleID: p.ModuleID, Namespace: tidy(p.Namespace), Workload: tidy(p.Workload), Pod: tidy(p.Pod),
+		Field: tidy(p.Field), Value: tidyTo(p.Value, maxFactRunes)}
+	for _, line := range p.Facts {
+		if line = tidyTo(line, maxFactRunes); line != "" && len(c.Facts) < maxFacts {
+			c.Facts = append(c.Facts, line)
+		}
+	}
+	if c.Page == "" && c.Title == "" && c.ModuleID == 0 && c.Namespace == "" && c.Workload == "" && c.Pod == "" && c.Field == "" && len(c.Facts) == 0 {
 		return nil
 	}
 	return c
@@ -156,6 +175,7 @@ func (s *Service) contextBlock(ctx context.Context, lang string, p *PageContext,
 		lines = append(lines, fmt.Sprintf("The user is on the page %q (%s).", orDash(p.Title), orDash(p.Page)))
 	}
 	lines = append(lines, s.objectLines(ctx, p)...)
+	lines = append(lines, windowLines(p)...)
 	if withCapabilities {
 		page := ""
 		if p != nil {
@@ -166,6 +186,22 @@ func (s *Service) contextBlock(ctx context.Context, lang string, p *PageContext,
 			"What you cannot do: "+strings.Join(what, "; ")+".", "Where it is done: "+strings.Join(where, "; ")+".")
 	}
 	return strings.Join(lines, "\n")
+}
+
+// windowLines says what the window the question is asked from shows: the one item asked about, and its other lines. They are what the
+// user sees (a form may not be saved yet); the stored settings and state are read with the tools.
+func windowLines(p *PageContext) []string {
+	if p == nil {
+		return nil
+	}
+	var lines []string
+	if p.Field != "" {
+		lines = append(lines, fmt.Sprintf("The question is about the item %q of the window, which now shows %q. Explain what it means, what it rests on and what changing it does, with the actual figures.", p.Field, orDash(p.Value)))
+	}
+	if len(p.Facts) > 0 {
+		lines = append(lines, "What the window shows (it may differ from what is saved):\n- "+strings.Join(p.Facts, "\n- "))
+	}
+	return lines
 }
 
 // contextBudgetTokens is the room the capability list of a question may take.
