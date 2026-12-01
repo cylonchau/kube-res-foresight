@@ -71,3 +71,57 @@ func TestSecretKeyDAODeveloperCredentialLifecycle(t *testing.T) {
 	_, err = dao.GetByID(ctx, uint64(created.ID))
 	assert.Error(t, err)
 }
+
+// A deleted key is gone and its name can be used again; a key that an earlier version only marked deleted does not keep the name either.
+func TestSecretKeyNameIsFreeAgainAfterDelete(t *testing.T) {
+	db := integrationDB(t, &model.Permission{}, &model.SecretKey{})
+	ctx := context.Background()
+	dao := NewSecretKeyDAO(db)
+	permission := model.Permission{Name: "Read", Code: "read", Type: "BUTTON", Status: true}
+	require.NoError(t, db.Create(&permission).Error)
+	req := &apis.SecretKeyCreateReq{Name: "dc161-uat", ServerEnabled: true, PermissionIDs: []uint{permission.ID}}
+
+	first, err := dao.Create(ctx, req)
+	require.NoError(t, err)
+	require.NoError(t, dao.Delete(ctx, uint64(first.ID)))
+	var rows int64
+	require.NoError(t, db.Unscoped().Model(&model.SecretKey{}).Where("name = ?", "dc161-uat").Count(&rows).Error)
+	assert.Zero(t, rows, "the row is deleted, not marked")
+	second, err := dao.Create(ctx, req)
+	require.NoError(t, err)
+
+	// a row marked deleted by the earlier version
+	require.NoError(t, db.Delete(&model.SecretKey{}, second.ID).Error)
+	third, err := dao.Create(ctx, req)
+	require.NoError(t, err)
+	assert.NotEqual(t, second.AccessKey, third.AccessKey)
+	_, err = dao.AuthenticateServerCredential(ctx, third.AccessKey, third.AccessSecret)
+	require.NoError(t, err)
+}
+
+// A key is bound to a cluster that is registered, at creation or later, and unbound again with an empty name.
+func TestSecretKeyCanBeBoundToARegisteredClusterOnly(t *testing.T) {
+	db := integrationDB(t, &model.Permission{}, &model.SecretKey{}, &model.Cluster{})
+	ctx := context.Background()
+	dao := NewSecretKeyDAO(db)
+	permission := model.Permission{Name: "Read", Code: "read", Type: "BUTTON", Status: true}
+	require.NoError(t, db.Create(&permission).Error)
+	require.NoError(t, db.Create(&model.Cluster{Name: "dc161-uat", Enabled: true}).Error)
+	req := &apis.SecretKeyCreateReq{Name: "dc161-uat", ServerEnabled: true, PermissionIDs: []uint{permission.ID}, Cluster: "dc161-uat"}
+
+	bound, err := dao.Create(ctx, req)
+	require.NoError(t, err)
+	assert.Equal(t, "dc161-uat", bound.Cluster)
+	_, err = dao.Create(ctx, &apis.SecretKeyCreateReq{Name: "other", ServerEnabled: true, PermissionIDs: []uint{permission.ID}, Cluster: "nowhere"})
+	assert.ErrorContains(t, err, "not registered")
+	_, err = dao.Create(ctx, req)
+	assert.ErrorContains(t, err, "already exists", "a name in use is said in words, not as a constraint of the database")
+	none := ""
+	freed, err := dao.Update(ctx, uint64(bound.ID), &apis.SecretKeyUpdateReq{Cluster: &none})
+	require.NoError(t, err)
+	assert.Empty(t, freed.Cluster)
+	again := "dc161-uat"
+	rebound, err := dao.Update(ctx, uint64(bound.ID), &apis.SecretKeyUpdateReq{Cluster: &again})
+	require.NoError(t, err)
+	assert.Equal(t, "dc161-uat", rebound.Cluster)
+}

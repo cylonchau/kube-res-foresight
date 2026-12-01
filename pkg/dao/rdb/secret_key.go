@@ -9,6 +9,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"github.com/cylonchau/kube-res-foresight/pkg/apis"
 	"github.com/cylonchau/kube-res-foresight/pkg/model"
 	"github.com/cylonchau/kube-res-foresight/pkg/utils"
@@ -17,6 +18,11 @@ import (
 	"strings"
 	"time"
 )
+
+// RequestError is a request to change credentials that the platform refuses, in words for the person who made it (not a failure of the database).
+type RequestError string
+
+func (e RequestError) Error() string { return string(e) }
 
 var ErrDeveloperCredentialInvalid = errors.New("invalid developer credential")
 
@@ -214,6 +220,14 @@ func (dao *SecretKeyDAO) createWithCredential(ctx context.Context, req *apis.Sec
 		Name: name, KeyType: keyType, AccessKeyHash: &accessKeyHash,
 		EncryptedValue: encrypted, MaskedValue: masked, Status: status, Remark: req.Remark,
 	}
+	cluster := strings.TrimSpace(req.Cluster)
+	if err := dao.checkCluster(ctx, cluster); err != nil {
+		return nil, err
+	}
+	row.Cluster = cluster
+	if err := dao.freeName(ctx, name, 0); err != nil {
+		return nil, err
+	}
 	if err := dao.db.WithContext(ctx).Create(row).Error; err != nil {
 		return nil, err
 	}
@@ -289,7 +303,17 @@ func (dao *SecretKeyDAO) Update(ctx context.Context, id uint64, req *apis.Secret
 		if name == "" {
 			return nil, errors.New("secret key name is required")
 		}
+		if err := dao.freeName(ctx, name, int64(id)); err != nil {
+			return nil, err
+		}
 		updates["name"] = name
+	}
+	if req.Cluster != nil {
+		cluster := strings.TrimSpace(*req.Cluster)
+		if err := dao.checkCluster(ctx, cluster); err != nil {
+			return nil, err
+		}
+		updates["cluster"] = cluster
 	}
 	if req.Status != nil {
 		updates["status"] = *req.Status
@@ -307,8 +331,39 @@ func (dao *SecretKeyDAO) Update(ctx context.Context, id uint64, req *apis.Secret
 	return updated, err
 }
 
+// Delete removes the key for good: its name is unique, so a key that is only marked deleted would keep the name taken and the same name could not be used again.
 func (dao *SecretKeyDAO) Delete(ctx context.Context, id uint64) error {
-	return dao.db.WithContext(ctx).Delete(&model.SecretKey{}, id).Error
+	return dao.db.WithContext(ctx).Unscoped().Delete(&model.SecretKey{}, id).Error
+}
+
+// checkCluster refuses a cluster that is not registered on the platform; no cluster (the key is not bound) is fine.
+func (dao *SecretKeyDAO) checkCluster(ctx context.Context, name string) error {
+	if name == "" {
+		return nil
+	}
+	var n int64
+	if err := dao.db.WithContext(ctx).Model(&model.Cluster{}).Where("name = ?", name).Count(&n).Error; err != nil {
+		return err
+	}
+	if n == 0 {
+		return RequestError(fmt.Sprintf("cluster %q is not registered on the platform: register it on the clusters page first", name))
+	}
+	return nil
+}
+
+// freeName removes the keys that were only marked deleted (by an earlier version of Delete) and still hold the name, so it can be used again.
+func (dao *SecretKeyDAO) freeName(ctx context.Context, name string, except int64) error {
+	if err := dao.db.WithContext(ctx).Unscoped().Where("name = ? AND deleted_at IS NOT NULL", name).Delete(&model.SecretKey{}).Error; err != nil {
+		return err
+	}
+	var n int64
+	if err := dao.db.WithContext(ctx).Model(&model.SecretKey{}).Where("name = ? AND id <> ?", name, except).Count(&n).Error; err != nil {
+		return err
+	}
+	if n > 0 {
+		return RequestError(fmt.Sprintf("a credential named %q already exists: choose another name, or edit that one", name))
+	}
+	return nil
 }
 
 func (dao *SecretKeyDAO) AuthenticateServerCredential(ctx context.Context, accessKey, accessSecret string) (*apis.DeveloperAccessCredential, error) {
