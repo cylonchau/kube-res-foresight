@@ -19,6 +19,8 @@ type ParamSpec struct {
 	Enum        []string `json:"enum,omitempty"`
 	Unit        string   `json:"unit,omitempty"`
 	Description string   `json:"description"`
+	// DescriptionEn is the description in English of a built-in algorithm's parameter; what an author wrote has none.
+	DescriptionEn string `json:"description_en,omitempty"`
 	// OmitWhenDefault keeps a parameter added after the first release out of the canonical form while it has its
 	// default value, so the stored parameters, the model version and every promotion made before it existed stay valid.
 	OmitWhenDefault bool `json:"-"`
@@ -46,6 +48,11 @@ type Definition struct {
 	// Method is the calculation in words and as a formula (see methods.go): what is done with the history to get a forecast.
 	Method string      `json:"method,omitempty"`
 	Params []ParamSpec `json:"params"`
+	// The same words in the other language, for the built-in algorithms (english.go); empty where somebody wrote the text.
+	DescriptionEn string `json:"description_en,omitempty"`
+	MethodEn      string `json:"method_en,omitempty"`
+	ComplexityZh  string `json:"complexity_zh,omitempty"`
+	MinHistoryZh  string `json:"min_history_zh,omitempty"`
 	// Dynamic marks an implementation whose parameter schema is not fixed: it comes from the setting that uses it (the
 	// formula implementation). Its Params here is empty.
 	Dynamic bool `json:"dynamic"`
@@ -268,6 +275,7 @@ func init() {
 			d.Params = append(append(append([]ParamSpec(nil), d.Params...), regimeParams()...), conformalParams()...)
 			build, check = withConformal(withRegime(build)), withQuantileCheck(check)
 		}
+		inOtherLanguage(&d)
 		Register(Implementation{Definition: d, Build: build, Check: check})
 	}
 	registerFormula()

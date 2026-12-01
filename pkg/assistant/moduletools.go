@@ -16,7 +16,7 @@ import (
 type moduleSetting struct {
 	Group string `json:"group"`
 	Key   string `json:"key"`
-	// Name is what the console calls the setting (Chinese), so an answer can point at it.
+	// Name is what the console calls the setting, in the language of the question, so an answer can point at it.
 	Name  string `json:"name"`
 	Value any    `json:"value"`
 	// From says where the value in force comes from: "module" (set on the module), "default" (nothing is set: the platform's default or the system parameter named in
@@ -149,7 +149,7 @@ func (s *Service) moduleTools() []tool {
 				if err != nil {
 					return toolResult{}, err
 				}
-				return toolResult{Data: map[string]any{"module": m.Name, "workload": m.Namespace + "/" + m.WorkloadKind + "/" + m.Workload, "settings": settingsOf(m)}}, nil
+				return toolResult{Data: map[string]any{"module": m.Name, "workload": m.Namespace + "/" + m.WorkloadKind + "/" + m.Workload, "settings": namedFor(ctx, settingsOf(m))}}, nil
 			},
 		},
 		{

@@ -58,7 +58,7 @@ func (h *ColumnConfigRouter) enforceVisibleColumnLimit(ctx context.Context, conf
 	}
 
 	if checkedCount > max {
-		return fmt.Errorf("最多只能勾选 %d 列，当前勾选了 %d 个", max, checkedCount)
+		return fmt.Errorf("at most %d columns can be ticked, %d are", max, checkedCount)
 	}
 	return nil
 }

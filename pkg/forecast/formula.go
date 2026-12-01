@@ -976,8 +976,11 @@ func TryFormula(spec FormulaSpec, values map[string]any, horizon int) ([]float64
 func registerFormula() {
 	Register(Implementation{Definition: Definition{
 		ID: "formula", Category: "custom", Covariates: true, Dynamic: true,
-		Description: "Formula algorithm: the parameters and the formula are written on the page. The formula reads the history (x), the step ahead (k) and its parameters and may call the functions of the platform (mean, ema, slope, pct, macd, season ...).",
-		Complexity:  "O(h x length of the history) per forecast, no training, bounded by an operation budget",
-		MinHistory:  "min_samples of the formula",
+		Description:   "公式算法：参数和公式在页面上编写。公式读取历史（x）、向前步数（k）和自己的参数，可以调用平台提供的函数（mean、ema、slope、pct、macd、season 等）。",
+		DescriptionEn: "Formula algorithm: the parameters and the formula are written on the page. The formula reads the history (x), the step ahead (k) and its parameters and may call the functions of the platform (mean, ema, slope, pct, macd, season ...).",
+		Complexity:    "O(h x length of the history) per forecast, no training, bounded by an operation budget",
+		ComplexityZh:  "每次预测 O(h × 历史长度)，无需训练，受运算次数上限限制",
+		MinHistory:    "min_samples of the formula",
+		MinHistoryZh:  "公式的 min_samples",
 	}})
 }

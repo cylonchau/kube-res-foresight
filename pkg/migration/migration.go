@@ -347,8 +347,8 @@ func EnsureDefaultConfigs() error {
 		return nil
 	}
 	configs := []model.SysConfig{
-		{ConfigKey: "sys.auth.access_token_minutes", ConfigValue: "30", ConfigName: "Access Token Lifetime Minutes"},
-		{ConfigKey: "sys.auth.refresh_token_days", ConfigValue: "30", ConfigName: "Refresh Token Lifetime Days"},
+		{ConfigKey: "sys.auth.access_token_minutes", ConfigValue: "30", ConfigName: "Access Token Lifetime Minutes", Remark: "How long an access token lasts after sign-in; the web console renews it with the refresh token before it runs out."},
+		{ConfigKey: "sys.auth.refresh_token_days", ConfigValue: "30", ConfigName: "Refresh Token Lifetime Days", Remark: "A sign-in whose token was not renewed for this many days ends and has to be made again."},
 		{ConfigKey: "forecast.allow_admission_mode", ConfigValue: "false", ConfigName: "Allow Admission Mode", Remark: "Set to true only after the Kyverno policy has been verified in the target cluster. Until then modules cannot be put in admission mode."},
 		{ConfigKey: "forecast.allow_auto_mode", ConfigValue: "false", ConfigName: "Allow Auto Mode", Remark: "Set to true only after kube-res-foresight-operator has been verified to scale and recover in the target cluster. Until then modules cannot be put in auto mode."},
 		{ConfigKey: "forecast.resource_change_ratio", ConfigValue: "20", ConfigName: "Pod Resource Change Percent", Remark: "The Pod CPU and memory spec (requests) stays as it is until the forecast differs from it by more than this percent; a smaller difference does not rewrite it. Replicas are not affected: they follow the forecast every cycle."},
@@ -371,8 +371,8 @@ func EnsureDefaultConfigs() error {
 		{ConfigKey: "sys.auth.login_failure_threshold", ConfigValue: "3", ConfigName: "Login Failures Before Captcha", Remark: "Failed logins within the window after which the account and address must solve a captcha (1-100)."},
 		{ConfigKey: "sys.auth.login_failure_window_minutes", ConfigValue: "15", ConfigName: "Login Failure Window Minutes", Remark: "How long failures count towards the captcha threshold (1-1440)."},
 		{ConfigKey: "sys.login_log.retention_days", ConfigValue: "90", ConfigName: "Login Log Retention Days", Remark: "Login history older than this is deleted by the server every hour."},
-		{ConfigKey: "sys.operation_log.retention_days", ConfigValue: "90", ConfigName: "Operation Log Retention Days"},
-		{ConfigKey: "ui.table.default_visible_columns", ConfigValue: "5", ConfigName: "Default Visible Table Columns"},
+		{ConfigKey: "sys.operation_log.retention_days", ConfigValue: "90", ConfigName: "Operation Log Retention Days", Remark: "Operation logs older than this are deleted by the server on a schedule."},
+		{ConfigKey: "ui.table.default_visible_columns", ConfigValue: "5", ConfigName: "Default Visible Table Columns", Remark: "How many columns a list shows when it is first opened; structural and statistic columns do not count. A choice a user saved in the column settings wins."},
 	}
 	// the time limits of the platform and of the operator: parameters, not numbers in the code (see package timing)
 	for _, p := range timing.All() {
@@ -385,8 +385,15 @@ func EnsureDefaultConfigs() error {
 	configs = append(configs, clustersvc.DefaultConfigs()...)   // the Cluster Agent: whether events are collected, which are not sent, the rules that read them
 	configs = append(configs, resourcequery.Configs()...)       // the PromQL the resource pages and the Grafana dashboard share, at its defaults
 	for i := range configs {
+		words := configs[i].Remark
 		if err := model.DB.Where("config_key = ?", configs[i].ConfigKey).FirstOrCreate(&configs[i]).Error; err != nil {
 			return err
+		}
+		// a row an earlier version stored without a remark gets one; a remark that is there stays
+		if words != "" && configs[i].Remark == "" {
+			if err := model.DB.Model(&model.SysConfig{}).Where("config_key = ?", configs[i].ConfigKey).Update("remark", words).Error; err != nil {
+				return err
+			}
 		}
 	}
 	// the cluster that existed before clusters were registered: the default one, named as the system parameter says; the modules, the keys and the data written before

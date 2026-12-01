@@ -232,9 +232,13 @@ func (s *Service) ScheduleDue(ctx context.Context, q JobQueue) (queued int, err 
 }
 
 // taskQuestion is what the model is asked at a run: the prompt, with what the answer is for.
+// taskQuestion is the prompt of a task with what a scheduled run has to know, in the language of the task: it is read in the audit too.
 func taskQuestion(t *model.AssistantTask) string {
-	return "This question is asked on a schedule, by the task \"" + t.Name + "\". Its answer is kept and mailed to its owner, who is not here to be asked anything: " +
-		"write the complete report in Markdown, state the figures with the time they are from, and do not ask questions back.\n\n" + t.Prompt
+	if t.Lang == "en" {
+		return "This question is asked on a schedule, by the task \"" + t.Name + "\". Its answer is kept and mailed to its owner, who is not here to be asked anything: " +
+			"write the complete report in Markdown, state the figures with the time they are from, and do not ask questions back.\n\n" + t.Prompt
+	}
+	return "这个问题由定时任务「" + t.Name + "」按计划提出。回答会保存并邮件发给任务所有人，对方此刻不在，无法向其追问：请用 Markdown 写出完整的报告，数字注明数据时间，不要反问。\n\n" + t.Prompt
 }
 
 func clipOutput(s string) string {

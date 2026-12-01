@@ -316,7 +316,7 @@ func (s *Service) ChatIn(ctx context.Context, history []Turn, lang string, page 
 // model that calls tools does (native); one that ignores them is given the plan protocol (text) or the platform reads for it (router).
 func (s *Service) answer(ctx context.Context, conn Connection, history []Turn, lang string, page *PageContext) (*Reply, error) {
 	t := &trail{}
-	ctx = context.WithValue(ctx, trailKey{}, t)
+	ctx = context.WithValue(withLanguage(ctx, lang), trailKey{}, t)
 	started := s.now()
 	reply, err := s.converse(ctx, conn, history, lang, page)
 	if err == nil {
