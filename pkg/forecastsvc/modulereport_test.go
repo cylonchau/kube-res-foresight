@@ -85,11 +85,11 @@ func TestTheReportOfADegradedModuleSaysWhyAndSinceWhen(t *testing.T) {
 	assert.EqualValues(t, 500, cpu.Value)
 	assert.Equal(t, 900, report.Recommendation.TTLSeconds)
 
-	// a mode changed after the newest recommendation is said, and the basis stays the one the figures were made with
+	// a mode changed after the newest recommendation is said, and what is shown is the basis of the mode the module has now: nothing says that nothing decides it
 	f.setModule(t, func(m *model.ForecastModule) { m.PredictEnabled, m.DecisionSource = false, model.DecisionRule })
 	report, err = f.svc.ReportOf(ctx, f.module.ID)
 	require.NoError(t, err)
 	assert.True(t, report.Outdated)
 	assert.Equal(t, model.DecisionModeRule, report.DecisionMode)
-	assert.Equal(t, BasisForecast, report.Basis.Kind)
+	assert.Equal(t, BasisRule, report.Basis.Kind)
 }

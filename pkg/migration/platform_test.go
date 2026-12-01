@@ -7,6 +7,7 @@ import (
 	"github.com/cylonchau/kube-res-foresight/pkg/model"
 	cryptoutils "github.com/cylonchau/kube-res-foresight/pkg/utils"
 	"github.com/glebarez/sqlite"
+	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"gorm.io/gorm"
 	"testing"
@@ -162,7 +163,9 @@ func TestSeedPlatformPermissionsIncludesTheSplitForecastMenus(t *testing.T) {
 		"forecast-modules_modules": "forecast-modules", "monitoring_datasets": "monitoring",
 		"forecast_algorithms": "forecast", "forecast_models": "forecast", "forecast_score-records": "forecast", "forecast_ranking": "forecast",
 		"forecast-results_algorithm-runs": "forecast-results", "forecast-actions_admissions": "forecast-actions",
-		"forecast-results_history": "forecast-results", "forecast-results_evaluations": "forecast-results",
+		"forecast-actions_history": "forecast-actions", "forecast-results_evaluations": "forecast-results",
+		"recommendation-mode_effect": "recommendation-mode", "recommendation-mode_evaluations": "recommendation-mode", "recommendation-mode_leaderboard": "recommendation-mode",
+		"recommendation-mode_runs": "recommendation-mode", "node-pool_pools": "node-pool",
 		"forecast-results_leaderboard":     "forecast-results",
 		"forecast-results_effect":          "forecast-results",
 		"forecast-actions_recommendations": "forecast-actions", "forecast-actions_executions": "forecast-actions",
@@ -176,7 +179,7 @@ func TestSeedPlatformPermissionsIncludesTheSplitForecastMenus(t *testing.T) {
 		require.NotEmpty(t, menu.Icon, code)
 		require.True(t, model.IsPlatformRoute(code), code)
 	}
-	for _, code := range []string{"forecast_history", "forecast_evaluation", "forecast_recommendations", "forecast_metrics", "authorization_ldap", "forecast_modules", "forecast_algorithm-templates", "forecast_input-sets", "forecast_catalog", "forecast_sources", "forecast-modules_bindings", "forecast-results_cost"} {
+	for _, code := range []string{"forecast_history", "forecast_evaluation", "forecast_recommendations", "forecast_metrics", "authorization_ldap", "forecast_modules", "forecast_algorithm-templates", "forecast_input-sets", "forecast_catalog", "forecast_sources", "forecast-modules_bindings", "forecast-results_cost", "forecast-results_history"} {
 		var n int64
 		require.NoError(t, db.Model(&model.Permission{}).Where("code = ?", code).Count(&n).Error)
 		require.Zero(t, n, "the retired menu %s is not seeded", code)
@@ -395,4 +398,44 @@ func TestUpgradeMovesTheResourceDashboardsToTheResourceAnalysisDirectory(t *test
 	require.NoError(t, db.Where("code = ?", "resource-analysis_cluster-dashboard").First(&page).Error)
 	require.Equal(t, dir.ID, page.ParentID)
 	require.Equal(t, "/resource-analysis/cluster-dashboard", page.FeRoute)
+}
+
+// The history data moved to the recommendations and execution, and the recommendation mode and the node pools became directories of pages: a role that could open them still can,
+// and a page an administrator takes away afterwards stays taken.
+func TestUpgradeCarriesTheGrantsToTheNewMenuTreeOnce(t *testing.T) {
+	db := setupPlatformDB(t)
+	role := model.Role{Name: "Reader", Code: "TREE", Status: true}
+	require.NoError(t, db.Create(&role).Error)
+	history := model.Permission{Name: "History Data", Code: "forecast-results_history", Type: "MENU", Status: true}
+	require.NoError(t, db.Create(&history).Error)
+	var rec, pool model.Permission
+	require.NoError(t, db.Where("code = ?", "recommendation-mode").First(&rec).Error)
+	require.NoError(t, db.Where("code = ?", "node-pool").First(&pool).Error)
+	require.NoError(t, db.Model(&role).Association("Permissions").Replace([]model.Permission{history, rec, pool}))
+
+	upgrade := func() {
+		require.NoError(t, seedPlatformPermissions())
+		require.NoError(t, migrateMenuGrants(db))
+		require.NoError(t, grantNewPages(db))
+		require.NoError(t, cleanupRetiredModules(db))
+		require.NoError(t, seedPlatformPermissions())
+	}
+	granted := func() []string {
+		var codes []string
+		require.NoError(t, db.Table("permissions").Joins("JOIN sys_role_permissions rp ON rp.permission_id = permissions.id").
+			Where("rp.role_id = ?", role.ID).Pluck("permissions.code", &codes).Error)
+		return codes
+	}
+	upgrade()
+	assert.ElementsMatch(t, []string{"forecast-actions", "forecast-actions_history", "recommendation-mode", "recommendation-mode_effect", "recommendation-mode_evaluations",
+		"recommendation-mode_leaderboard", "recommendation-mode_runs", "node-pool", "node-pool_pools"}, granted())
+	assert.True(t, allowed(t, db, "TREE", "GET", "/api/v1/recommendation-mode/history"), "the history of both ways")
+	assert.True(t, allowed(t, db, "TREE", "GET", "/api/v1/node-pools/recommendations"))
+	assert.False(t, allowed(t, db, "TREE", "POST", "/api/v1/recommendation-mode/evaluate"), "writing is a button of its own")
+
+	var taken model.Permission
+	require.NoError(t, db.Where("code = ?", "recommendation-mode_runs").First(&taken).Error)
+	require.NoError(t, db.Model(&role).Association("Permissions").Delete(&taken))
+	upgrade()
+	assert.NotContains(t, granted(), "recommendation-mode_runs")
 }

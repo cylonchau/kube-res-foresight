@@ -28,8 +28,9 @@ type ModuleResources struct {
 	Errors        map[string]string `json:"errors"`
 	// Sources says where each figure came from: "kubernetes" (the Pod template) or "prometheus".
 	Sources map[string]string `json:"sources"`
-	// Class is the resource class of the module with what it comes from (see ModuleClass).
-	Class ModuleClass `json:"class"`
+	// Class is the resource class of the module at its own basis with what it comes from (see ModuleClass), and Classes the same at each of the four bases.
+	Class   ModuleClass            `json:"class"`
+	Classes map[string]ModuleClass `json:"classes"`
 	// Pending is true while the module is still being read and nothing of it is known yet; ReadAt is when the figures were read.
 	Pending bool       `json:"pending,omitempty"`
 	ReadAt  *time.Time `json:"read_at,omitempty"`
@@ -147,7 +148,7 @@ wait:
 
 	out := &ResourceList{At: s.now(), Rows: make([]*ModuleResources, len(modules))}
 	// the classes are the one evaluation of each module, read as it is now, not as it was when the module was read
-	classes, err := s.ClassesOf(ctx, modules)
+	classes, err := s.ClassTables(ctx, modules)
 	if err != nil {
 		// the figures are shown all the same; the classes are left unsaid
 		logger.Warn("the resource classes of the modules could not be read", logger.String("reason", err.Error()))
@@ -155,7 +156,7 @@ wait:
 	defer func() {
 		for i, m := range modules {
 			if row := out.Rows[i]; row != nil {
-				row.Class = classes[m.ID]
+				row.Classes, row.Class = classes[m.ID], classes[m.ID][model.CaliberName(m.RecCaliber)]
 			}
 		}
 	}()

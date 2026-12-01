@@ -8,6 +8,7 @@ import (
 
 	"github.com/cylonchau/kube-res-foresight/pkg/dao/rdb"
 	"github.com/cylonchau/kube-res-foresight/pkg/decision"
+	"github.com/cylonchau/kube-res-foresight/pkg/logger"
 	"github.com/cylonchau/kube-res-foresight/pkg/model"
 	"github.com/cylonchau/kube-res-foresight/pkg/timing"
 )
@@ -254,12 +255,8 @@ func (s *Service) ReportOf(ctx context.Context, moduleID uint) (*ModuleReport, e
 	if len(executions) > 0 {
 		out.Operator = executions[0]
 	}
-	mode := out.DecisionMode
 	var detail *RecommendDetail
 	if latest != nil {
-		if latest.DecisionMode != "" {
-			mode = latest.DecisionMode
-		}
 		out.Outdated = latest.DecisionMode != "" && latest.DecisionMode != out.DecisionMode
 		out.Recommendation = &ReportRecommendation{Version: latest.Version, ComputedAt: latest.CreatedAt, ValidUntil: latest.ValidUntil, TTLSeconds: m.TTLSeconds, DecisionMode: latest.DecisionMode,
 			Advisory: latest.Advisory, AdvisoryReason: latest.AdvisoryReason}
@@ -270,6 +267,15 @@ func (s *Service) ReportOf(ctx context.Context, moduleID uint) (*ModuleReport, e
 			}
 			detail = &d
 		}
+	}
+	// the newest recommendation was made by another way of deciding: what is shown is what the way of now gives, read without storing it (the next cycle stores it)
+	if out.Outdated {
+		_, now, err := s.Estimate(ctx, m.ID)
+		if err != nil {
+			logger.Warn("the figures of a module in its new mode could not be read", logger.Int("module", int(m.ID)), logger.Err(err))
+			now = nil
+		}
+		detail = now
 	}
 	if detail != nil {
 		for _, f := range []struct {
@@ -295,7 +301,7 @@ func (s *Service) ReportOf(ctx context.Context, moduleID uint) (*ModuleReport, e
 			out.OOM = detail.OOM
 		}
 	}
-	out.Basis = basisOf(m, mode, detail)
+	out.Basis = basisOf(m, out.DecisionMode, detail)
 	if latest != nil && latest.Degraded {
 		episode := &ReportDegradation{HealthyCycles: run.HealthyCycles, NeedCycles: m.RecoverCycles}
 		since, err := s.Predictions.DegradedSince(ctx, m.ID, latest.Version)

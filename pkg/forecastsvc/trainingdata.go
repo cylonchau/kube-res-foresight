@@ -58,9 +58,6 @@ func (s *Service) TrainingData(ctx context.Context, id uint) (*TrainingData, err
 			return nil, err
 		}
 		for _, p := range rows {
-			if p.QuantilePermille != 0 && p.QuantilePermille != 500 {
-				continue
-			}
 			out.Forecast = append(out.Forecast, DataPoint{Time: p.TargetTime.UTC(), Value: p.Value})
 		}
 	}

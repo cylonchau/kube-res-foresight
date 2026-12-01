@@ -48,6 +48,10 @@ type RuleDecision struct {
 	MemoryP90 float64 `gorm:"column:memory_p90;not null;default:0" json:"memory_p90"`
 	MemoryP95 float64 `gorm:"column:memory_p95;not null;default:0" json:"memory_p95"`
 	MemoryP99 float64 `gorm:"column:memory_p99;not null;default:0" json:"memory_p99"`
+	// the GPUs one Pod used over the period, in cards (0 when the module has no GPU metric): what the resource class reads
+	GPUP90 float64 `gorm:"column:gpu_p90;not null;default:0" json:"gpu_p90"`
+	GPUP95 float64 `gorm:"column:gpu_p95;not null;default:0" json:"gpu_p95"`
+	GPUP99 float64 `gorm:"column:gpu_p99;not null;default:0" json:"gpu_p99"`
 
 	CPUStatus    string `gorm:"type:varchar(12);not null;default:''" json:"cpu_status"`
 	MemoryStatus string `gorm:"type:varchar(12);not null;default:''" json:"memory_status"`

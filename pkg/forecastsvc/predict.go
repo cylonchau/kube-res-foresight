@@ -148,7 +148,7 @@ func (s *Service) Predict(ctx context.Context, moduleID uint) ([]PredictOutcome,
 		return nil, err
 	}
 	if len(runs) == 0 {
-		return nil, fmt.Errorf("%w: no algorithm is enabled", ErrNotConfigured)
+		return nil, ErrNoAlgorithm
 	}
 	if len(dataOf(m).SourceKeys()) == 0 {
 		return nil, fmt.Errorf("%w: the module has no metric source to forecast", ErrNotConfigured)

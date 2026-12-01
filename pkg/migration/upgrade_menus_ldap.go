@@ -14,7 +14,7 @@ import (
 // menuSuccessors maps a retired menu code to the codes that replaced it. A role that could open the old page
 // keeps access to everything the page was split into.
 var menuSuccessors = map[string][]string{
-	"forecast_history":             {"forecast-results_history"},
+	"forecast_history":             {"forecast-actions_history"},
 	"forecast_evaluation":          {"forecast-results_evaluations", "forecast-results_leaderboard"},
 	"forecast_recommendations":     {"forecast-actions_recommendations", "forecast-actions_executions", "forecast-actions_fallbacks"},
 	"forecast_metrics":             {"monitoring_datasets", "monitoring_curves"},
@@ -27,7 +27,7 @@ var menuSuccessors = map[string][]string{
 	"forecast-modules_sources":     {"monitoring_datasets"},
 	"forecast_scores":              {"forecast_score-records", "forecast_ranking"},
 	"forecast_ranking-history":     {"forecast_ranking"},
-	"forecast-results_trends":      {"forecast-results_history"},
+	"forecast-results_trends":      {"forecast-actions_history"},
 	"forecast_algorithm-templates": {"forecast_algorithms"},
 	"forecast_input-sets":          {"forecast_algorithms"},
 	"forecast-results_runs":        {"forecast-results_algorithm-runs"},
@@ -41,9 +41,9 @@ var menuSuccessors = map[string][]string{
 	"forecast-results_cluster-dashboard":    {"resource-analysis_cluster-dashboard"},
 	// the Resource Assessment page: what it showed is read with the recommendations
 	"resource-analysis_rules": {"forecast-actions_recommendations"},
-	// the five pages of the recommendation mode are one now
-	"recommendation-mode_history": {"recommendation-mode"}, "recommendation-mode_effect": {"recommendation-mode"}, "recommendation-mode_evaluations": {"recommendation-mode"},
-	"recommendation-mode_leaderboard": {"recommendation-mode"}, "recommendation-mode_runs": {"recommendation-mode"},
+	// the history data left the forecast mode: it is the history of both ways, with the recommendations and execution
+	"forecast-results_history":    {"forecast-actions_history"},
+	"recommendation-mode_history": {"forecast-actions_history"},
 }
 
 // migrateMenuGrants copies the grants of retired menus to their successors (and to the successors' parent

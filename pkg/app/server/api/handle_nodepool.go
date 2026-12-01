@@ -2,6 +2,7 @@ package api
 
 import (
 	"errors"
+	"sort"
 	"strings"
 
 	"github.com/gin-gonic/gin"
@@ -9,12 +10,45 @@ import (
 	"github.com/cylonchau/kube-res-foresight/pkg/apis"
 	"github.com/cylonchau/kube-res-foresight/pkg/app/query"
 	"github.com/cylonchau/kube-res-foresight/pkg/dao/rdb"
+	"github.com/cylonchau/kube-res-foresight/pkg/forecastsvc"
 	"github.com/cylonchau/kube-res-foresight/pkg/model"
 )
 
 // NodePoolRouter serves the node pools: the groups of nodes a workload can be steered to, with their type, the Node Selector and the labels of their nodes.
 type NodePoolRouter struct {
 	DAO *rdb.NodePoolDAO
+	// Modules and Service answer which pool each module is recommended.
+	Modules *rdb.ModuleDAO
+	Service *forecastsvc.Service
+}
+
+// Recommendations serves GET /node-pools/recommendations: every module (narrowed by a keyword: name, namespace or workload) with its resource class and the node pool recommended
+// for it, worked out now.
+// @Summary Node pool recommended for each module
+// @Tags NodePool
+// @Router /api/v1/node-pools/recommendations [get]
+func (r *NodePoolRouter) Recommendations(c *gin.Context) {
+	all, err := r.Modules.ListAll(c.Request.Context())
+	if err != nil {
+		query.InternalError(c, err)
+		return
+	}
+	keyword := strings.ToLower(strings.TrimSpace(c.Query("keyword")))
+	modules := make([]*model.ForecastModule, 0, len(all))
+	for _, m := range all {
+		if keyword == "" || strings.Contains(strings.ToLower(m.Name+"\n"+m.Namespace+"\n"+m.Workload), keyword) {
+			modules = append(modules, m)
+		}
+	}
+	sort.SliceStable(modules, func(i, j int) bool { return modules[i].Name < modules[j].Name })
+	page, size := pageParams(c)
+	shown, total := paginate(modules, page, size)
+	rows, err := r.Service.ModulePools(c.Request.Context(), shown)
+	if err != nil {
+		query.InternalError(c, err)
+		return
+	}
+	query.SuccessResponse(c, nil, gin.H{"list": rows, "total": total, "page": page, "pageSize": size})
 }
 
 // NodePoolReq is a pool as it is written: a create gives every field, an update only the ones it changes.

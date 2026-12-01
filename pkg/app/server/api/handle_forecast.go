@@ -108,9 +108,9 @@ func (r *ForecastRouter) ListModules(c *gin.Context) {
 		query.InternalError(c, err)
 		return
 	}
-	classes := map[uint]forecastsvc.ModuleClass{}
+	classes := map[uint]map[string]forecastsvc.ModuleClass{}
 	if r.Service != nil {
-		if classes, err = r.Service.ClassesOf(c.Request.Context(), list); err != nil {
+		if classes, err = r.Service.ClassTables(c.Request.Context(), list); err != nil {
 			query.InternalError(c, err)
 			return
 		}
@@ -118,7 +118,7 @@ func (r *ForecastRouter) ListModules(c *gin.Context) {
 	out := make([]moduleDTO, len(list))
 	for i, m := range list {
 		m.EnableBlockers = m.MissingToEnable()
-		out[i] = moduleDTO{ForecastModule: m, Summary: summaries[m.ID], Class: classes[m.ID]}
+		out[i] = moduleDTO{ForecastModule: m, Summary: summaries[m.ID], Class: classes[m.ID][model.CaliberName(m.RecCaliber)], Classes: classes[m.ID]}
 	}
 	query.SuccessResponse(c, nil, gin.H{"list": out, "total": total, "page": req.Page, "pageSize": req.PageSize})
 }
@@ -127,8 +127,9 @@ func (r *ForecastRouter) ListModules(c *gin.Context) {
 type moduleDTO struct {
 	*model.ForecastModule
 	Summary rdb.ModuleSummary `json:"summary"`
-	// Class is the resource class of the module, the one every page shows (see forecastsvc.ModuleClass).
-	Class forecastsvc.ModuleClass `json:"class"`
+	// Class is the resource class of the module at its own basis, the one every page shows (see forecastsvc.ModuleClass), and Classes the same at each of the four bases.
+	Class   forecastsvc.ModuleClass            `json:"class"`
+	Classes map[string]forecastsvc.ModuleClass `json:"classes"`
 }
 
 func (r *ForecastRouter) GetModule(c *gin.Context) {
@@ -385,6 +386,9 @@ func (r *ForecastRouter) UpdateModule(c *gin.Context) {
 	if err := r.Modules.Update(c.Request.Context(), m); err != nil {
 		r.writeError(c, err)
 		return
+	}
+	if r.Service != nil {
+		r.Service.RecomputeSoon(c.Request.Context(), m)
 	}
 	m.EnableBlockers = m.MissingToEnable()
 	query.SuccessResponse(c, nil, m)

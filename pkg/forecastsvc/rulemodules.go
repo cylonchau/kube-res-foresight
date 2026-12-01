@@ -33,6 +33,8 @@ type RuleModule struct {
 	// Run is the record of the newest cycle (nil when there is none) and Result what it gave at the basis the module had chosen (nil when it gave nothing).
 	Run    *model.RecommendationRun    `json:"run,omitempty"`
 	Result *model.RecommendationResult `json:"result,omitempty"`
+	// Results are what the newest cycle gave at every basis (P90, P95, P99, MAX).
+	Results []*model.RecommendationResult `json:"results,omitempty"`
 }
 
 // RuleModules are the modules that follow the recommendation mode, by name, whether or not they have been calculated yet.
@@ -65,6 +67,7 @@ func (s *Service) RuleModules(ctx context.Context) ([]*RuleModule, error) {
 	for _, m := range following {
 		row := &RuleModule{ModuleID: m.ID, Name: m.Name, Cluster: m.Cluster, Namespace: m.Namespace, Workload: m.Workload, WorkloadKind: m.WorkloadKind, Enabled: m.Enabled, Mode: m.Mode,
 			Caliber: model.CaliberName(m.RecCaliber), Period: periodLabel(s.recMinutes(ctx, m)), Run: runs[m.ID]}
+		row.Results = cycles[m.ID]
 		for _, r := range cycles[m.ID] {
 			if r.Adopted {
 				row.Result = r

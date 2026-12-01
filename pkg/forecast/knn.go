@@ -90,6 +90,17 @@ func (m KNN) pick(sorted []candidate) []candidate {
 	return out
 }
 
+// endToEnd are the candidates ending at last, last-Window, last-2*Window and so on, K of them at most, nearest first; windows that are not candidates are skipped.
+func (m KNN) endToEnd(candidates []candidate, last int) []candidate {
+	var out []candidate
+	for _, c := range candidates {
+		if c.end <= last && (last-c.end)%m.Window == 0 && (last-c.end)/m.Window < m.K {
+			out = append(out, c)
+		}
+	}
+	return out
+}
+
 // minutesOfDay is the UTC time of day of t in minutes.
 func minutesOfDay(t time.Time) int {
 	u := t.UTC()
@@ -153,8 +164,14 @@ func (m KNN) analogues(ctx context.Context, in Input, horizon int) ([]candidate,
 		cands = append(cands, candidate{e, d})
 	}
 	sort.SliceStable(cands, func(a, b int) bool { return cands[a].dist < cands[b].dist })
+	all := cands
 	cands = m.pick(cands)
 	if len(cands) < m.K {
+		// Taking the nearest first can leave gaps too short for another window although K windows that do not overlap fit in the history (a history barely
+		// longer than MinSamplesFor): the K windows laid end to end back from the newest usable one are taken then.
+		if laid := m.endToEnd(all, n-1-horizon); len(laid) == m.K {
+			return laid, nil
+		}
 		return nil, fmt.Errorf("%w: knn needs %d separate earlier windows followed by %d values, found %d", ErrInsufficientHistory, m.K, horizon, len(cands))
 	}
 	return cands, nil

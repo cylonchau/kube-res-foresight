@@ -11,8 +11,8 @@ import (
 // the names follow the new meaning. It is safe to repeat.
 func splitRecommendationMenus(db *gorm.DB) error {
 	order := map[string]int{
-		"forecast-actions_recommendations": 1, "forecast-actions_executions": 2,
-		"forecast-actions_fallbacks": 3, "forecast-actions_admissions": 4,
+		"forecast-actions_history": 1, "forecast-actions_recommendations": 2, "forecast-actions_executions": 3,
+		"forecast-actions_admissions": 4, "forecast-actions_fallbacks": 5,
 	}
 	for code, sort := range order {
 		if err := db.Model(&model.Permission{}).Where("code = ?", code).Update("sort", sort).Error; err != nil {
@@ -99,4 +99,56 @@ func repairBrokenRemarks(db *gorm.DB) error {
 		return db.Exec("UPDATE operation_log SET body = ? WHERE body LIKE ?", "(请求内容含无法识别的编码，已省略)", "%�%").Error
 	}
 	return nil
+}
+
+// newPagesMark names the mark of the upgrade that gave the roles of the recommendation mode and of the node pools the pages those two menus became.
+const newPagesMark = "migration.recommendation_and_pool_pages"
+
+// pagesOfMenus are the pages a menu that became a directory was split into.
+var pagesOfMenus = map[string][]string{
+	"recommendation-mode": {"recommendation-mode_effect", "recommendation-mode_evaluations", "recommendation-mode_leaderboard", "recommendation-mode_runs"},
+	"node-pool":           {"node-pool_pools"},
+}
+
+// grantNewPages gives a role that held the recommendation mode or the node pools, when each was one page, the pages it is made of now. It runs once: a page an administrator takes
+// from a role afterwards stays taken.
+func grantNewPages(db *gorm.DB) error {
+	first, err := firstRun(db, newPagesMark)
+	if err != nil || !first {
+		return err
+	}
+	for menu, pages := range pagesOfMenus {
+		var held model.Permission
+		if err := db.Where("code = ?", menu).Limit(1).Find(&held).Error; err != nil || held.ID == 0 {
+			if err != nil {
+				return err
+			}
+			continue
+		}
+		var roleIDs []uint
+		if err := db.Table("sys_role_permissions").Where("permission_id = ?", held.ID).Pluck("role_id", &roleIDs).Error; err != nil {
+			return err
+		}
+		var next []model.Permission
+		if err := db.Where("code IN ?", pages).Find(&next).Error; err != nil {
+			return err
+		}
+		for _, roleID := range roleIDs {
+			for _, p := range next {
+				if err := grant(db, roleID, p.ID); err != nil {
+					return err
+				}
+			}
+		}
+	}
+	return nil
+}
+
+// grant gives a role a permission it does not hold yet.
+func grant(db *gorm.DB, roleID, permissionID uint) error {
+	var n int64
+	if err := db.Table("sys_role_permissions").Where("role_id = ? AND permission_id = ?", roleID, permissionID).Count(&n).Error; err != nil || n > 0 {
+		return err
+	}
+	return db.Exec("INSERT INTO sys_role_permissions (role_id, permission_id) VALUES (?, ?)", roleID, permissionID).Error
 }

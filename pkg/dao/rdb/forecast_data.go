@@ -3,6 +3,7 @@ package rdb
 import (
 	"context"
 	"fmt"
+	"sort"
 	"time"
 
 	"github.com/cylonchau/kube-res-foresight/pkg/model"
@@ -197,26 +198,71 @@ func (dao *PredictionDAO) ListPredictions(ctx context.Context, f PredictionFilte
 // maxCompareRows bounds the forecasts one comparison reads.
 const maxCompareRows = 300000
 
-// ForCompare returns, for every algorithm and every target time in [from, to], the newest point forecast made at or before
-// that time (the one that applied to it; a forecast made later would be hindsight), for the algorithms given (all when none),
-// in target order. Runs overlap (a forecast every five minutes of a fifteen minute horizon puts three forecasts on every target),
-// so the newest is picked in the database: the read is bounded by what the chart can show, not by how often the module ran,
-// and a long window is not cut off at its newest end by the row limit.
+// ForCompare returns, for every algorithm and every target time in [from, to], the newest forecast made at or before the target time, so overlapping runs do not multiply the
+// rows read. The point forecast (quantile 0 or 500) is what is drawn; an algorithm that forecasts another quantile only (MSTL at P90, a quantile model) has no point forecast,
+// and its own line is returned. algorithms narrows it; empty means all.
 func (dao *PredictionDAO) ForCompare(ctx context.Context, moduleID uint, metric string, from, to time.Time, algorithms []string) ([]model.Prediction, error) {
-	point := "quantile_permille IN (0, 500)"
+	rows, err := dao.newestPerTarget(ctx, moduleID, metric, from, to, algorithms, "IN (0, 500)")
+	if err != nil {
+		return nil, err
+	}
+	pointed := map[string]bool{}
+	for _, r := range rows {
+		pointed[r.AlgorithmID] = true
+	}
+	var quantiled []string
+	q := dao.db.WithContext(ctx).Model(&model.Prediction{}).
+		Where("module_id = ? AND metric = ? AND target_time >= ? AND target_time <= ? AND quantile_permille NOT IN (0, 500)", moduleID, metric, from, to)
+	if len(algorithms) > 0 {
+		q = q.Where("algorithm_id IN ?", algorithms)
+	}
+	if err := q.Distinct().Pluck("algorithm_id", &quantiled).Error; err != nil {
+		return nil, err
+	}
+	var only []string
+	for _, id := range quantiled {
+		if !pointed[id] {
+			only = append(only, id)
+		}
+	}
+	if len(only) == 0 {
+		return rows, nil
+	}
+	more, err := dao.newestPerTarget(ctx, moduleID, metric, from, to, only, "NOT IN (0, 500)")
+	if err != nil {
+		return nil, err
+	}
+	rows = append(rows, more...)
+	sort.SliceStable(rows, func(i, j int) bool { return rows[i].TargetTime.Before(rows[j].TargetTime) })
+	return rows, nil
+}
+
+// newestPerTarget is the newest forecast made at or before each target time, per algorithm, among the rows whose quantile matches.
+func (dao *PredictionDAO) newestPerTarget(ctx context.Context, moduleID uint, metric string, from, to time.Time, algorithms []string, quantile string) ([]model.Prediction, error) {
 	newest := dao.db.WithContext(ctx).Model(&model.Prediction{}).
 		Select("algorithm_id AS algo, target_time AS target, MAX(prediction_time) AS newest").
-		Where("module_id = ? AND metric = ? AND target_time >= ? AND target_time <= ? AND prediction_time <= target_time AND "+point, moduleID, metric, from, to).
+		Where("module_id = ? AND metric = ? AND target_time >= ? AND target_time <= ? AND prediction_time <= target_time AND quantile_permille "+quantile, moduleID, metric, from, to).
 		Group("algorithm_id, target_time")
 	if len(algorithms) > 0 {
 		newest = newest.Where("algorithm_id IN ?", algorithms)
 	}
 	q := dao.db.WithContext(ctx).Model(&model.Prediction{}).
 		Joins("JOIN (?) AS latest ON latest.algo = forecast_prediction.algorithm_id AND latest.target = forecast_prediction.target_time AND latest.newest = forecast_prediction.prediction_time", newest).
-		Where("forecast_prediction.module_id = ? AND forecast_prediction.metric = ? AND forecast_prediction.quantile_permille IN (0, 500)", moduleID, metric)
+		Where("forecast_prediction.module_id = ? AND forecast_prediction.metric = ? AND forecast_prediction.quantile_permille "+quantile, moduleID, metric)
 	var rows []model.Prediction
 	err := q.Order("forecast_prediction.target_time ASC, forecast_prediction.prediction_time ASC").Limit(maxCompareRows).Find(&rows).Error
 	return rows, err
+}
+
+// LatestForecastAt is when the newest stored forecast of a metric of a module was made, nil when there is none.
+func (dao *PredictionDAO) LatestForecastAt(ctx context.Context, moduleID uint, metric string) (*time.Time, error) {
+	var rows []model.Prediction
+	err := dao.db.WithContext(ctx).Select("prediction_time").Where("module_id = ? AND metric = ?", moduleID, metric).Order("target_time DESC").Limit(1).Find(&rows).Error
+	if err != nil || len(rows) == 0 {
+		return nil, err
+	}
+	at := rows[0].PredictionTime.UTC()
+	return &at, nil
 }
 
 // LatestRun returns the forecasts (point or quantile, as the algorithm produces) of the newest prediction run of an algorithm for a module metric.
@@ -424,6 +470,38 @@ func (dao *PredictionDAO) AllEvaluations(ctx context.Context, f EvaluationFilter
 	var list []model.PredictionEvaluation
 	err := dao.evaluationQuery(ctx, f).Order("prediction_time DESC").Limit(20000).Find(&list).Error
 	return list, err
+}
+
+// EvaluationMark says an algorithm has measured evaluations on a metric of a module, and when the newest of them was forecast.
+type EvaluationMark struct {
+	Metric      string
+	AlgorithmID string
+	Latest      time.Time
+}
+
+// EvaluationMarks are the (metric, algorithm) pairs of a module that have measured evaluations, whatever runs for the module today.
+func (dao *PredictionDAO) EvaluationMarks(ctx context.Context, moduleID uint) ([]EvaluationMark, error) {
+	measured := func() *gorm.DB {
+		return dao.db.WithContext(ctx).Model(&model.PredictionEvaluation{}).Where("module_id = ? AND points > 0", moduleID)
+	}
+	var pairs []struct {
+		Metric      string
+		AlgorithmID string
+	}
+	if err := measured().Distinct("metric", "algorithm_id").Order("metric").Order("algorithm_id").Find(&pairs).Error; err != nil {
+		return nil, err
+	}
+	out := make([]EvaluationMark, 0, len(pairs))
+	for _, p := range pairs {
+		var newest []model.PredictionEvaluation
+		if err := measured().Select("prediction_time").Where("metric = ? AND algorithm_id = ?", p.Metric, p.AlgorithmID).Order("prediction_time DESC").Limit(1).Find(&newest).Error; err != nil {
+			return nil, err
+		}
+		if len(newest) > 0 {
+			out = append(out, EvaluationMark{Metric: p.Metric, AlgorithmID: p.AlgorithmID, Latest: newest[0].PredictionTime.UTC()})
+		}
+	}
+	return out, nil
 }
 
 func (dao *PredictionDAO) evaluationQuery(ctx context.Context, f EvaluationFilter) *gorm.DB {

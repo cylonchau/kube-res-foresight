@@ -105,7 +105,7 @@ func (s *Service) OverprovisionBaseline(ctx context.Context) int {
 // Limits, the throttling and the OOM kills, and the heap of the JVM (its presence is a condition of the confidence).
 var recommendKinds = map[string]bool{
 	"cpu": true, "memory": true, "replicas": true, "k8s_cpu_requests": true, "k8s_cpu_limits": true, "k8s_mem_requests": true, "k8s_mem_limits": true,
-	"k8s_cpu_throttle": true, "oom": true, "oom_working_set": true, "jvm_heap_used": true,
+	"k8s_cpu_throttle": true, "oom": true, "oom_working_set": true, "jvm_heap_used": true, "gpu": true,
 }
 
 // opSeries is what was read of one metric of a module over the span that is analysed: per Pod and, where it can be made, over all the Pods.
@@ -546,6 +546,8 @@ type WindowOverprovision struct {
 	WindowMinutes int                   `json:"window_minutes"`
 	CPU           *overprovision.Result `json:"cpu"`
 	Memory        *overprovision.Result `json:"memory"`
+	// GPU is the GPUs one Pod used (nil when the module has no GPU metric).
+	GPU *overprovision.Usage `json:"gpu,omitempty"`
 	// ReplicaPlan is how many replicas the module needs if every Pod keeps the Requests it has (the other way to the same use: the Pod spec stays, the replicas move);
 	// the CPU and memory results are the way where the replicas stay and the Pod spec moves. The replicas it starts from are the ones the cluster has now.
 	ReplicaPlan *overprovision.ReplicaPlan `json:"replica_plan"`
@@ -653,7 +655,14 @@ func (l *opLoader) analyzeWindow(label string, minutes int, p overprovision.Para
 	}
 	cpu := one(overprovision.CPU, "cpu", "k8s_cpu_requests", "k8s_cpu_limits", cpuRequest, cpuRatio, cpuRound)
 	mem := one(overprovision.Memory, "memory", "k8s_mem_requests", "k8s_mem_limits", memRequest, memRatio, memRound)
-	return &WindowOverprovision{Label: label, WindowMinutes: minutes, CPU: cpu, Memory: mem, ReplicaPlan: overprovision.PlanReplicas(replicas, p, replicaLimits(l.m), cpu, mem),
+	var gpu *overprovision.Usage
+	if use := l.get("gpu"); use != nil {
+		if points := overprovision.Sustained(sliceFrom(use.pod, from, to), p.SustainMinutes); len(points) > 0 {
+			u := overprovision.UsageOf(points)
+			gpu = &u
+		}
+	}
+	return &WindowOverprovision{Label: label, WindowMinutes: minutes, CPU: cpu, Memory: mem, GPU: gpu, ReplicaPlan: overprovision.PlanReplicas(replicas, p, replicaLimits(l.m), cpu, mem),
 		LoadProfile: l.loadProfile(from, to, p, cpu, mem)}
 }
 

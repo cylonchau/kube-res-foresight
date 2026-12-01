@@ -68,6 +68,9 @@ func Migrate(driver string) error {
 	if err := migrateMenuGrants(model.DB); err != nil {
 		return err
 	}
+	if err := grantNewPages(model.DB); err != nil {
+		return err
+	}
 	if err := splitRecommendationMenus(model.DB); err != nil {
 		return err
 	}
@@ -97,10 +100,10 @@ func Migrate(driver string) error {
 	if err := repairBrokenRemarks(model.DB); err != nil {
 		return err
 	}
-	if n, err := retireNodePoolTypes(model.DB); err != nil {
+	if n, err := renameGeneralNodePools(model.DB); err != nil {
 		return err
 	} else if n > 0 {
-		fmt.Printf("upgrade: %d node pools were general or GPU pools: node pools are CPU-intensive or memory-intensive now, so they are switched off until a type is chosen for them\n", n)
+		fmt.Printf("upgrade: %d general node pools are balanced node pools now; a pool that is switched off stays off until it is switched on\n", n)
 	}
 	if _, err := rdb.NewPredictionDAO(model.DB).BackfillSnapshots(context.Background()); err != nil {
 		return err
@@ -209,7 +212,8 @@ func seedPlatformPermissions() error {
 		{permission: model.Permission{Name: "Clusters", Code: "datasource_clusters", Type: "MENU", FeRoute: "/datasource/clusters", FeComponent: "view.datasource_clusters", Icon: "carbon:kubernetes", Sort: 3, Visible: true, Status: true}, parentCode: "datasource"},
 		{permission: model.Permission{Name: "Metric Templates", Code: "datasource_metric-mappings", Type: "MENU", FeRoute: "/datasource/metric-mappings", FeComponent: "view.datasource_metric-mappings", Icon: "carbon:data-structured", Sort: 2, Visible: true, Status: true}, parentCode: "datasource"},
 		{permission: model.Permission{Name: "Resource Analysis", Code: "resource-analysis", Type: "DIRECTORY", FeRoute: "/resource-analysis", FeComponent: "layout.base", Icon: "carbon:chart-multitype", Sort: 23, Visible: true, Status: true}},
-		{permission: model.Permission{Name: "Node Pools", Code: "node-pool", Type: "MENU", FeRoute: "/node-pool", FeComponent: "view.node-pool", Icon: "carbon:iot-connect", Sort: 24, Visible: true, Status: true}},
+		{permission: model.Permission{Name: "Node Pool Management", Code: "node-pool", Type: "DIRECTORY", FeRoute: "/node-pool", FeComponent: "layout.base", Icon: "carbon:iot-connect", Sort: 29, Visible: true, Status: true}},
+		{permission: model.Permission{Name: "Node Pool Configuration", Code: "node-pool_pools", Type: "MENU", FeRoute: "/node-pool/pools", FeComponent: "view.node-pool_pools", Icon: "carbon:iot-connect", Sort: 1, Visible: true, Status: true}, parentCode: "node-pool"},
 		{permission: model.Permission{Name: "Module Management", Code: "forecast-modules", Type: "DIRECTORY", FeRoute: "/forecast-modules", FeComponent: "layout.base", Icon: "carbon:cube", Sort: 24, Visible: true, Status: true}},
 		{permission: model.Permission{Name: "Module List", Code: "forecast-modules_modules", Type: "MENU", FeRoute: "/forecast-modules/modules", FeComponent: "view.forecast-modules_modules", Icon: "carbon:cube", Sort: 1, Visible: true, Status: true}, parentCode: "forecast-modules"},
 		{permission: model.Permission{Name: "Forecast Management", Code: "forecast", Type: "DIRECTORY", FeRoute: "/forecast", FeComponent: "layout.base", Icon: "carbon:forecast-lightning", Sort: 25, Visible: true, Status: true}},
@@ -218,21 +222,25 @@ func seedPlatformPermissions() error {
 		{permission: model.Permission{Name: "Algorithm Scores", Code: "forecast_score-records", Type: "MENU", FeRoute: "/forecast/score-records", FeComponent: "view.forecast_score-records", Icon: "carbon:report", Sort: 3, Visible: true, Status: true}, parentCode: "forecast"},
 		{permission: model.Permission{Name: "Current Ranking", Code: "forecast_ranking", Type: "MENU", FeRoute: "/forecast/ranking", FeComponent: "view.forecast_ranking", Icon: "carbon:trophy", Sort: 4, Visible: true, Status: true}, parentCode: "forecast"},
 		{permission: model.Permission{Name: "Forecast Mode", Code: "forecast-results", Type: "DIRECTORY", FeRoute: "/forecast-results", FeComponent: "layout.base", Icon: "carbon:chart-evaluation", Sort: 26, Visible: true, Status: true}},
-		{permission: model.Permission{Name: "History Data", Code: "forecast-results_history", Type: "MENU", FeRoute: "/forecast-results/history", FeComponent: "view.forecast-results_history", Icon: "carbon:chart-line", Sort: 1, Visible: true, Status: true}, parentCode: "forecast-results"},
-		{permission: model.Permission{Name: "Forecast Effect Report", Code: "forecast-results_effect", Type: "MENU", FeRoute: "/forecast-results/effect", FeComponent: "view.forecast-results_effect", Icon: "carbon:report-data", Sort: 2, Visible: true, Status: true}, parentCode: "forecast-results"},
-		{permission: model.Permission{Name: "Actual Evaluation Records", Code: "forecast-results_evaluations", Type: "MENU", FeRoute: "/forecast-results/evaluations", FeComponent: "view.forecast-results_evaluations", Icon: "carbon:chart-evaluation", Sort: 3, Visible: true, Status: true}, parentCode: "forecast-results"},
-		{permission: model.Permission{Name: "Algorithm Leaderboard", Code: "forecast-results_leaderboard", Type: "MENU", FeRoute: "/forecast-results/leaderboard", FeComponent: "view.forecast-results_leaderboard", Icon: "carbon:trophy", Sort: 4, Visible: true, Status: true}, parentCode: "forecast-results"},
-		{permission: model.Permission{Name: "Recommendation Mode", Code: "recommendation-mode", Type: "MENU", FeRoute: "/recommendation-mode", FeComponent: "view.recommendation-mode", Icon: "carbon:calculator", Sort: 27, Visible: true, Status: true}},
+		{permission: model.Permission{Name: "Forecast Effect Report", Code: "forecast-results_effect", Type: "MENU", FeRoute: "/forecast-results/effect", FeComponent: "view.forecast-results_effect", Icon: "carbon:report-data", Sort: 1, Visible: true, Status: true}, parentCode: "forecast-results"},
+		{permission: model.Permission{Name: "Actual Evaluation Records", Code: "forecast-results_evaluations", Type: "MENU", FeRoute: "/forecast-results/evaluations", FeComponent: "view.forecast-results_evaluations", Icon: "carbon:chart-evaluation", Sort: 2, Visible: true, Status: true}, parentCode: "forecast-results"},
+		{permission: model.Permission{Name: "Algorithm Leaderboard", Code: "forecast-results_leaderboard", Type: "MENU", FeRoute: "/forecast-results/leaderboard", FeComponent: "view.forecast-results_leaderboard", Icon: "carbon:trophy", Sort: 3, Visible: true, Status: true}, parentCode: "forecast-results"},
+		{permission: model.Permission{Name: "Recommendation Mode", Code: "recommendation-mode", Type: "DIRECTORY", FeRoute: "/recommendation-mode", FeComponent: "layout.base", Icon: "carbon:calculator", Sort: 27, Visible: true, Status: true}},
+		{permission: model.Permission{Name: "Recommendation Effect Report", Code: "recommendation-mode_effect", Type: "MENU", FeRoute: "/recommendation-mode/effect", FeComponent: "view.recommendation-mode_effect", Icon: "carbon:report-data", Sort: 1, Visible: true, Status: true}, parentCode: "recommendation-mode"},
+		{permission: model.Permission{Name: "Recommendation Evaluation Records", Code: "recommendation-mode_evaluations", Type: "MENU", FeRoute: "/recommendation-mode/evaluations", FeComponent: "view.recommendation-mode_evaluations", Icon: "carbon:chart-evaluation", Sort: 2, Visible: true, Status: true}, parentCode: "recommendation-mode"},
+		{permission: model.Permission{Name: "Recommendation Leaderboard", Code: "recommendation-mode_leaderboard", Type: "MENU", FeRoute: "/recommendation-mode/leaderboard", FeComponent: "view.recommendation-mode_leaderboard", Icon: "carbon:trophy", Sort: 3, Visible: true, Status: true}, parentCode: "recommendation-mode"},
+		{permission: model.Permission{Name: "Recommendation Task Runs", Code: "recommendation-mode_runs", Type: "MENU", FeRoute: "/recommendation-mode/runs", FeComponent: "view.recommendation-mode_runs", Icon: "carbon:analytics", Sort: 4, Visible: true, Status: true}, parentCode: "recommendation-mode"},
 		{permission: model.Permission{Name: "Resource Dashboard", Code: "resource-analysis_overprovision", Type: "MENU", FeRoute: "/resource-analysis/overprovision", FeComponent: "view.resource-analysis_overprovision", Icon: "carbon:chart-multitype", Sort: 5, Visible: true, Status: true}, parentCode: "resource-analysis"},
 		{permission: model.Permission{Name: "Resource Dashboard Detail", Code: "resource-analysis_overprovision-detail", Type: "MENU", FeRoute: "/resource-analysis/overprovision-detail", FeComponent: "view.resource-analysis_overprovision-detail", Icon: "carbon:chart-multitype", Sort: 5, Visible: false, Status: true}, parentCode: "resource-analysis"},
 		{permission: model.Permission{Name: "Cluster Dashboard", Code: "resource-analysis_cluster-dashboard", Type: "MENU", FeRoute: "/resource-analysis/cluster-dashboard", FeComponent: "view.resource-analysis_cluster-dashboard", Icon: "carbon:kubernetes", Sort: 6, Visible: true, Status: true}, parentCode: "resource-analysis"},
-		{permission: model.Permission{Name: "Algorithm Run Status", Code: "forecast-results_algorithm-runs", Type: "MENU", FeRoute: "/forecast-results/algorithm-runs", FeComponent: "view.forecast-results_algorithm-runs", Icon: "carbon:analytics", Sort: 7, Visible: true, Status: true}, parentCode: "forecast-results"},
+		{permission: model.Permission{Name: "Algorithm Run Status", Code: "forecast-results_algorithm-runs", Type: "MENU", FeRoute: "/forecast-results/algorithm-runs", FeComponent: "view.forecast-results_algorithm-runs", Icon: "carbon:analytics", Sort: 4, Visible: true, Status: true}, parentCode: "forecast-results"},
 		{permission: model.Permission{Name: "Recommendations and Execution", Code: "forecast-actions", Type: "DIRECTORY", FeRoute: "/forecast-actions", FeComponent: "layout.base", Icon: "carbon:recommend", Sort: 28, Visible: true, Status: true}},
-		{permission: model.Permission{Name: "Resource Recommendations", Code: "forecast-actions_recommendations", Type: "MENU", FeRoute: "/forecast-actions/recommendations", FeComponent: "view.forecast-actions_recommendations", Icon: "carbon:recommend", Sort: 1, Visible: true, Status: true}, parentCode: "forecast-actions"},
+		{permission: model.Permission{Name: "History Data", Code: "forecast-actions_history", Type: "MENU", FeRoute: "/forecast-actions/history", FeComponent: "view.forecast-actions_history", Icon: "carbon:chart-line", Sort: 1, Visible: true, Status: true}, parentCode: "forecast-actions"},
+		{permission: model.Permission{Name: "Resource Recommendations", Code: "forecast-actions_recommendations", Type: "MENU", FeRoute: "/forecast-actions/recommendations", FeComponent: "view.forecast-actions_recommendations", Icon: "carbon:recommend", Sort: 2, Visible: true, Status: true}, parentCode: "forecast-actions"},
 		{permission: model.Permission{Name: "Scaling Execution Records", Code: "forecast-actions_executions", Type: "MENU", FeRoute: "/forecast-actions/executions", FeComponent: "view.forecast-actions_executions", Icon: "carbon:scales", Sort: 3, Visible: true, Status: true}, parentCode: "forecast-actions"},
-		{permission: model.Permission{Name: "Degradation and Rollback Records", Code: "forecast-actions_fallbacks", Type: "MENU", FeRoute: "/forecast-actions/fallbacks", FeComponent: "view.forecast-actions_fallbacks", Icon: "carbon:warning-alt", Sort: 4, Visible: true, Status: true}, parentCode: "forecast-actions"},
-		{permission: model.Permission{Name: "Admission Decisions", Code: "forecast-actions_admissions", Type: "MENU", FeRoute: "/forecast-actions/admissions", FeComponent: "view.forecast-actions_admissions", Icon: "carbon:application-web", Sort: 5, Visible: true, Status: true}, parentCode: "forecast-actions"},
-		{permission: model.Permission{Name: "Monitoring Metrics", Code: "monitoring", Type: "DIRECTORY", FeRoute: "/monitoring", FeComponent: "layout.base", Icon: "carbon:dashboard", Sort: 29, Visible: true, Status: true}},
+		{permission: model.Permission{Name: "Degradation and Rollback Records", Code: "forecast-actions_fallbacks", Type: "MENU", FeRoute: "/forecast-actions/fallbacks", FeComponent: "view.forecast-actions_fallbacks", Icon: "carbon:warning-alt", Sort: 5, Visible: true, Status: true}, parentCode: "forecast-actions"},
+		{permission: model.Permission{Name: "Admission Decisions", Code: "forecast-actions_admissions", Type: "MENU", FeRoute: "/forecast-actions/admissions", FeComponent: "view.forecast-actions_admissions", Icon: "carbon:application-web", Sort: 4, Visible: true, Status: true}, parentCode: "forecast-actions"},
+		{permission: model.Permission{Name: "Monitoring Metrics", Code: "monitoring", Type: "DIRECTORY", FeRoute: "/monitoring", FeComponent: "layout.base", Icon: "carbon:dashboard", Sort: 30, Visible: true, Status: true}},
 		{permission: model.Permission{Name: "Metrics Dataset", Code: "monitoring_datasets", Type: "MENU", FeRoute: "/monitoring/datasets", FeComponent: "view.monitoring_datasets", Icon: "carbon:data-vis-4", Sort: 1, Visible: true, Status: true}, parentCode: "monitoring"},
 		{permission: model.Permission{Name: "Metric Curves", Code: "monitoring_curves", Type: "MENU", FeRoute: "/monitoring/curves", FeComponent: "view.monitoring_curves", Icon: "carbon:chart-line-smooth", Sort: 3, Visible: true, Status: true}, parentCode: "monitoring"},
 		{permission: model.Permission{Name: "Tasks", Code: "task-center", Type: "DIRECTORY", FeRoute: "/task-center", FeComponent: "layout.base", Icon: "carbon:task", Sort: 40, Visible: true, Status: true}},
@@ -585,7 +593,7 @@ func resetHiddenCapacityReserve() error {
 
 // retiredAnalysisKeys are the system parameters of the first rules of the recommendation (a margin over P95, a margin over P99 and a factor over the highest use,
 // and the share of the mildest grade): the bands of the second rules (analysis.rec_*) take their place.
-var retiredAnalysisKeys = []string{"analysis.cpu_margin_percent", "analysis.memory_margin_percent", "analysis.memory_peak_percent", "analysis.grade_mild_percent", "analysis.rec_min_replicas", "analysis.rec_max_scale_in_percent", "recommendation.evaluation_hours"}
+var retiredAnalysisKeys = []string{"analysis.cpu_margin_percent", "analysis.memory_margin_percent", "analysis.memory_peak_percent", "analysis.grade_mild_percent", "analysis.rec_min_replicas", "analysis.rec_max_scale_in_percent", "analysis.node_memory_heavy_gib_per_core"}
 
 // retiredWorkflowTables are the tables of the removed workflow engine and Telegram integration. Tables whose
 // name starts with "telegram" are retired as well, which also covers the GORM default names of the binding tables.
@@ -629,8 +637,6 @@ func cleanupRetiredModules(db *gorm.DB) error {
 	tables = append(tables, retiredForecastTables...)
 	tables = append(tables, retiredWorkflowTables...)
 	tables = append(tables, legacyLDAPTables...)
-	// the actual evaluations of the recommendation mode went with their pages
-	tables = append(tables, "recommendation_evaluation")
 	inventory, err := retiredInventory(db, tables)
 	if err != nil {
 		return err

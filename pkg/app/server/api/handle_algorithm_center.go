@@ -433,5 +433,24 @@ func (r *AlgorithmCenterRouter) ListAdmissions(c *gin.Context) {
 		query.InternalError(c, err)
 		return
 	}
-	query.SuccessResponse(c, nil, gin.H{"list": list, "total": total, "page": page, "pageSize": size, "search_window_days": days})
+	refs := make([]rdb.RecommendationRef, len(list))
+	for i, a := range list {
+		refs[i] = rdb.RecommendationRef{ModuleID: a.ModuleID, Version: a.Version}
+	}
+	modes, err := r.Predictions.DecisionModesOf(c.Request.Context(), refs)
+	if err != nil {
+		query.InternalError(c, err)
+		return
+	}
+	rows := make([]admissionRow, len(list))
+	for i, a := range list {
+		rows[i] = admissionRow{AdmissionDecision: a, DecisionMode: modes[refs[i]]}
+	}
+	query.SuccessResponse(c, nil, gin.H{"list": rows, "total": total, "page": page, "pageSize": size, "search_window_days": days})
+}
+
+// admissionRow is an admission record with the way of deciding of the recommendation it answered with ("" when it answered with none that is kept).
+type admissionRow struct {
+	*model.AdmissionDecision
+	DecisionMode string `json:"decision_mode"`
 }

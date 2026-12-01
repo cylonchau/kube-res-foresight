@@ -34,9 +34,18 @@ var (
 	OPP99High = Param{Key: "analysis.rec_p99_high_percent", Default: 120, Min: 10, Max: 400,
 		Name:   "Recommendation P99 Reasonable Up To (percent of Requests)",
 		Remark: "The tail is above its range over this share of the Requests. With a steady use that is a real one the Requests is under-provisioned; with a low steady use it is a burst that comes now and then, and the Requests is not lowered for it (10-400)."}
-	OPNodeMemoryHeavy = Param{Key: "analysis.node_memory_heavy_gib_per_core", Default: 4, Min: 1, Max: 64,
-		Name:   "Node Type: Memory-intensive From (GiB of memory per core)",
-		Remark: "A Pod whose recommended memory over its recommended CPU is at least this many GiB per core is told to suit memory-intensive nodes, below it CPU-intensive ones (1-64). 8 cores and 16 GiB is 2 per core, 4 cores and 32 GiB is 8."}
+	ClassCPUBelow = Param{Key: "analysis.class_cpu_below_gib_per_core", Default: 2, Min: 1, Max: 64,
+		Name:   "Resource Class: CPU-intensive Below (GiB of memory per core)",
+		Remark: "A module whose Pod needs less than this many GiB of memory for each core of CPU it needs is CPU-intensive (1-64). 8 cores and 8 GiB is 1 per core. Between this and the memory-intensive threshold a module is balanced."}
+	ClassMemoryFrom = Param{Key: "analysis.class_memory_from_gib_per_core", Default: 6, Min: 1, Max: 128,
+		Name:   "Resource Class: Memory-intensive From (GiB of memory per core)",
+		Remark: "A module whose Pod needs at least this many GiB of memory for each core of CPU it needs is memory-intensive (1-128). 1 core and 8 GiB is 8 per core."}
+	ClassGPUFrom = Param{Key: "analysis.class_gpu_from_percent", Default: 50, Min: 1, Max: 10000,
+		Name:   "Resource Class: GPU-intensive From (percent of one GPU per Pod)",
+		Remark: "A module whose Pod uses at least this share of one GPU (50 = half a card, 200 = two cards) at the basis of the module is GPU-intensive, whatever its CPU and memory (1-10000). A module that states a least or a default number of GPUs is GPU-intensive too."}
+	RecEvaluationHours = Param{Key: "recommendation.evaluation_hours", Default: 1, Min: 1, Max: 168,
+		Name:   "Recommendation Mode: Evaluated Over (hours)",
+		Remark: "A result of the recommendation mode is held against the use of the Pods over this many hours after it was calculated, and the verdict is kept as an actual evaluation record. One result of a module is evaluated per stretch (1-168). An hour gives the first records an hour after the first calculation; 24 judges every result against a whole day."}
 	RecHistoryDays = Param{Key: "recommendation.history_days", Default: 14, Min: 1, Max: 90,
 		Name:   "Recommendation Mode: History Kept (days)",
 		Remark: "How long the results of every cycle of the recommendation mode and the records of the cycles are kept (1-90). A module stores four results (P90, P95, P99, MAX) per cycle."}

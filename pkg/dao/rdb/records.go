@@ -17,6 +17,8 @@ var RecordKinds = map[string]any{
 	"trainings":   &model.TrainingRun{},
 	"executions":  &model.ScalingExecution{},
 	"admissions":  &model.AdmissionDecision{},
+	// the actual evaluations of the recommendation mode
+	"recommendation_evaluations": &model.RecommendationEvaluation{},
 }
 
 // DeleteRecords deletes the rows of a record list by id and returns how many existed.

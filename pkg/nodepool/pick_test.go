@@ -31,9 +31,9 @@ func cluster(nodes ...map[string]string) Nodes {
 }
 
 var pools = []*model.NodePool{
-	pool(1, "compute", model.NodePoolCPU, map[string]string{"pool": "compute"}),
-	pool(2, "highmem", model.NodePoolMemory, map[string]string{"pool": "highmem"}),
-	pool(3, "highmem-b", model.NodePoolMemory, map[string]string{"pool": "highmem-b"}),
+	pool(1, "compute", model.ResourceClassCPU, map[string]string{"pool": "compute"}),
+	pool(2, "highmem", model.ResourceClassMemory, map[string]string{"pool": "highmem"}),
+	pool(3, "highmem-b", model.ResourceClassMemory, map[string]string{"pool": "highmem-b"}),
 }
 
 func TestAModuleIsGivenAPoolOfItsClass(t *testing.T) {
@@ -58,7 +58,7 @@ func TestTheNodesOfTheClusterDecideAmongThePoolsOfTheClass(t *testing.T) {
 	assert.Empty(t, got.Alternatives)
 
 	// the node labels of a pool narrow what counts as its node
-	labelled := pool(4, "ssd", model.NodePoolMemory, map[string]string{"pool": "highmem-b"})
+	labelled := pool(4, "ssd", model.ResourceClassMemory, map[string]string{"pool": "highmem-b"})
 	labelled.NodeLabels = map[string]string{"zone": "a"}
 	got = Pick([]*model.NodePool{labelled}, Demand{Class: model.ResourceClassMemory}, nodes)
 	require.NotNil(t, got.Pool)
@@ -66,7 +66,7 @@ func TestTheNodesOfTheClusterDecideAmongThePoolsOfTheClass(t *testing.T) {
 }
 
 func TestWhyNoPoolIsRecommended(t *testing.T) {
-	off := pool(5, "off", model.NodePoolCPU, map[string]string{"pool": "off"})
+	off := pool(5, "off", model.ResourceClassCPU, map[string]string{"pool": "off"})
 	off.Enabled = false
 	cases := []struct {
 		name string
@@ -74,7 +74,8 @@ func TestWhyNoPoolIsRecommended(t *testing.T) {
 		code string
 	}{
 		{"no class", Pick(pools, Demand{}, nil), CodeNoClass},
-		{"a GPU Pod", Pick(pools, Demand{Class: model.ResourceClassCPU, GPU: 1}, nil), CodeGPU},
+		{"a GPU Pod and no GPU pool", Pick(pools, Demand{Class: model.ResourceClassCPU, GPU: 1}, nil), CodeNoPool},
+		{"no balanced pool", Pick(pools, Demand{Class: model.ResourceClassBalanced}, nil), CodeNoPool},
 		{"only a pool that is off", Pick([]*model.NodePool{off}, Demand{Class: model.ResourceClassCPU}, nil), CodeNoPool},
 		{"no pool of the class", Pick(pools[:1], Demand{Class: model.ResourceClassMemory}, nil), CodeNoPool},
 		{"no node carries the labels", Pick(pools, Demand{Class: model.ResourceClassCPU}, cluster(map[string]string{"pool": "other"})), CodeNoNode},
@@ -84,4 +85,24 @@ func TestWhyNoPoolIsRecommended(t *testing.T) {
 		assert.Equal(t, c.code, c.got.Code, c.name)
 		assert.NotEmpty(t, c.got.Reason, c.name)
 	}
+}
+
+// Each of the four classes is given a pool of its own type; a Pod that asks for GPUs is given a GPU pool whatever its class says.
+func TestEachOfTheFourClassesIsGivenItsOwnType(t *testing.T) {
+	four := []*model.NodePool{
+		pool(1, "compute", model.ResourceClassCPU, map[string]string{"pool": "compute"}),
+		pool(2, "highmem", model.ResourceClassMemory, map[string]string{"pool": "highmem"}),
+		pool(3, "general", model.ResourceClassBalanced, map[string]string{"pool": "general"}),
+		pool(4, "cards", model.ResourceClassGPU, map[string]string{"pool": "cards"}),
+	}
+	for i, class := range []string{model.ResourceClassCPU, model.ResourceClassMemory, model.ResourceClassBalanced, model.ResourceClassGPU} {
+		got := Pick(four, Demand{Class: class}, nil)
+		require.NotNil(t, got.Pool, class)
+		assert.Equal(t, four[i].Name, got.Pool.Name, class)
+		assert.Equal(t, class, got.Class)
+	}
+	got := Pick(four, Demand{Class: model.ResourceClassMemory, GPU: 2}, nil)
+	require.NotNil(t, got.Pool)
+	assert.Equal(t, "cards", got.Pool.Name)
+	assert.Equal(t, model.ResourceClassGPU, got.Class)
 }

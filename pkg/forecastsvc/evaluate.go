@@ -182,42 +182,69 @@ type LeaderboardEntry struct {
 	Coverage      float64 `json:"coverage"`   // same weighting
 	BeatsBaseline *bool   `json:"beats_baseline,omitempty"`
 	Promoted      *bool   `json:"promoted,omitempty"` // latest backtest verdict, when one exists
-	// Status is ready for a ranked algorithm; for one with nothing to rank it says why (Rank is 0 then).
+	// Status is ready for a ranked algorithm; for one with nothing to rank it says why (Rank is 0 then). inactive is an algorithm that does not run for the module now and has
+	// evaluations from when it did.
 	Status string `json:"status"`
 	Reason string `json:"reason"`
+	// EvaluatedAt is when the newest evaluated forecast of this algorithm on this source was made, whatever the range asked for (nil when it has none).
+	EvaluatedAt *time.Time `json:"evaluated_at,omitempty"`
 }
 
-// Leaderboard ranks the enabled algorithms of a module on the sources of one kind (cpu, memory, ...) by
+// StatusInactive is an algorithm with evaluations of a module that does not run for it now: it was switched off, or the module is decided by something else.
+const StatusInactive = "inactive"
+
+// Leaderboard ranks the algorithms of a module on the sources of one kind (cpu, memory, ...) by
 // observed RiskWAPE (WAPE that counts running low as worse than running high, because a forecast that is too low
 // starves the workload) over the evaluations since the given time; WAPE breaks ties and is shown beside it. Ranking is by what actually happened, not by backtest;
 // it never promotes anything by itself.
+//
+// The algorithms that run for the module are ranked. Evaluations made by an algorithm that does not run for it now stay readable: they follow, marked inactive; for a module
+// that does not forecast any more they are all there is, and are ranked among themselves.
 func (s *Service) Leaderboard(ctx context.Context, moduleID uint, kind string, since, until *time.Time) ([]LeaderboardEntry, error) {
 	mod, err := s.Modules.Get(ctx, moduleID)
 	if err != nil {
 		return nil, err
 	}
-	runs, err := s.runsOf(ctx, mod)
+	marks, err := s.Predictions.EvaluationMarks(ctx, moduleID)
 	if err != nil {
 		return nil, err
 	}
-	var entries, unranked []LeaderboardEntry
+	newest := map[string]time.Time{}
+	var stored []string
+	for _, m := range marks {
+		newest[m.Metric+"\x00"+m.AlgorithmID] = m.Latest
+		stored = append(stored, m.AlgorithmID)
+	}
+	runs, current, err := s.resultRuns(ctx, mod, stored)
+	if err != nil {
+		return nil, err
+	}
+	var entries, unranked, inactive []LeaderboardEntry
 	for _, inst := range runs {
 		for _, src := range inst.ActiveSources() {
 			if src.Kind != kind || src.Basis != model.BasisForecast {
 				continue
 			}
+			var evaluatedAt *time.Time
+			if at, ok := newest[src.Key+"\x00"+inst.Key()]; ok {
+				evaluatedAt = &at
+			}
+			now := current[inst.Key()]
+			if !now && evaluatedAt == nil {
+				continue // nothing was ever measured of it on this source
+			}
 			evals, err := s.Predictions.AllEvaluations(ctx, rdb.EvaluationFilter{ModuleID: inst.ID, Metric: src.Key, AlgorithmID: inst.Key(), Since: since, Until: until})
 			if err != nil {
 				return nil, err
 			}
-			var runs, points int
+			var count, points int
 			var wape, risk, mae, bias, cov, peak float64
 			for _, e := range evals {
 				if e.Points == 0 {
 					continue
 				}
 				w := float64(e.Points)
-				runs++
+				count++
 				points += e.Points
 				wape += e.WAPE * w
 				risk += backtest.RiskWAPE(e.WAPE, e.MAE, e.Bias, backtest.DefaultUnderWeight) * w
@@ -226,26 +253,62 @@ func (s *Service) Leaderboard(ctx context.Context, moduleID uint, kind string, s
 				cov += e.Coverage * w
 				peak += e.PeakUnder
 			}
+			def, _ := forecast.Lookup(inst.AlgorithmID)
+			entry := LeaderboardEntry{AlgorithmID: inst.Key(), ModuleID: inst.ID, Metric: src.Key, Catalog: inst.AlgorithmID, Baseline: def.Baseline, EvaluatedAt: evaluatedAt}
 			if points == 0 {
+				outside := ""
+				if evaluatedAt != nil {
+					outside = "no evaluation in this range; the newest is of a forecast made at " + evaluatedAt.UTC().Format(time.RFC3339)
+				}
+				if !now {
+					entry.Status, entry.Reason = StatusInactive, outside
+					inactive = append(inactive, entry)
+					continue
+				}
 				st := s.AlgorithmStatus(ctx, inst.ID, src.Key, inst.Key(), false, "it forecast, but no forecast has met its actual values yet in this range, so there is nothing to score")
 				if len(evals) == 0 && st.Status == StatusNoResult {
 					if n, _ := s.Predictions.CountPredictions(ctx, inst.ID, src.Key, inst.Key()); n == 0 {
 						st.Reason = "it ran, but has made no forecast for this metric"
+					} else if outside != "" {
+						st.Reason = outside
 					}
 				}
-				unranked = append(unranked, LeaderboardEntry{AlgorithmID: inst.Key(), ModuleID: inst.ID, Metric: src.Key, Catalog: inst.AlgorithmID, Status: st.Status, Reason: st.Reason})
+				entry.Status, entry.Reason = st.Status, st.Reason
+				unranked = append(unranked, entry)
 				continue
 			}
 			w := float64(points)
-			def, _ := forecast.Lookup(inst.AlgorithmID)
-			entry := LeaderboardEntry{Status: StatusReady, AlgorithmID: inst.Key(), ModuleID: inst.ID, Metric: src.Key, Catalog: inst.AlgorithmID, Baseline: def.Baseline,
-				Runs: runs, Points: points, WAPE: wape / w, RiskWAPE: risk / w, MAE: mae / w, Bias: bias / w, Coverage: cov / w, PeakUnder: peak / float64(runs)}
+			entry.Runs, entry.Points, entry.WAPE, entry.RiskWAPE, entry.MAE, entry.Bias, entry.Coverage, entry.PeakUnder = count, points, wape/w, risk/w, mae/w, bias/w, cov/w, peak/float64(count)
 			if run, err := s.Predictions.LatestBacktest(ctx, inst.ID, src.Key, inst.Key()); err == nil && run != nil {
 				promoted := run.Promoted
 				entry.Promoted = &promoted
 			}
+			if !now {
+				entry.Status = StatusInactive
+				if mod.Predicts() {
+					entry.Reason = "it is switched off: these are its evaluations from when it ran"
+				} else {
+					entry.Reason = notForecasting(mod)
+				}
+				inactive = append(inactive, entry)
+				continue
+			}
+			entry.Status = StatusReady
 			entries = append(entries, entry)
 		}
+	}
+	// a module nothing runs for ranks what it has: the evaluations of when it did forecast
+	if len(current) == 0 {
+		var measured []LeaderboardEntry
+		rest := inactive[:0]
+		for _, e := range inactive {
+			if e.Points > 0 {
+				measured = append(measured, e)
+			} else {
+				rest = append(rest, e)
+			}
+		}
+		entries, inactive = measured, rest
 	}
 	sort.Slice(entries, func(i, j int) bool {
 		if entries[i].RiskWAPE != entries[j].RiskWAPE {
@@ -269,9 +332,10 @@ func (s *Service) Leaderboard(ctx context.Context, moduleID uint, kind string, s
 			entries[i].BeatsBaseline = &beats
 		}
 	}
-	// the enabled algorithms with nothing to rank follow the ranked ones, each with its reason
+	// the algorithms with nothing to rank follow the ranked ones, each with its reason
 	sort.Slice(unranked, func(i, j int) bool { return unranked[i].AlgorithmID < unranked[j].AlgorithmID })
-	return append(entries, unranked...), nil
+	sort.Slice(inactive, func(i, j int) bool { return inactive[i].AlgorithmID < inactive[j].AlgorithmID })
+	return append(append(entries, unranked...), inactive...), nil
 }
 
 // EvaluationSummary is a one-line description for logs.

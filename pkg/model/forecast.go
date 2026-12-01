@@ -241,8 +241,8 @@ type ForecastModule struct {
 	// RecWindowMinutes is the statistics window of the recommendation mode of the module: the use the percentiles are read over. 0 takes the platform's (the system parameter
 	// "Recommendation Analysis Period"); else 1, 7, 15 or 30 days.
 	RecWindowMinutes int `gorm:"not null;default:0" json:"rec_window_minutes" column_setting:"false"`
-	// ResourceClass says the module is CPU-intensive ("cpu") or memory-intensive ("memory"); "" leaves it to the calculation, by the memory per core of the recommended Pod. The node
-	// pool recommended for the module is one of that class.
+	// ResourceClass sets the resource class of the module (one of ResourceClasses); "" leaves it to the calculation, which compares the memory and the CPU one Pod uses (see
+	// forecastsvc.ModuleClass).
 	ResourceClass string `gorm:"type:varchar(8);not null;default:''" json:"resource_class" column_setting:"false"`
 	// NodePoolEnabled makes the platform recommend the node pool whose nodes the Pod of the module fills best (see NodePool), with the CPU, the memory and the replicas. The run mode decides
 	// whether the module is moved to it: admission sets the Node Selector of a new Pod, auto adjusts the workload; the other modes only show it.
@@ -575,8 +575,8 @@ func (m *ForecastModule) Validate() error {
 	default:
 		return fmt.Errorf("rec_window_minutes must be 0 (the platform's period) or 1440, 10080, 21600 or 43200 (1, 7, 15 or 30 days)")
 	}
-	if m.ResourceClass != "" && m.ResourceClass != ResourceClassCPU && m.ResourceClass != ResourceClassMemory {
-		return fmt.Errorf("resource_class must be empty, %q or %q", ResourceClassCPU, ResourceClassMemory)
+	if m.ResourceClass != "" && !oneOf(m.ResourceClass, ResourceClasses) {
+		return fmt.Errorf("resource_class must be empty or one of %s", strings.Join(ResourceClasses, ", "))
 	}
 	if m.MinPoints < 0 || m.MinPoints > 100000 {
 		return fmt.Errorf("min_points must be between 0 and 100000")

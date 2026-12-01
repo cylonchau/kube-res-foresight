@@ -2,12 +2,13 @@ package model
 
 import "time"
 
-// The recommendation mode keeps its own records, apart from the forecasts of the algorithms: what every cycle of the background calculation gave at each basis and how each cycle
-// went. The forecast mode keeps predictions, backtests and evaluations of its own; neither reads the other's.
+// The recommendation mode keeps its own records, apart from the forecasts of the algorithms: what every cycle of the background calculation gave at each basis, how each cycle
+// went, and how the results held against the use that followed. The forecast mode keeps predictions, backtests and evaluations of its own; neither reads the other's.
 
 func init() {
 	RegisterModel(&RecommendationResult{})
 	RegisterModel(&RecommendationRun{})
+	RegisterModel(&RecommendationEvaluation{})
 }
 
 // The bases a cycle is calculated at. CaliberMax is stored by its name here; on a module the same basis is "" (see ForecastModule.RecCaliber).
@@ -24,11 +25,16 @@ func CaliberName(recCaliber string) string {
 	return recCaliber
 }
 
-// The resource classes of a module: which of the two the Pod is heavy in.
+// The resource classes of a module: what the need of its Pod is weighted towards (see forecastsvc.ModuleClass).
 const (
-	ResourceClassCPU    = "cpu"
-	ResourceClassMemory = "memory"
+	ResourceClassCPU      = "cpu"
+	ResourceClassMemory   = "memory"
+	ResourceClassGPU      = "gpu"
+	ResourceClassBalanced = "balanced"
 )
+
+// ResourceClasses lists them.
+var ResourceClasses = []string{ResourceClassCPU, ResourceClassMemory, ResourceClassGPU, ResourceClassBalanced}
 
 // RecommendationResult is what one cycle gave for a module at one basis: the replicas and the CPU and memory of a Pod, the Limits beside them, the use they were worked out of and the
 // stretch of time that use was read over. A cycle stores one row per basis; the row of the basis the module has chosen is Adopted, and is the one a decision is made of.
@@ -90,3 +96,47 @@ type RecommendationRun struct {
 }
 
 func (RecommendationRun) TableName() string { return "recommendation_run" }
+
+// RecommendationEvaluation is how one row of a cycle held against the use of the stretch of time that followed it: what was recommended, what the use then was, and whether it fitted.
+type RecommendationEvaluation struct {
+	ID          uint      `gorm:"primaryKey" json:"id"`
+	EvaluatedAt time.Time `gorm:"not null;index" json:"evaluated_at"`
+	ModuleID    uint      `gorm:"not null;index:idx_rec_eval_module,priority:1;uniqueIndex:idx_rec_eval_once,priority:1" json:"module_id"`
+	// ComputedAt is the cycle that is evaluated; From and To the stretch of use it is held against.
+	ComputedAt time.Time `gorm:"not null;index:idx_rec_eval_module,priority:2;uniqueIndex:idx_rec_eval_once,priority:2" json:"computed_at"`
+	Caliber    string    `gorm:"type:varchar(4);not null;uniqueIndex:idx_rec_eval_once,priority:3" json:"caliber"`
+	Adopted    bool      `gorm:"not null;default:false" json:"adopted"`
+	ResultID   uint      `gorm:"not null;default:0" json:"result_id"`
+	From       time.Time `gorm:"column:from_at" json:"from"`
+	To         time.Time `gorm:"column:to_at" json:"to"`
+
+	// what was recommended
+	CPUMilli         int64 `gorm:"column:cpu_milli;not null;default:0" json:"cpu_milli"`
+	MemoryBytes      int64 `gorm:"not null;default:0" json:"memory_bytes"`
+	MemoryLimitBytes int64 `gorm:"not null;default:0" json:"memory_limit_bytes"`
+	Replicas         int   `gorm:"not null;default:0" json:"replicas"`
+
+	// the use that followed: of one Pod (cores, bytes), the replicas that ran and the CPU of all of them together
+	CPUP90         float64 `gorm:"column:cpu_p90;not null;default:0" json:"cpu_p90"`
+	CPUP95         float64 `gorm:"column:cpu_p95;not null;default:0" json:"cpu_p95"`
+	CPUP99         float64 `gorm:"column:cpu_p99;not null;default:0" json:"cpu_p99"`
+	CPUMax         float64 `gorm:"column:cpu_max;not null;default:0" json:"cpu_max"`
+	MemoryP90      float64 `gorm:"column:memory_p90;not null;default:0" json:"memory_p90"`
+	MemoryP95      float64 `gorm:"column:memory_p95;not null;default:0" json:"memory_p95"`
+	MemoryP99      float64 `gorm:"column:memory_p99;not null;default:0" json:"memory_p99"`
+	MemoryMax      float64 `gorm:"column:memory_max;not null;default:0" json:"memory_max"`
+	ActualReplicas int     `gorm:"not null;default:0" json:"actual_replicas"`
+	CPUTotalP99    float64 `gorm:"column:cpu_total_p99;not null;default:0" json:"cpu_total_p99"`
+	CPUChecked     bool    `gorm:"column:cpu_checked;not null;default:false" json:"cpu_checked"`
+	CPUCovered     bool    `gorm:"column:cpu_covered;not null;default:false" json:"cpu_covered"`
+	CPUUsed        float64 `gorm:"column:cpu_used;not null;default:0" json:"cpu_used"`
+	CPUSpare       float64 `gorm:"column:cpu_spare;not null;default:0" json:"cpu_spare"`
+	MemoryChecked  bool    `gorm:"not null;default:false" json:"memory_checked"`
+	MemoryCovered  bool    `gorm:"not null;default:false" json:"memory_covered"`
+	MemoryUsed     float64 `gorm:"not null;default:0" json:"memory_used"`
+	MemorySpare    float64 `gorm:"not null;default:0" json:"memory_spare"`
+	// Covered says everything that was checked fitted.
+	Covered bool `gorm:"not null;default:false;index" json:"covered"`
+}
+
+func (RecommendationEvaluation) TableName() string { return "recommendation_evaluation" }
