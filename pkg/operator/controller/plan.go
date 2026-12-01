@@ -9,6 +9,8 @@ import (
 
 // Decision is the desired replica count read from a decision source.
 type Decision struct {
+	// Hold is the platform's answer that there is nothing to apply and nothing wrong: the replicas stay, without the fallback (Replicas is not read).
+	Hold       bool
 	Replicas   int32
 	Source     string
 	Version    int64
@@ -22,14 +24,11 @@ type Decision struct {
 	// stated. A decision outside them is pulled back, whatever the spec allows.
 	MinReplicas int32
 	MaxReplicas int32
-	// Urgent says the platform raised the replicas because the load measured now needs more than its forecast gave. The cooldown, the step and the time window hold for it as for
-	// any other change; the reason of the action says it was urgent.
+	// Urgent says the platform raised the replicas because the load measured now needs more than its forecast gave. The cooldown and the step hold for it as for any other
+	// change; the reason of the action says it was urgent.
 	Urgent bool
-	// WindowUsedUp and WindowUsedDown are what the platform says was added and removed within the time window that ends now, and LastScaledAt the latest action it was told of
-	// (nil = none): they stand beside the operator's own memory, which a restart empties.
-	WindowUsedUp   int32
-	WindowUsedDown int32
-	LastScaledAt   *time.Time
+	// LastScaledAt is the latest action the platform was told of (nil = none): it stands beside the operator's own memory, which a restart empties.
+	LastScaledAt *time.Time
 	// Cached says the platform could not be reached and this is its last answer, remembered by the operator (see CachingDecider); CacheAge is
 	// how old that answer is. Recovering says the platform has just come back from an outage and has not yet answered enough times in a
 	// row. Neither is ever followed down: a stale or a first answer raises the replicas, it does not shrink the workload.
@@ -74,8 +73,6 @@ type PlanInput struct {
 	DecisionErr string
 	// Conflict is non-empty when another autoscaler controls the same target.
 	Conflict string
-	// Recent is what the operator itself changed lately: the changes within the time window count against its limits.
-	Recent []ScaleEvent
 	// Degrade is StateHolding or StateDegraded when the platform cannot be reached and nothing usable is remembered (see CachingDecider),
 	// else empty; FallbackCooldown is the least time between two applications of the fallback in state degraded.
 	Degrade          string
@@ -94,17 +91,15 @@ type Plan struct {
 
 // MakePlan applies the scaling rules, in order:
 //  1. A conflicting autoscaler means the operator does nothing.
-//  2. A fresh decision is the target. A missing or expired decision uses the fallback, else freezes the
+//  2. A fresh decision is the target. An answer that asks to hold keeps the replicas as they are: no fallback. A missing or expired decision uses the fallback, else freezes the
 //     current replicas; while the platform is unreachable and nothing usable is remembered the replicas are held first (Degrade),
 //     and the fallback comes after the hold, paced by the degrade cooldown. Anything but a fresh decision never scales down.
 //  3. The target is clamped to [min, max]; the bounds also apply when the current count is outside them.
 //  4. Scaling down is held while not every replica is Ready, unless the current count exceeds the maximum.
 //  5. A direction acts only after its cooldown, counted from the latest scaling action.
 //  6. A direction moves at most MaxStep replicas per action.
-//  7. Within the time window a direction moves at most its limit of replicas, counted over all actions of the window.
-//  8. A change smaller than the least change is not made, unless it brings the replicas back inside the bounds.
 //
-// Rules 5 to 7 hold for every change, whatever asks for it: a fresh or a remembered decision, the fallback, a load above the forecast, a platform that has just come back and
+// Rules 5 and 6 hold for every change, whatever asks for it: a fresh or a remembered decision, the fallback, a load above the forecast, a platform that has just come back and
 // the bounds themselves. Nothing moves a workload by more than the module allows.
 
 func MakePlan(in PlanInput) Plan {
@@ -116,7 +111,14 @@ func MakePlan(in PlanInput) Plan {
 	spec := in.Spec
 
 	target := in.Current
+	held := in.Decision != nil && in.Decision.Hold
 	switch {
+	case held:
+		p.UsedSource = "hold"
+		p.Reason = "the platform asks to leave the replicas as they are: " + in.Decision.Reason
+		if in.Decision.Cached {
+			p.Reason = fmt.Sprintf("platform unreachable: its answer of %s ago stands in; %s", in.Decision.CacheAge.Round(time.Second), p.Reason)
+		}
 	case in.Decision != nil && (in.Decision.ValidUntil == nil || in.Now.Before(*in.Decision.ValidUntil)):
 		target, p.UsedSource, p.DecisionValid = in.Decision.Replicas, "decision", true
 		p.Reason = fmt.Sprintf("decision from %s", in.Decision.Source)
@@ -131,7 +133,7 @@ func MakePlan(in PlanInput) Plan {
 	default:
 		p.Reason = "no decision"
 	}
-	if !p.DecisionValid {
+	if !p.DecisionValid && !held {
 		if in.Degrade == StateHolding {
 			// the platform is away and nothing usable is remembered: the fallback is the module's default and may be far from the
 			// workload as it is, so it waits for the hold to end
@@ -238,20 +240,6 @@ func MakePlan(in PlanInput) Plan {
 		diff = rule.MaxStep
 		p.Reason += fmt.Sprintf("; limited to %d replicas per action", rule.MaxStep)
 	}
-	if limit := rule.WindowMax; spec.Window > 0 && limit > 0 {
-		used := usedInWindow(in, p.Action)
-		left := limit - used
-		if left <= 0 {
-			return hold(fmt.Sprintf("time window: %d replicas %s within %s already, at most %d", used, movedWord(p.Action), spec.Window, limit))
-		}
-		if diff > left {
-			diff = left
-			p.Reason += fmt.Sprintf("; limited to the %d replicas left of the time window (%d per %s)", left, limit, spec.Window)
-		}
-	}
-	if !boundsForced && diff < spec.MinStep {
-		return hold(fmt.Sprintf("a change of %d replicas is below the least change of %d", diff, spec.MinStep))
-	}
 	if p.Action == ActionDown {
 		diff = -diff
 	}
@@ -270,36 +258,3 @@ func lastScaled(in PlanInput) *time.Time {
 
 // clockSkew is how far ahead of the operator's clock a time of the platform may be and still be believed.
 const clockSkew = time.Minute
-
-// usedInWindow is how many replicas moved in the direction of the action within the time window that ends now: what the operator remembers, or what the platform counted from
-// its reports when that is more. A remembered answer's count is as old as the answer and is left out.
-func usedInWindow(in PlanInput, action Action) int32 {
-	var used int32
-	from := in.Now.Add(-in.Spec.Window)
-	for _, e := range in.Recent {
-		if !e.At.After(from) {
-			continue
-		}
-		if action == ActionUp && e.Delta > 0 {
-			used += e.Delta
-		}
-		if action == ActionDown && e.Delta < 0 {
-			used -= e.Delta
-		}
-	}
-	if d := in.Decision; d != nil && !d.Cached {
-		if action == ActionUp {
-			used = max(used, d.WindowUsedUp)
-		} else {
-			used = max(used, d.WindowUsedDown)
-		}
-	}
-	return used
-}
-
-func movedWord(action Action) string {
-	if action == ActionDown {
-		return "removed"
-	}
-	return "added"
-}

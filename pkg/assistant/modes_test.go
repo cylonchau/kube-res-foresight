@@ -51,7 +51,7 @@ func TestAPlanIsOnlyAJSONObjectWithCallsOrAnAnswer(t *testing.T) {
 
 func TestEveryToolHasItsWordsAndEveryEntryOfTheRegistryIsATool(t *testing.T) {
 	s := &Service{}
-	set := withMeta(append(append(s.readTools(), s.registryTools()...), s.taskTools()...))
+	set := withMeta(append(append(append(s.readTools(), s.registryTools()...), s.moduleTools()...), s.taskTools()...))
 	set = append(set, withMeta([]tool{s.capabilityTool(func() []tool { return set })})...)
 	seen := map[string]bool{}
 	for _, tl := range set {

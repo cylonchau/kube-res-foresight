@@ -45,8 +45,8 @@ func (r *ForecastRouter) moduleNames(ctx context.Context) (map[uint]*model.Forec
 	return out, nil
 }
 
-// RecommendationModules serves GET /recommendation-mode/modules: every module of the recommendation mode with its newest cycle, narrowed by a keyword (name, namespace or workload)
-// and by the state of the calculation, with how many modules are in each state among those of the keyword.
+// RecommendationModules serves GET /recommendation-mode/modules: every module of the recommendation mode with its newest cycle, narrowed to one module (module_id) or by a keyword
+// (name, namespace or workload) and by the state of the calculation, with how many modules are in each state among those the first two keep.
 // @Summary Modules of the recommendation mode with the state of their calculation
 // @Tags Forecast
 // @Router /api/v1/recommendation-mode/modules [get]
@@ -57,9 +57,13 @@ func (r *ForecastRouter) RecommendationModules(c *gin.Context) {
 		return
 	}
 	keyword, state := strings.ToLower(strings.TrimSpace(c.Query("keyword"))), c.Query("state")
+	only := uintQuery(c, "module_id")
 	counts := map[string]int{model.RunComputed: 0, model.RunUncertain: 0, model.RunFailed: 0, forecastsvc.RuleStateWaiting: 0, forecastsvc.RuleStateDisabled: 0}
 	rows := make([]*forecastsvc.RuleModule, 0, len(all))
 	for _, row := range all {
+		if only != 0 && row.ModuleID != only {
+			continue
+		}
 		if keyword != "" && !strings.Contains(strings.ToLower(row.Name+"\n"+row.Namespace+"\n"+row.Workload), keyword) {
 			continue
 		}
@@ -151,20 +155,6 @@ func (r *ForecastRouter) RecommendationEvaluations(c *gin.Context) {
 		}
 	}
 	query.SuccessResponse(c, nil, gin.H{"list": rows, "total": total, "page": page, "pageSize": size})
-}
-
-// RecommendationLeaderboard serves GET /recommendation-mode/leaderboard: the bases ranked by the actual evaluations, of one module or of all together.
-// @Summary Ranking of the bases of the recommendation mode
-// @Tags Forecast
-// @Router /api/v1/recommendation-mode/leaderboard [get]
-func (r *ForecastRouter) RecommendationLeaderboard(c *gin.Context) {
-	since := reportSince(c)
-	rows, err := r.Service.RuleLeaderboard(c.Request.Context(), uintQuery(c, "module_id"), since)
-	if err != nil {
-		r.writeError(c, err)
-		return
-	}
-	query.SuccessResponse(c, nil, gin.H{"list": rows, "total": len(rows), "since": since})
 }
 
 // RecommendationEvaluate serves POST /recommendation-mode/evaluate: it makes the actual evaluations that are due now, of every module of the mode or of one, as the background task does.

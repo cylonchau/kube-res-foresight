@@ -203,19 +203,13 @@ type ForecastModule struct {
 	MaxReplicas    int   `gorm:"not null;default:0" json:"max_replicas" column_setting:"false"`
 
 	// How fast the operator moves the replicas of the workload, per direction: the most replicas one action adds or
-	// removes and the time that must pass since the last action in that direction. 0 = no limit.
+	// removes and the time that must pass since the last action in that direction. 0 = no limit. These four are the whole
+	// pace of a module (the time window and the least change of earlier releases are gone; their columns stay in an old
+	// database with their defaults and are not read).
 	ScaleUpMaxStep           int `gorm:"not null;default:0" json:"scale_up_max_step" column_setting:"false"`
 	ScaleDownMaxStep         int `gorm:"not null;default:0" json:"scale_down_max_step" column_setting:"false"`
 	ScaleUpCooldownSeconds   int `gorm:"not null;default:0" json:"scale_up_cooldown_seconds" column_setting:"false"`
 	ScaleDownCooldownSeconds int `gorm:"not null;default:0" json:"scale_down_cooldown_seconds" column_setting:"false"`
-
-	// The time window every scaling action is counted in: within any ScaleWindowSeconds the operator adds at most ScaleWindowMaxUp replicas and removes at most ScaleWindowMaxDown,
-	// whatever asks for the change (the forecast, the recommendation, a strategy, a load above the forecast, the fallback or the bounds). ScaleMinStep is the smallest change
-	// acted on (a change back inside the bounds is made whatever its size). Every module has all four: 0 takes the default.
-	ScaleWindowSeconds int `gorm:"not null;default:600" json:"scale_window_seconds" column_setting:"false"`
-	ScaleWindowMaxUp   int `gorm:"not null;default:10" json:"scale_window_max_up" column_setting:"false"`
-	ScaleWindowMaxDown int `gorm:"not null;default:2" json:"scale_window_max_down" column_setting:"false"`
-	ScaleMinStep       int `gorm:"not null;default:1" json:"scale_min_step" column_setting:"false"`
 
 	// LimitCPURatio and LimitMemoryRatio make admission set the limits of a new Pod too: limit = recommended request x
 	// ratio (at least 1). 0 leaves the limit as the workload declares it. Memory is the one to watch: a ratio of 1
@@ -567,9 +561,6 @@ func (m *ForecastModule) Validate() error {
 			return fmt.Errorf("%s must be between 0 and 86400", name)
 		}
 	}
-	if err := m.validateScaleWindow(); err != nil {
-		return err
-	}
 	switch m.RecWindowMinutes {
 	case 0, 1440, 10080, 21600, 43200:
 	default:
@@ -778,53 +769,6 @@ func (m *ForecastModule) Validate() error {
 	return m.ValidateDecisionMode()
 }
 
-// The scaling time window a module has when it states none, and the limits of what may be set.
-const (
-	DefaultScaleWindowSeconds = 600
-	DefaultScaleWindowMaxUp   = 10
-	DefaultScaleWindowMaxDown = 2
-	DefaultScaleMinStep       = 1
-	MinScaleWindowSeconds     = 60
-	MaxScaleWindowSeconds     = 86400
-)
-
-// FillScaleWindow gives the four figures of the scaling time window their defaults where they are 0.
-func (m *ForecastModule) FillScaleWindow() {
-	for _, f := range []struct {
-		field *int
-		def   int
-	}{{&m.ScaleWindowSeconds, DefaultScaleWindowSeconds}, {&m.ScaleWindowMaxUp, DefaultScaleWindowMaxUp}, {&m.ScaleWindowMaxDown, DefaultScaleWindowMaxDown}, {&m.ScaleMinStep, DefaultScaleMinStep}} {
-		if *f.field == 0 {
-			*f.field = f.def
-		}
-	}
-}
-
-// validateScaleWindow checks the time window, and that the least change fits in what one action and one window may move: a least change above them would hold every change.
-func (m *ForecastModule) validateScaleWindow() error {
-	m.FillScaleWindow()
-	if m.ScaleWindowSeconds < MinScaleWindowSeconds || m.ScaleWindowSeconds > MaxScaleWindowSeconds {
-		return fmt.Errorf("scale_window_seconds must be between %d and %d", MinScaleWindowSeconds, MaxScaleWindowSeconds)
-	}
-	for _, f := range []struct {
-		name  string
-		value int
-	}{{"scale_window_max_up", m.ScaleWindowMaxUp}, {"scale_window_max_down", m.ScaleWindowMaxDown}, {"scale_min_step", m.ScaleMinStep}} {
-		if f.value < 1 || f.value > 1000 {
-			return fmt.Errorf("%s must be between 1 and 1000", f.name)
-		}
-	}
-	for _, limit := range []struct {
-		name  string
-		value int
-	}{{"scale_window_max_up", m.ScaleWindowMaxUp}, {"scale_window_max_down", m.ScaleWindowMaxDown}, {"scale_up_max_step", m.ScaleUpMaxStep}, {"scale_down_max_step", m.ScaleDownMaxStep}} {
-		if limit.value > 0 && m.ScaleMinStep > limit.value {
-			return fmt.Errorf("scale_min_step (%d) is above %s (%d): no change could ever be made", m.ScaleMinStep, limit.name, limit.value)
-		}
-	}
-	return nil
-}
-
 // ModulePeriod is an administrator fixed-value window (see decision.FixedPeriod).
 type ModulePeriod struct {
 	ID        uint      `gorm:"primaryKey" json:"id" column_setting:"true"`
@@ -928,10 +872,12 @@ type Recommendation struct {
 	ID        uint      `gorm:"primaryKey;index:idx_recommendation_module_id,priority:2;index:idx_recommendation_degraded_id,priority:2;index:idx_recommendation_oom_id,priority:2" json:"id" column_setting:"true"`
 	CreatedAt time.Time `gorm:"index" json:"created_at" column_setting:"true"`
 
-	ModuleID   uint      `gorm:"not null;uniqueIndex:idx_recommendation_version,priority:1;index:idx_recommendation_module_id,priority:1" json:"module_id" column_setting:"true"`
-	Version    int       `gorm:"not null;uniqueIndex:idx_recommendation_version,priority:2" json:"version" column_setting:"true"`
-	Mode       string    `gorm:"type:varchar(16);not null" json:"mode" column_setting:"true"`
-	ValidUntil time.Time `gorm:"index" json:"valid_until" column_setting:"true"`
+	ModuleID uint `gorm:"not null;uniqueIndex:idx_recommendation_version,priority:1;index:idx_recommendation_module_id,priority:1" json:"module_id" column_setting:"true"`
+	Version  int  `gorm:"not null;uniqueIndex:idx_recommendation_version,priority:2" json:"version" column_setting:"true"`
+	// VersionLabel is the version as it is read: the day and the place in the day (see VersionLabelAfter).
+	VersionLabel string    `gorm:"type:varchar(24);not null;default:''" json:"version_label" column_setting:"true"`
+	Mode         string    `gorm:"type:varchar(16);not null" json:"mode" column_setting:"true"`
+	ValidUntil   time.Time `gorm:"index" json:"valid_until" column_setting:"true"`
 
 	CPUSet         bool   `gorm:"not null" json:"cpu_set" column_setting:"false"`
 	CPUMilli       int64  `gorm:"not null;default:0" json:"cpu_milli" column_setting:"true"`
@@ -980,9 +926,10 @@ type Recommendation struct {
 	RuleCycleAt *time.Time `json:"rule_cycle_at" column_setting:"false"`
 	// DecisionMode is what decided the module when the recommendation was made (see ForecastModule.DecisionMode).
 	DecisionMode string `gorm:"type:varchar(32);not null;default:''" json:"decision_mode" column_setting:"true"`
-	// Advisory marks a recommendation that shows figures nobody may act on (a calculation of the recommendation mode that is not certain); AdvisoryReason says why. The operator and
-	// admission refuse it.
+	// Advisory marks a recommendation nobody may act on (the recommendation mode with no figures it can stand behind); AdvisoryKind says which case it is (see
+	// forecastsvc.RuleStatus: pending, uncertain, no_data, stale or unreadable) and AdvisoryReason why. The operator and admission refuse it.
 	Advisory       bool   `gorm:"not null;default:false" json:"advisory" column_setting:"false"`
+	AdvisoryKind   string `gorm:"type:varchar(12);not null;default:''" json:"advisory_kind" column_setting:"false"`
 	AdvisoryReason string `gorm:"type:varchar(400);not null;default:''" json:"advisory_reason" column_setting:"false"`
 	// NodePoolID and NodePool are the node pool recommended for the Pod of this recommendation (0 and empty = none: the module does not use pools, or no pool fits).
 	NodePoolID uint   `gorm:"not null;default:0" json:"node_pool_id" column_setting:"false"`
@@ -1056,6 +1003,22 @@ type ScalingExecution struct {
 	DecisionSource string `gorm:"type:varchar(16)" json:"decision_source" column_setting:"false"`
 	DegradeState   string `gorm:"type:varchar(16)" json:"degrade_state" column_setting:"false"`
 	Operator       string `gorm:"type:varchar(253)" json:"operator" column_setting:"false"`
+	// DecisionLabel is the decision version of the recommendation acted on, as it is read.
+	DecisionLabel string `gorm:"type:varchar(24);not null;default:''" json:"decision_label" column_setting:"false"`
+	// Source is who changed the replicas: the platform's operator, or a HorizontalPodAutoscaler of the cluster. The HPA fields are filled for the latter: its name, the
+	// bounds it holds the workload to, the replicas the workload had when it decided and the metrics it decided on (current against target).
+	Source      string `gorm:"type:varchar(12);not null;default:'operator';index" json:"source" column_setting:"true"`
+	HPAName     string `gorm:"column:hpa_name;type:varchar(253);not null;default:''" json:"hpa_name" column_setting:"false"`
+	HPAMin      int    `gorm:"column:hpa_min;not null;default:0" json:"hpa_min" column_setting:"false"`
+	HPAMax      int    `gorm:"column:hpa_max;not null;default:0" json:"hpa_max" column_setting:"false"`
+	HPAReplicas int    `gorm:"column:hpa_replicas;not null;default:0" json:"hpa_replicas" column_setting:"false"`
+	HPAMetrics  string `gorm:"column:hpa_metrics;type:varchar(512);not null;default:''" json:"hpa_metrics" column_setting:"false"`
 }
 
 func (ScalingExecution) TableName() string { return "scaling_execution" }
+
+// Who changed the replicas of a scaling record.
+const (
+	ScalingSourceOperator = "operator"
+	ScalingSourceHPA      = "hpa"
+)

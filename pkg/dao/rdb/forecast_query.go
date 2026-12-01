@@ -67,11 +67,11 @@ func (dao *PredictionDAO) RecommendationsBetween(ctx context.Context, moduleID u
 	return trimRows(rows, err)
 }
 
-// ExecutionsBetween returns the operator reports created in [from, to], oldest first.
+// ExecutionsBetween returns the operator reports created in [from, to], oldest first. The records of an autoscaler are not the operator's and are left out.
 func (dao *PredictionDAO) ExecutionsBetween(ctx context.Context, moduleID uint, from, to time.Time) ([]model.ScalingExecution, bool, error) {
 	var rows []model.ScalingExecution
 	err := dao.db.WithContext(ctx).Model(&model.ScalingExecution{}).
-		Where("module_id = ? AND created_at >= ? AND created_at <= ?", moduleID, from, to).
+		Where("module_id = ? AND created_at >= ? AND created_at <= ? AND source <> ?", moduleID, from, to, model.ScalingSourceHPA).
 		Order("created_at ASC").Limit(QueryRowLimit + 1).Find(&rows).Error
 	return trimRows(rows, err)
 }

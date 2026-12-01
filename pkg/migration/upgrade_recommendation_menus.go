@@ -106,7 +106,7 @@ const newPagesMark = "migration.recommendation_and_pool_pages"
 
 // pagesOfMenus are the pages a menu that became a directory was split into.
 var pagesOfMenus = map[string][]string{
-	"recommendation-mode": {"recommendation-mode_effect", "recommendation-mode_evaluations", "recommendation-mode_leaderboard", "recommendation-mode_runs"},
+	"recommendation-mode": {"recommendation-mode_effect", "recommendation-mode_evaluations", "recommendation-mode_runs"},
 	"node-pool":           {"node-pool_pools"},
 }
 

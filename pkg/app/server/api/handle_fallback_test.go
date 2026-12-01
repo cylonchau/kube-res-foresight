@@ -68,7 +68,10 @@ func TestFallbackRecordsCarryReasonsAndRecoveryTime(t *testing.T) {
 		x.Degraded, x.DegradeReasons = true, `{"cpu":"insufficient_history"}`
 		x.Detail = `{"degrade_notes":{"cpu":"only 40% contiguous"}}`
 	})
-	seedSnapshot(t, a, 3, base.Add(20*time.Minute), func(x *model.Recommendation) { x.Degraded, x.DegradeReasons = true, `{"cpu":"recovering"}` })
+	// the last one of the episode is not kept as a snapshot, as most recommendations are not
+	seedSnapshot(t, a, 3, base.Add(20*time.Minute), func(x *model.Recommendation) {
+		x.Degraded, x.DegradeReasons, x.Snapshot = true, `{"cpu":"recovering"}`, false
+	})
 	seedSnapshot(t, a, 4, base.Add(30*time.Minute), nil)
 	seedSnapshot(t, a, 5, base.Add(40*time.Minute), func(x *model.Recommendation) {
 		x.OOMFloor = true
@@ -87,6 +90,7 @@ func TestFallbackRecordsCarryReasonsAndRecoveryTime(t *testing.T) {
 	change := changes[0].(map[string]any)
 	assert.Equal(t, "cpu", change["field"])
 	assert.Equal(t, "insufficient_history", change["trigger"])
+	assert.Equal(t, "recovering", change["now_trigger"], "the cause of the last recommendation of the episode, whether it is a snapshot or not")
 	assert.EqualValues(t, 500, change["original"].(map[string]any)["value"], "the configuration in force before the degradation")
 	assert.EqualValues(t, 500, change["target"].(map[string]any)["value"])
 	assert.NotEmpty(t, first["result"], "what became of the configuration it switched to")

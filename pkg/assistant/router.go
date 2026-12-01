@@ -85,7 +85,15 @@ func (s *Service) route(ctx context.Context, question string, p *PageContext, by
 	if containsAny(q, "功能", "能做什么", "可以做什么", "你能做", "你会什么", "能帮我", "what can you", "what do you do", "capabilit", "what is this system", "what can this") {
 		add("describe_capabilities", nil)
 	}
-	if containsAny(q, "状态", "运行情况", "运行得", "健康", "怎么样", "status", "health", "how is the service", "how is it running") {
+	// a question about a setting or about how one module runs is answered from that module first
+	if module != "" && containsAny(q, "参数", "配置项", "含义", "什么意思", "怎么配", "如何配", "设置", "作用", "parameter", "setting", "what does", "how to set", "configure") {
+		add("get_module_settings", withModule(map[string]any{}))
+	}
+	if module != "" && containsAny(q, "状态", "正常", "异常", "降级", "为什么", "原因", "运行", "故障", "state", "normal", "degraded", "why", "wrong", "problem") {
+		add("get_module_state", withModule(map[string]any{}))
+	}
+	if module == "" && containsAny(q, "状态", "运行情况", "运行得", "健康", "怎么样", "status", "health", "how is the service", "how is it running") ||
+		module != "" && containsAny(q, "服务", "平台", "service", "platform") {
 		add("get_service_status", withHours(map[string]any{}))
 	}
 	if module != "" && containsAny(q, "效果", "准确", "浪费", "报告", "accuracy", "waste", "effect", "how good", "report") {

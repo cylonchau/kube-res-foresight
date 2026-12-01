@@ -132,7 +132,7 @@ func (s *Service) operatorStatus(ctx context.Context, since time.Time, out *Oper
 	out.ByResult, out.ByState = map[string]int64{}, map[string]int64{}
 	out.LastSeenAt = operatorSeen.Load()
 	var last model.ScalingExecution
-	switch err := s.DB.WithContext(ctx).Order("id DESC").Limit(1).Find(&last).Error; {
+	switch err := s.DB.WithContext(ctx).Where("source <> ?", model.ScalingSourceHPA).Order("id DESC").Limit(1).Find(&last).Error; {
 	case err != nil:
 		return err
 	case last.ID != 0:
@@ -143,7 +143,7 @@ func (s *Service) operatorStatus(ctx context.Context, since time.Time, out *Oper
 		out.LastReportAt = &at
 	}
 	var rows []model.ScalingExecution
-	if err := s.DB.WithContext(ctx).Select("result", "degrade_state", "created_at", "reported_at").Where("created_at >= ?", since).
+	if err := s.DB.WithContext(ctx).Select("result", "degrade_state", "created_at", "reported_at").Where("created_at >= ? AND source <> ?", since, model.ScalingSourceHPA).
 		Order("id DESC").Limit(maxReportRows).Find(&rows).Error; err != nil {
 		return err
 	}

@@ -374,6 +374,8 @@ type AdmissionDecision struct {
 	Applied bool   `gorm:"not null" json:"applied" column_setting:"true"`
 	Reason  string `gorm:"type:varchar(512)" json:"reason" column_setting:"true"`
 	Version int    `gorm:"not null;default:0" json:"version" column_setting:"true"`
+	// VersionLabel is the decision version as it is read.
+	VersionLabel string `gorm:"type:varchar(24);not null;default:''" json:"version_label" column_setting:"false"`
 	// The requests the answer carries (0 = left alone).
 	CPUMilli    int64 `gorm:"not null;default:0" json:"cpu_milli" column_setting:"true"`
 	MemoryBytes int64 `gorm:"not null;default:0" json:"memory_bytes" column_setting:"true"`

@@ -112,15 +112,12 @@ func TestModuleSyncScalesAWorkloadFromTheModuleConfigAndCreatesNothingInTheClust
 	s.Once(context.Background())
 	assert.EqualValues(t, 5, replicasOf(t, c))
 
-	// a lower maximum scales down to it, within the time window: the two replicas a window may remove by default are used
+	// a lower maximum scales down to it, a step at a time
 	p.mu.Lock()
-	p.modules[0].MaxReplicas = 3
+	p.modules[0].MaxReplicas, p.modules[0].ScaleDownMaxStep = 3, 1
 	p.mu.Unlock()
 	s.Once(context.Background())
-	assert.EqualValues(t, 5, replicasOf(t, c))
-	p.mu.Lock()
-	p.modules[0].ScaleWindowMaxDown = 10
-	p.mu.Unlock()
+	assert.EqualValues(t, 4, replicasOf(t, c))
 	s.Once(context.Background())
 	assert.EqualValues(t, 3, replicasOf(t, c))
 }

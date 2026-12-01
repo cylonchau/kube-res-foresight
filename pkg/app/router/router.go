@@ -249,7 +249,7 @@ func RegisteredRouter(e *gin.Engine) {
 	v1Group.GET("/training-runs/:id/data", forecastHandler.TrainingData)
 	// the clusters operators report from (P12): an operator is for one cluster, named by --cluster and by the access key it uses
 	clusterService := &clustersvc.Service{DAO: rdb.NewClusterDAO(model.DB), Config: rdb.NewSysConfigDAO(model.DB), Modules: rdb.NewModuleDAO(model.DB),
-		Copier: &modulecopy.Copier{Modules: rdb.NewModuleDAO(model.DB), Mappings: rdb.NewMetricMappingDAO(model.DB)}}
+		Copier: &modulecopy.Copier{Modules: rdb.NewModuleDAO(model.DB), Mappings: rdb.NewMetricMappingDAO(model.DB)}, Executions: rdb.NewPredictionDAO(model.DB)}
 	clusterGate := &v1.ClusterGate{Service: clusterService}
 	clusterHandler := &v1.ClusterRouter{Service: clusterService, Datasources: rdb.NewDatasourceDAO(model.DB), Gate: clusterGate}
 	v1Group.GET("/operator/cluster-settings", clusterHandler.OperatorSettings)
@@ -341,7 +341,6 @@ func RegisteredRouter(e *gin.Engine) {
 	v1Group.GET("/recommendation-mode/history", forecastHandler.RecommendationHistory)
 	v1Group.GET("/recommendation-mode/effect", forecastHandler.RecommendationEffect)
 	v1Group.GET("/recommendation-mode/evaluations", forecastHandler.RecommendationEvaluations)
-	v1Group.GET("/recommendation-mode/leaderboard", forecastHandler.RecommendationLeaderboard)
 	v1Group.POST("/recommendation-mode/evaluate", forecastHandler.RecommendationEvaluate)
 	v1Group.GET("/recommendation-mode/runs", forecastHandler.RecommendationRuns)
 

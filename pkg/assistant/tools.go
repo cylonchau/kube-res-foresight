@@ -77,7 +77,7 @@ func parse(args json.RawMessage, into any) error {
 // tools is the set the model may call: the read-only ones, and, for a question asked by a signed-in user, those that make and manage that
 // user's scheduled tasks. A scheduled run has no user, so a task cannot make more tasks.
 func (s *Service) tools(ctx context.Context) []tool {
-	set := append(s.readTools(), s.registryTools()...)
+	set := append(append(s.readTools(), s.registryTools()...), s.moduleTools()...)
 	if _, ok := ownerOf(ctx); ok && s.Tasks != nil {
 		set = append(set, s.taskTools()...)
 	}
@@ -151,7 +151,7 @@ func (s *Service) readTools() []tool {
 			},
 		},
 		{
-			spec: ToolSpec{Name: "list_scaling_actions", Description: "The scaling actions the operator reported, newest first: when, the module and workload, the replicas before and after, what it did (ScaleUp, ScaleDown, None), the result (applied, observed, held, conflict, error), what the replicas followed (decision, cache, fallback, frozen), the state of the module in an outage of the platform, and the reason. Late reports were kept while the platform was away.",
+			spec: ToolSpec{Name: "list_scaling_actions", Description: "The changes of replicas, newest first: those the operator reported and those a HorizontalPodAutoscaler of the cluster made ('by' says which; for an autoscaler there is no followed decision and no outage state). When, the module and workload, the replicas before and after, what was done (ScaleUp, ScaleDown, None), the result (applied, observed, held, conflict, error), what the replicas followed (decision, cache, fallback, frozen), the state of the module in an outage of the platform, and the reason. Late reports were kept while the platform was away.",
 				Parameters: object(map[string]any{"module": moduleProp, "result": map[string]any{"type": "string", "enum": []string{"applied", "observed", "held", "conflict", "error"}, "description": "Only this result."}, "hours": hoursProp, "limit": limitProp})},
 			run: func(ctx context.Context, args json.RawMessage) (toolResult, error) {
 				var a struct {
@@ -181,6 +181,7 @@ func (s *Service) readTools() []tool {
 					Desired int       `json:"desired"`
 					Action  string    `json:"action"`
 					Result  string    `json:"result"`
+					By      string    `json:"by"`
 					Source  string    `json:"followed,omitempty"`
 					State   string    `json:"state,omitempty"`
 					Late    bool      `json:"reported_late,omitempty"`
@@ -190,7 +191,7 @@ func (s *Service) readTools() []tool {
 				for _, e := range rows {
 					late := e.ReportedAt != nil && e.ReportedAt.Sub(e.CreatedAt) > lateAfter
 					out = append(out, row{At: e.CreatedAt, Module: names[e.ModuleID], Target: e.Namespace + "/" + e.TargetKind + "/" + e.TargetName, Current: e.Current, Desired: e.Desired,
-						Action: e.Action, Result: e.Result, Source: e.DecisionSource, State: e.DegradeState, Late: late, Reason: clip(e.Reason, 200)})
+						Action: e.Action, Result: e.Result, By: e.Source, Source: e.DecisionSource, State: e.DegradeState, Late: late, Reason: clip(e.Reason, 200)})
 				}
 				return toolResult{Data: map[string]any{"total": total, "shown": len(out), "actions": out}}, nil
 			},

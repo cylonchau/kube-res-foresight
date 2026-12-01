@@ -11,8 +11,8 @@ import (
 	"time"
 )
 
-// The state file keeps on disk what the operator needs to go on safely after a restart while the platform is away: the list of modules the platform last gave (bounds, pace,
-// time window and fallback), its last decision of each module with the time of that answer, and the changes of the replicas the operator made within the time windows. Without
+// The state file keeps on disk what the operator needs to go on safely after a restart while the platform is away: the list of modules the platform last gave (bounds, pace
+// and fallback), its last decision of each module with the time of that answer, and when the operator last scaled each. Without
 // it a restarted operator starts empty: it holds the replicas until the platform answers, which is safe, but it does not know what it changed a minute ago.
 //
 // Everything restored ages as it would have without the restart: a decision past its time to live is not used, a module list past its own is not either. The file belongs in
@@ -26,10 +26,9 @@ type StateFile struct {
 	last []byte
 }
 
-// paceMemory is what the operator remembers of its own changes of one module.
+// paceMemory is what the operator remembers of its own changes of one module: when it last scaled it, which a cooldown counts from.
 type paceMemory struct {
-	Last   time.Time    `json:"last"`
-	Recent []ScaleEvent `json:"recent"`
+	Last time.Time `json:"last"`
 }
 
 type savedDecision struct {

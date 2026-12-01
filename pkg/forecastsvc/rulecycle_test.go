@@ -81,7 +81,7 @@ func TestEveryCycleKeepsAResultAtEachBasisAndSaysWhichIsAdopted(t *testing.T) {
 	assert.Contains(t, why, "statistics window")
 }
 
-// A result is held against the use of the stretch that followed it: the CPU against what the recommended replicas carry together, the memory against the Limits.
+// A result is held against the use of the stretch that followed it: the CPU against the recommended Requests of the Pods that ran, the memory against the Limits.
 func TestAResultIsHeldAgainstTheUseThatFollowedIt(t *testing.T) {
 	at := time.Date(2026, 3, 4, 10, 0, 0, 0, time.UTC)
 	row := &model.RecommendationResult{ID: 1, ModuleID: 7, ComputedAt: at, Caliber: "P95", Adopted: true, Certain: true,
@@ -91,31 +91,35 @@ func TestAResultIsHeldAgainstTheUseThatFollowedIt(t *testing.T) {
 		CPU: &overprovision.Result{Coverage: 1, Usage: overprovision.Usage{Points: 100, P90: 0.7, P95: 0.8, P99: 0.9, Max: 1.4},
 			Total: &overprovision.Usage{Points: 100, P95: 2, P99: 3}},
 		Memory: &overprovision.Result{Coverage: 1, Usage: overprovision.Usage{Points: 100, P95: 0.5 * (1 << 30), P99: 0.8 * (1 << 30), Max: 1.5 * (1 << 30)}},
+		// the JVM heap and the GPUs are recorded beside them, a statistic a field; they take no part in the verdict
+		JVMHeapRaw: &overprovision.Usage{Points: 100, P90: 1, P95: 2, P99: 3, Max: 4},
+		GPURaw:     &overprovision.Usage{Points: 100, P90: 0.1, P95: 0.2, P99: 0.3, Max: 0.4},
 	}
-	got := evaluate([]*model.RecommendationResult{row, uncertain}, use, 3, at, at.Add(24*time.Hour), at.Add(25*time.Hour))
+	got := evaluate([]*model.RecommendationResult{row, uncertain}, use, 4, at, at.Add(24*time.Hour), at.Add(25*time.Hour))
 	require.Len(t, got, 1, "an uncertain result is not judged")
 	e := got[0]
-	assert.True(t, e.CPUChecked && e.CPUCovered, "four replicas of one core carry the 3 cores of the P99 of all Pods")
+	assert.True(t, e.CPUChecked && e.CPUCovered, "the four Pods that ran, with one core each, carry the 3 cores of the P99 of all of them")
+	assert.True(t, e.JVMMeasured && e.GPUMeasured)
+	assert.Equal(t, []float64{1, 2, 3, 4}, []float64{e.JVMHeapP90, e.JVMHeapP95, e.JVMHeapP99, e.JVMHeapMax})
+	assert.Equal(t, []float64{0.1, 0.2, 0.3, 0.4}, []float64{e.GPUP90, e.GPUP95, e.GPUP99, e.GPUMax})
 	assert.InDelta(t, 0.75, e.CPUUsed, 1e-9)
 	assert.InDelta(t, 0.5, e.CPUSpare, 1e-9)
 	assert.True(t, e.MemoryChecked && e.MemoryCovered, "the most a Pod held stays under the Limits")
 	assert.InDelta(t, 0.75, e.MemoryUsed, 1e-9)
 	assert.InDelta(t, 0.5, e.MemorySpare, 1e-9)
 	assert.True(t, e.Covered)
-	assert.Equal(t, 3, e.ActualReplicas)
+	assert.Equal(t, 4, e.ActualReplicas)
 
-	// two replicas would not have carried it; without a Limit the Requests is the ceiling of the memory
+	// two Pods would not have carried it, whatever number of replicas was recommended beside the Requests; without a Limit the Requests is the ceiling of the memory
 	short := *row
-	short.Replicas, short.MemoryLimitBytes = 2, 0
-	e = evaluate([]*model.RecommendationResult{&short}, use, 3, at, at, at)[0]
+	short.Replicas, short.MemoryLimitBytes = 9, 0
+	e = evaluate([]*model.RecommendationResult{&short}, use, 2, at, at, at)[0]
 	assert.False(t, e.CPUCovered)
 	assert.False(t, e.MemoryCovered)
 	assert.False(t, e.Covered)
 
-	// without recommended replicas one Pod's Requests is held against one Pod's use
-	alone := *row
-	alone.ReplicasSet = false
-	e = evaluate([]*model.RecommendationResult{&alone}, use, 3, at, at, at)[0]
+	// when the replicas that ran are not known, one Pod's Requests is held against one Pod's use
+	e = evaluate([]*model.RecommendationResult{row}, use, 0, at, at, at)[0]
 	assert.InDelta(t, 0.9, e.CPUUsed, 1e-9)
 
 	// too little data: nothing is judged
@@ -150,12 +154,6 @@ func TestTheDueCycleIsEvaluatedOnceAndTheBasesAreRanked(t *testing.T) {
 	made, err = f.svc.EvaluateRecommendations(ctx)
 	require.NoError(t, err)
 	assert.Zero(t, made, "once")
-
-	ranked, err := f.svc.RuleLeaderboard(ctx, f.module.ID, f.svc.now().Add(-30*24*time.Hour))
-	require.NoError(t, err)
-	require.Len(t, ranked, 4)
-	assert.Equal(t, 1, ranked[0].Rank)
-	assert.GreaterOrEqual(t, ranked[0].CoverRate, ranked[3].CoverRate)
 
 	effect, err := f.svc.RuleEffect(ctx, f.svc.now().Add(-30*24*time.Hour))
 	require.NoError(t, err)

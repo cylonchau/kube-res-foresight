@@ -17,7 +17,7 @@ func (dao *PredictionDAO) RecommendationsSince(ctx context.Context, moduleID uin
 // AppliedExecutionsSince are the replica changes the operator made for a module at or after a time, oldest first.
 func (dao *PredictionDAO) AppliedExecutionsSince(ctx context.Context, moduleID uint, since time.Time) ([]*model.ScalingExecution, error) {
 	var list []*model.ScalingExecution
-	err := dao.db.WithContext(ctx).Where("module_id = ? AND result = ? AND created_at >= ?", moduleID, model.ExecApplied, since).
+	err := dao.db.WithContext(ctx).Where("module_id = ? AND result = ? AND created_at >= ? AND source <> ?", moduleID, model.ExecApplied, since, model.ScalingSourceHPA).
 		Order("created_at ASC, id ASC").Limit(5000).Find(&list).Error
 	return list, err
 }

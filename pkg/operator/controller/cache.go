@@ -248,8 +248,7 @@ func (c *CachingDecider) Decide(ctx context.Context, s *Scaler) (*Decision, erro
 		if age < policy.TTL {
 			out := e.decision
 			out.Cached, out.CacheAge = true, age
-			out.Urgent = false                          // "the load is above the forecast now" is not true of a stale answer
-			out.WindowUsedUp, out.WindowUsedDown = 0, 0 // counted when the answer was given; the operator's own memory stands
+			out.Urgent = false // "the load is above the forecast now" is not true of a stale answer
 			until := e.at.Add(policy.TTL)
 			out.ValidUntil = &until
 			out.Source = "cache:" + out.Source

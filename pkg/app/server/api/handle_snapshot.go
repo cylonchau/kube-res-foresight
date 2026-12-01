@@ -27,6 +27,8 @@ type SnapshotRecord struct {
 	// SpanEnd is the version of the next snapshot (0 while this one is the current snapshot): the versions from this one
 	// up to it are the same answer, kept valid every cycle.
 	SpanEnd int `json:"span_end"`
+	// NextLabel is the decision version of that next snapshot ("" while this one is the current snapshot).
+	NextLabel string `json:"next_label,omitempty"`
 	// Executions are the operator's reports for the span (the detail only).
 	Executions []*model.ScalingExecution `json:"executions,omitempty"`
 }
@@ -47,6 +49,11 @@ func (r *ForecastRouter) snapshotRecord(ctx context.Context, rec *model.Recommen
 		return out, err
 	}
 	out.SpanEnd, out.Current = next, next == 0
+	if next != 0 {
+		if out.NextLabel, err = r.Predictions.VersionLabel(ctx, rec.ModuleID, next); err != nil {
+			return out, err
+		}
+	}
 	if out.Outcome, err = r.Predictions.OutcomeOfSpan(ctx, rec.ModuleID, rec.Version, next); err != nil {
 		return out, err
 	}

@@ -49,6 +49,11 @@ func TestEveryModuleOfTheRecommendationModeIsListedAndFound(t *testing.T) {
 		assert.EqualValues(t, waiting.ID, found["list"].([]any)[0].(map[string]any)["module_id"], query)
 	}
 	assert.EqualValues(t, 3, read("?keyword=shop")["total"])
+	chosen := read("?module_id=" + itoa(int(waiting.ID)))
+	require.EqualValues(t, 1, chosen["total"], "the module chosen from the list")
+	assert.EqualValues(t, waiting.ID, chosen["list"].([]any)[0].(map[string]any)["module_id"])
+	assert.EqualValues(t, 1, chosen["counts"].(map[string]any)["waiting"])
+	assert.EqualValues(t, 0, chosen["counts"].(map[string]any)["computed"])
 	only := read("?state=disabled")
 	require.EqualValues(t, 1, only["total"])
 	assert.EqualValues(t, off.ID, only["list"].([]any)[0].(map[string]any)["module_id"])
@@ -86,11 +91,6 @@ func TestTheRecommendationModePagesReadItsOwnRecords(t *testing.T) {
 	evaluations := decodeData(t, performJSON(t, r, http.MethodGet, "/recommendation-mode/evaluations?covered=no", "", nil).Body.Bytes())
 	assert.EqualValues(t, 1, evaluations["total"])
 	assert.Equal(t, "shop-api", evaluations["list"].([]any)[0].(map[string]any)["module"])
-
-	board := decodeData(t, performJSON(t, r, http.MethodGet, "/recommendation-mode/leaderboard", "", nil).Body.Bytes())
-	first := board["list"].([]any)[0].(map[string]any)
-	assert.Equal(t, "P95", first["caliber"], "everything fitted and the least was left unused")
-	assert.EqualValues(t, 1, first["rank"])
 
 	effect := decodeData(t, performJSON(t, r, http.MethodGet, "/recommendation-mode/effect", "", nil).Body.Bytes())
 	row := effect["list"].([]any)[0].(map[string]any)

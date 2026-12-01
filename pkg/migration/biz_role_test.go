@@ -63,7 +63,7 @@ func TestTheBusinessRoleHasThePagesOfTheForecastsAndTheChatAndNothingOfTheSystem
 		{"PUT", "/api/v1/assistant/conversations/4"}, {"DELETE", "/api/v1/assistant/conversations/4"}, {"POST", "/api/v1/assistant/conversations/batch-delete"},
 		{"GET", "/api/v1/assistant/status"}, {"POST", "/api/v1/assistant/skill"}, {"POST", "/api/v1/assistant/mail-me"},
 		{"GET", "/api/v1/recommendation-mode/modules"}, {"GET", "/api/v1/recommendation-mode/runs"}, {"GET", "/api/v1/recommendation-mode/effect"},
-		{"GET", "/api/v1/recommendation-mode/evaluations"}, {"GET", "/api/v1/recommendation-mode/leaderboard"}, {"GET", "/api/v1/recommendation-mode/history"},
+		{"GET", "/api/v1/recommendation-mode/evaluations"}, {"GET", "/api/v1/recommendation-mode/history"},
 		{"GET", "/api/v1/dataset/catalog"}, {"GET", "/api/v1/metric-mappings"}, {"GET", "/api/v1/modules/5/sources"}, {"GET", "/api/v1/modules/5/state"},
 		{"GET", "/api/v1/configs/analysis.rec_p90_target_percent"}, {"GET", "/api/v1/configs/operator.degrade_hold_seconds"},
 	}

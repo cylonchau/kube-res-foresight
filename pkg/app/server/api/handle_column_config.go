@@ -52,7 +52,7 @@ func (h *ColumnConfigRouter) enforceVisibleColumnLimit(ctx context.Context, conf
 
 	checkedCount := 0
 	for _, check := range checks {
-		if check.Checked && !isStructuralColumnKey(check.Key) {
+		if check.Checked && !isStructuralColumnKey(check.Key) && !isStatisticColumnKey(check.Key) {
 			checkedCount++
 		}
 	}
@@ -63,13 +63,19 @@ func (h *ColumnConfigRouter) enforceVisibleColumnLimit(ctx context.Context, conf
 	return nil
 }
 
+// isStatisticColumnKey says a column is one statistic of a record that has many (the P90, P95, P99 and peak of each resource of an evaluation): each stands in a column of its
+// own, so they are read together and take none of the allowance. A user can still hide them (see isStatisticColumn of the console).
+func isStatisticColumnKey(key string) bool {
+	return strings.HasPrefix(strings.ToLower(strings.TrimSpace(key)), "stat_")
+}
+
 func isStructuralColumnKey(key string) bool {
 	switch strings.ToLower(strings.TrimSpace(key)) {
 	case "__selection__", "selection", "expand", "__expand__",
 		"action", "actions", "operate", "operation", "operations", "__action__", "__operation__",
 		"id",
-		// the resource class of a module is part of what a row is: it is always shown (see SYSTEM_COLUMN_KEYS of the console)
-		"module_class":
+		// the resource class of a module and the reason of a degradation or rollback are part of what a row is: always shown (see SYSTEM_COLUMN_KEYS of the console)
+		"module_class", "fallback_trigger":
 		return true
 	default:
 		return false

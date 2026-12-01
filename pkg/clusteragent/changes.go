@@ -95,6 +95,8 @@ type Snapshot struct {
 	Max       *int32 `json:"max,omitempty"`
 	Current   *int32 `json:"current,omitempty"`
 	Target    string `json:"target,omitempty"`
+	// Metrics are what an HPA decides on, each as "name current / target".
+	Metrics []string `json:"metrics,omitempty"`
 }
 
 // Change is one change of one object.

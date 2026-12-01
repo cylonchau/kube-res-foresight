@@ -14,11 +14,11 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 )
 
-// A restart while the platform is away goes on from the state file: the remembered modules and decisions, and what was changed within the time window.
+// A restart while the platform is away goes on from the state file: the remembered modules and decisions, and when the operator last scaled, which the cooldown counts from.
 func TestARestartedOperatorGoesOnFromItsStateFile(t *testing.T) {
 	clock := now
 	p := &fakePlatform{modules: []PlatformModule{apiModule()}, replicas: 7, validUntil: now.Add(time.Hour)}
-	p.modules[0].ScaleWindowSeconds, p.modules[0].ScaleWindowMaxUp = 600, 3
+	p.modules[0].ScaleUpCooldownSeconds = 600
 	srv := httptest.NewServer(p.handler())
 	t.Cleanup(srv.Close)
 	c := fake.NewClientBuilder().WithScheme(testScheme(t)).WithObjects(deployment(4, 4)).Build()
@@ -37,7 +37,7 @@ func TestARestartedOperatorGoesOnFromItsStateFile(t *testing.T) {
 	require.EqualValues(t, 7, replicasOf(t, c))
 	require.FileExists(t, file)
 
-	// someone sets the workload back and the operator restarts while the platform is away: it still knows the decision, and that the window has no room left
+	// someone sets the workload back and the operator restarts while the platform is away: it still knows the decision, and that the cooldown has not passed
 	other := fake.NewClientBuilder().WithScheme(testScheme(t)).WithObjects(deployment(4, 4)).Build()
 	p.mu.Lock()
 	p.down = true
@@ -45,13 +45,13 @@ func TestARestartedOperatorGoesOnFromItsStateFile(t *testing.T) {
 	clock = now.Add(2 * time.Minute)
 	restarted := start(other)
 	restarted.Once(ctx)
-	assert.EqualValues(t, 4, replicasOf(t, other), "three replicas were added two minutes ago: the window is full")
+	assert.EqualValues(t, 4, replicasOf(t, other), "it scaled up two minutes ago: the cooldown of ten holds")
 
 	clock = now.Add(9 * time.Minute)
 	restarted.Once(ctx)
 	assert.EqualValues(t, 4, replicasOf(t, other))
 
-	// past the window and the cache's time to live, the restored decision has aged out like any other
+	// past the cooldown and the cache's time to live, the restored decision has aged out like any other
 	clock = now.Add(11 * time.Minute)
 	restarted.Once(ctx)
 	assert.EqualValues(t, 4, replicasOf(t, other), "the decision is past its time to live: held")

@@ -164,7 +164,7 @@ func TestSeedPlatformPermissionsIncludesTheSplitForecastMenus(t *testing.T) {
 		"forecast_algorithms": "forecast", "forecast_models": "forecast", "forecast_score-records": "forecast", "forecast_ranking": "forecast",
 		"forecast-results_algorithm-runs": "forecast-results", "forecast-actions_admissions": "forecast-actions",
 		"forecast-actions_history": "forecast-actions", "forecast-results_evaluations": "forecast-results",
-		"recommendation-mode_effect": "recommendation-mode", "recommendation-mode_evaluations": "recommendation-mode", "recommendation-mode_leaderboard": "recommendation-mode",
+		"recommendation-mode_effect": "recommendation-mode", "recommendation-mode_evaluations": "recommendation-mode",
 		"recommendation-mode_runs": "recommendation-mode", "node-pool_pools": "node-pool",
 		"forecast-results_leaderboard":     "forecast-results",
 		"forecast-results_effect":          "forecast-results",
@@ -428,7 +428,7 @@ func TestUpgradeCarriesTheGrantsToTheNewMenuTreeOnce(t *testing.T) {
 	}
 	upgrade()
 	assert.ElementsMatch(t, []string{"forecast-actions", "forecast-actions_history", "recommendation-mode", "recommendation-mode_effect", "recommendation-mode_evaluations",
-		"recommendation-mode_leaderboard", "recommendation-mode_runs", "node-pool", "node-pool_pools"}, granted())
+		"recommendation-mode_runs", "node-pool", "node-pool_pools"}, granted())
 	assert.True(t, allowed(t, db, "TREE", "GET", "/api/v1/recommendation-mode/history"), "the history of both ways")
 	assert.True(t, allowed(t, db, "TREE", "GET", "/api/v1/node-pools/recommendations"))
 	assert.False(t, allowed(t, db, "TREE", "POST", "/api/v1/recommendation-mode/evaluate"), "writing is a button of its own")

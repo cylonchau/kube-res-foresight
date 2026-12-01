@@ -171,6 +171,10 @@ func (s *Service) currentReplicas(ctx context.Context, moduleID uint, now time.T
 	if err != nil || len(list) == 0 || now.Sub(list[0].CreatedAt) > executionFreshness {
 		return 0
 	}
+	// an autoscaler's record is of what it moved the workload to
+	if list[0].Source == model.ScalingSourceHPA {
+		return list[0].Desired
+	}
 	return list[0].Current
 }
 

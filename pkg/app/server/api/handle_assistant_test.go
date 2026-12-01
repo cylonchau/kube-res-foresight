@@ -400,7 +400,7 @@ func TestAQuestionIsAnsweredFromWhatAToolReturnsAndTheAnswerShowsWhereItCameFrom
 			assert.NotContains(t, spec.Name, verb, "no tool writes")
 		}
 	}
-	assert.ElementsMatch(t, []string{"get_service_status", "list_modules", "get_module_effect_report", "list_scaling_actions", "list_admissions", "export_status_report", "list_algorithms", "get_module_recommendation", "describe_capabilities", "analyze_resources", "list_module_metrics"}, names)
+	assert.ElementsMatch(t, []string{"get_service_status", "list_modules", "get_module_effect_report", "list_scaling_actions", "list_admissions", "export_status_report", "list_algorithms", "get_module_recommendation", "describe_capabilities", "analyze_resources", "list_module_metrics", "get_module_settings", "get_module_state"}, names)
 }
 
 func TestAToolThatFailsGoesBackToTheModelAsItsAnswerSoItCanCorrectItself(t *testing.T) {

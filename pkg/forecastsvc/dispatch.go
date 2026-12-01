@@ -71,6 +71,7 @@ type DispatchSide struct {
 // DispatchEffective is the newest recommendation of the module: what is in force as a recommendation, and the sources of its fields.
 type DispatchEffective struct {
 	Version        int       `json:"version"`
+	VersionLabel   string    `json:"version_label"`
 	CreatedAt      time.Time `json:"created_at"`
 	ValidUntil     time.Time `json:"valid_until"`
 	Mode           string    `json:"mode"`
@@ -121,7 +122,7 @@ func (s *Service) Dispatch(ctx context.Context, moduleID uint) (*Dispatch, error
 		return nil, err
 	}
 	if newest != nil {
-		out.Effective = &DispatchEffective{Version: newest.Version, CreatedAt: newest.CreatedAt, ValidUntil: newest.ValidUntil, Mode: newest.Mode, Replicas: newest.Replicas,
+		out.Effective = &DispatchEffective{Version: newest.Version, VersionLabel: newest.VersionLabel, CreatedAt: newest.CreatedAt, ValidUntil: newest.ValidUntil, Mode: newest.Mode, Replicas: newest.Replicas,
 			ReplicasSet: newest.ReplicasSet, ReplicasSource: newest.ReplicasSource, CPUMilli: newest.CPUMilli, CPUSource: newest.CPUSource, MemoryBytes: newest.MemoryBytes,
 			MemorySource: newest.MemorySource, RuleDecisionID: newest.RuleDecisionID, Degraded: newest.Degraded}
 		out.Algorithm = algorithmSide(newest)

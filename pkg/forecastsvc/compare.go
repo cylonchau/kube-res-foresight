@@ -194,6 +194,8 @@ type CompareAlgorithm struct {
 type Compare struct {
 	Metric string `json:"metric"`
 	Unit   string `json:"unit"`
+	// Per is what the actual values are: the sum over the Pods of the workload ("total") or one Pod ("pod"). The figures of the recommendation mode are drawn in the same terms.
+	Per string `json:"per,omitempty"`
 	// Actual and ActualReplicas are read from Prometheus through the mappings of the same module (the same namespace and
 	// workload), so the metric and the replica count describe the same group of Pods. ActualReplicas is nil when the module
 	// has no replica source.
@@ -246,6 +248,10 @@ func (s *Service) Compare(ctx context.Context, moduleID uint, o CompareOptions) 
 		return nil, fmt.Errorf("metric must be the key of one of the module's metric sources")
 	}
 	out := &Compare{Metric: o.Metric, Unit: MetricUnit(m.KindOf(o.Metric)), Algorithms: []CompareAlgorithm{}, Statuses: []AlgorithmStatus{}, From: o.From, To: o.To}
+	// a template that cannot be read leaves it unsaid: the actual values then fail with their own reason
+	if mapping, err := s.Mappings.GetByID(ctx, m.MappingID(o.Metric)); err == nil {
+		out.Per = m.Source(o.Metric).PerOf(mapping.Level)
+	}
 
 	out.Timings = map[string]int64{}
 

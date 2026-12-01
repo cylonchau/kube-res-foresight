@@ -29,6 +29,8 @@ var retiredMenuCodes = map[string]bool{
 	"resource-analysis_rules": true,
 	// the history data is one page of both ways of deciding, with the recommendations and execution
 	"forecast-results_history": true, "recommendation-mode_history": true,
+	// the ranking of the bases of the recommendation mode is gone; the effect report says which basis fitted best
+	"recommendation-mode_leaderboard": true,
 }
 
 // retiredButtonCodes are API permissions of removed features; the upgrade deletes them with their grants.

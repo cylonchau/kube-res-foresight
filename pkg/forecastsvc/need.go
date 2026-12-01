@@ -69,11 +69,14 @@ type NeedDetail struct {
 	Algorithm string `json:"algorithm,omitempty"`
 	// Basis says where the figures come from: forecast; none when the module forecasts and no algorithm had a usable forecast (then Needed is 0 everywhere); rule for the
 	// recommendation mode; strategy when a strategy of the module decides; idle when no way of deciding is switched on.
-	Basis    string     `json:"basis"`
-	Replicas NeedField  `json:"replicas"`
-	CPU      NeedField  `json:"cpu_milli"`
-	Memory   NeedField  `json:"memory_bytes"`
-	Total    NeedTotals `json:"total"`
+	Basis string `json:"basis"`
+	// CurrentFrom says where the CPU and memory a Pod asks for now come from: "kubernetes" (the Pod template the operator read), "calculation" (the reading the
+	// recommendation mode made its figures with) or "module" (what the module states; the workload may differ). "" when neither is known.
+	CurrentFrom string     `json:"current_from,omitempty"`
+	Replicas    NeedField  `json:"replicas"`
+	CPU         NeedField  `json:"cpu_milli"`
+	Memory      NeedField  `json:"memory_bytes"`
+	Total       NeedTotals `json:"total"`
 	// RangeNote says how the suggested bounds were found, or why there are none.
 	RangeNote string `json:"range_note,omitempty"`
 	// Parts takes the replica need apart into the load measured now, the load forecast and the margin put on it, which are three different
@@ -223,9 +226,18 @@ func (s *Service) needOf(ctx context.Context, m *model.ForecastModule, bs boundS
 		target = 1
 	}
 	n.Parts = partsOf(plan, live, detail.Algorithm, conservatism, target, current)
-	n.CPU = NeedField{Needed: forecastNeed(free.CPUMilli), Recommended: rec.CPUMilli.Value, Current: m.PodCPURequestMilli,
+	// what a Pod asks for now is what the workload is set to in Kubernetes; what the module states stands in only where that was not read
+	currentCPU, currentMemory := m.PodCPURequestMilli, m.PodMemoryRequestBytes
+	if currentCPU > 0 || currentMemory > 0 {
+		n.CurrentFrom = "module"
+	}
+	if w := s.workloadReplicas(ctx, m, now); w.OK && w.Spec != nil {
+		currentCPU, currentMemory = int64(math.Round(w.Spec.CPURequest*1000)), int64(math.Round(w.Spec.MemoryRequest))
+		n.CurrentFrom = "kubernetes"
+	}
+	n.CPU = NeedField{Needed: forecastNeed(free.CPUMilli), Recommended: rec.CPUMilli.Value, Current: currentCPU,
 		Min: m.MinCPUMilli, Max: m.MaxCPUMilli}
-	n.Memory = NeedField{Needed: forecastNeed(free.MemoryBytes), Recommended: rec.MemoryBytes.Value, Current: m.PodMemoryRequestBytes,
+	n.Memory = NeedField{Needed: forecastNeed(free.MemoryBytes), Recommended: rec.MemoryBytes.Value, Current: currentMemory,
 		Min: m.MinMemoryBytes, Max: m.MaxMemoryBytes}
 	n.Memory.Floored = rec.MemoryBytes.Floored
 	n.CPU.Held, n.CPU.HeldLimit = heldOf(detail.ResourceSpec, "cpu")
@@ -265,13 +277,18 @@ func (s *Service) needOf(ctx context.Context, m *model.ForecastModule, bs boundS
 		n.RangeNote = note
 	}
 
-	n.Total = NeedTotals{
+	n.Total = totalsOf(n)
+	return n
+}
+
+// totalsOf are the figures of all the Pods together: the replicas of each column times the figure of one Pod of it.
+func totalsOf(n *NeedDetail) NeedTotals {
+	return NeedTotals{
 		NeededCPUMilli: n.Replicas.Needed * n.CPU.Needed, RecommendedCPUMilli: n.Replicas.Recommended * n.CPU.Recommended,
 		CurrentCPUMilli:   n.Replicas.Current * n.CPU.Current,
 		NeededMemoryBytes: n.Replicas.Needed * n.Memory.Needed, RecommendedMemoryBytes: n.Replicas.Recommended * n.Memory.Recommended,
 		CurrentMemoryBytes: n.Replicas.Current * n.Memory.Current,
 	}
-	return n
 }
 
 // unboundedReplicas turns a forecast of the CPU the whole workload uses (cores) into the Pods it needs, from the Pod CPU request and the

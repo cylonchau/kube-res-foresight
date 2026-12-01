@@ -63,6 +63,8 @@ type Service struct {
 	// Modules and Copier register the workloads that ask for it (see Register); nil in a service that only reads.
 	Modules *rdb.ModuleDAO
 	Copier  *modulecopy.Copier
+	// Executions keeps the scaling records of the autoscalers of the cluster (see recordHPA); nil keeps none.
+	Executions ScalingRecorder
 }
 
 func (s *Service) now() time.Time {

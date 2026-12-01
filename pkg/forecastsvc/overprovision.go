@@ -548,6 +548,9 @@ type WindowOverprovision struct {
 	Memory        *overprovision.Result `json:"memory"`
 	// GPU is the GPUs one Pod used (nil when the module has no GPU metric).
 	GPU *overprovision.Usage `json:"gpu,omitempty"`
+	// the use as it was measured, sample by sample, of the JVM heap and the GPUs of one Pod: what an actual evaluation records (nil when the module has no such metric)
+	JVMHeapRaw *overprovision.Usage `json:"-"`
+	GPURaw     *overprovision.Usage `json:"-"`
 	// ReplicaPlan is how many replicas the module needs if every Pod keeps the Requests it has (the other way to the same use: the Pod spec stays, the replicas move);
 	// the CPU and memory results are the way where the replicas stay and the Pod spec moves. The replicas it starts from are the ones the cluster has now.
 	ReplicaPlan *overprovision.ReplicaPlan `json:"replica_plan"`
@@ -662,7 +665,19 @@ func (l *opLoader) analyzeWindow(label string, minutes int, p overprovision.Para
 			gpu = &u
 		}
 	}
-	return &WindowOverprovision{Label: label, WindowMinutes: minutes, CPU: cpu, Memory: mem, GPU: gpu, ReplicaPlan: overprovision.PlanReplicas(replicas, p, replicaLimits(l.m), cpu, mem),
+	measured := func(kind string) *overprovision.Usage {
+		use := l.get(kind)
+		if use == nil {
+			return nil
+		}
+		points := sliceFrom(use.pod, from, to)
+		if len(points) == 0 {
+			return nil
+		}
+		u := overprovision.UsageOf(points)
+		return &u
+	}
+	return &WindowOverprovision{Label: label, WindowMinutes: minutes, CPU: cpu, Memory: mem, GPU: gpu, JVMHeapRaw: measured("jvm_heap_used"), GPURaw: measured("gpu"), ReplicaPlan: overprovision.PlanReplicas(replicas, p, replicaLimits(l.m), cpu, mem),
 		LoadProfile: l.loadProfile(from, to, p, cpu, mem)}
 }
 
