@@ -178,7 +178,7 @@ func (r *ForecastRouter) Algorithms(c *gin.Context) {
 			continue
 		case req.Enabled == "true" && !cfg.Enabled, req.Enabled == "false" && cfg.Enabled:
 			continue
-		case keyword != "" && !strings.Contains(strings.ToLower(def.ID+" "+def.Description), keyword):
+		case keyword != "" && !strings.Contains(strings.ToLower(def.ID+" "+def.Description+" "+def.DescriptionEn), keyword):
 			continue
 		}
 		dto := newAlgorithmDTO(def, cfg)

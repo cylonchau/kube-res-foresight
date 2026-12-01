@@ -73,11 +73,13 @@ func SetCustom(spec CustomSpec) error {
 			// the formula is part of the model version: editing it makes a different model
 			ImplVersion: FormulaVersion(spec.Formula),
 			Covariates:  len(f.series) > 0, Custom: true, Formula: spec.Formula.Expr, Recursive: spec.Formula.Recursive,
-			MinSamples:  spec.Formula.MinSamples,
-			Description: spec.Description,
-			Complexity:  "O(h x length of the history), no training",
-			MinHistory:  fmt.Sprintf("%d observations", spec.Formula.MinSamples),
-			Params:      append([]ParamSpec{}, spec.Formula.Params...),
+			MinSamples:   spec.Formula.MinSamples,
+			Description:  spec.Description,
+			Complexity:   "O(h x length of the history), no training",
+			ComplexityZh: "每次预测 O(h × 历史长度)，无需训练",
+			MinHistory:   fmt.Sprintf("%d observations", spec.Formula.MinSamples),
+			MinHistoryZh: fmt.Sprintf("%d 个观测值", spec.Formula.MinSamples),
+			Params:       append([]ParamSpec{}, spec.Formula.Params...),
 		},
 		Build: func(p map[string]any) (Model, error) { return f.With(p) },
 	}
@@ -106,7 +108,8 @@ func SetVariant(spec VariantSpec) error {
 	impl.Definition.ID, impl.Definition.Base, impl.Definition.Baseline = spec.ID, spec.Base, false
 	impl.Definition.Params = append([]ParamSpec{}, base.Params...)
 	if d := strings.TrimSpace(spec.Description); d != "" {
-		impl.Definition.Description = d
+		// somebody's own words: there is no second language of them
+		impl.Definition.Description, impl.Definition.DescriptionEn = d, ""
 	}
 	customMu.Lock()
 	customs[spec.ID] = impl
