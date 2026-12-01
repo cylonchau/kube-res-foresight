@@ -1,13 +1,34 @@
-<h2 id="pages">The "Recommendation mode" page</h2>
-<p>The first-level menu "Recommendation mode" is one page: a row for each module whose decision mode is the recommendation mode, calculated or not, found by module name (the namespace and the workload name match too) and by calculation state. How it calculates is described under <a href="strategies.html#recommend">Decision modes and strategies</a>; the pictures come from a demo with made-up data.</p>
-<table><thead><tr><th>Column</th><th>What it shows</th></tr></thead><tbody>
-<tr><td>Calculation state</td><td>How the newest calculation went: <strong>computed</strong>, <strong>uncertain</strong> (too little or incomplete data) or <strong>failed</strong>; with nothing to report, <strong>waiting for the first calculation</strong> or <strong>module disabled</strong>. Anything but computed has its reason beside it. The number of modules in each state stands above the table.</td></tr>
-<tr><td>Basis · window</td><td>The basis and the statistics window the module has now.</td></tr>
-<tr><td>Recommendation</td><td>The replicas (and how many ran then), CPU and memory of the newest cycle at the adopted basis.</td></tr>
-<tr><td>Last calculation</td><td>When the newest cycle ran.</td></tr>
-<tr><td>Runs</td><td>The earlier cycles of the module: start, duration, state and reason.</td></tr>
+<h2 id="pages">The four pages of the recommendation mode</h2>
+<p>"Recommendation mode" and "Forecast mode" are separate menus, each reading and counting its own data. How a result is worked out is in <a href="strategies.html#recommend">Decision modes and strategies</a>; the pictures come from a demo environment with simulated data.</p>
+<table><thead><tr><th>Page</th><th>What it shows</th></tr></thead><tbody>
+<tr><td>Recommendation effect report</td><td>A row per module: the newest recommendation at the chosen basis (now → recommended), the cycles of the period, how many actual evaluations were covered, and the basis that ranks first. A module that changed to another way of deciding but calculated or was evaluated in the period stays, marked "Left the mode".</td></tr>
+<tr><td>Recommendation evaluations</td><td>Each record holds the recommendation of one basis of one cycle against the use that followed it.</td></tr>
+<tr><td>Recommendation leaderboard</td><td>P90, P95, P99 and MAX ranked by the actual evaluations, of one module or of all together.</td></tr>
+<tr><td>Recommendation task runs</td><td>A row per module of the mode: calculation status and reason, basis and window, newest result; the results of the four bases and the run records, and "Calculate" for now.</td></tr>
 </tbody></table>
-<div data-screenshot="rm-modules">The recommendation mode page: a row for each module of the mode with its calculation state, the reason, the basis and window, and the newest recommendation.</div>
+<h2 id="effect">Recommendation effect report</h2>
+<div data-screenshot="rm-effect">Recommendation effect report: the newest recommendation of each module and what the actual evaluations covered.</div>
+<h2 id="evaluations">Actual recommendation evaluations</h2>
+<p>Once <code>recommendation.evaluation_hours</code> (1 by default) have passed since a result, the platform holds it against the use Prometheus has of that stretch. One cycle per module and stretch is evaluated, at its four bases; stretches without a record are filled in from the newest back. A stretch with data for less than half of it, or that cannot be read, gives no record and is read again at a later run. Only certain results are evaluated. "Evaluate now" on the page checks what is due at once.</p>
+<table><thead><tr><th>Checked</th><th>Counts as fitted when</th><th>Spare</th></tr></thead><tbody>
+<tr><td>CPU</td><td>Recommended replicas x recommended Requests is not below the P99 of the use of all Pods; without recommended replicas, one Pod is compared.</td><td>The share of the offer the usual use (P95) did not need.</td></tr>
+<tr><td>Memory</td><td>The largest use of one Pod is within the recommended Limits (the Requests when there are none).</td><td>The share of the recommended Requests the P95 did not need.</td></tr>
+</tbody></table>
+<div data-screenshot="rm-evaluations">Recommendation evaluations: verdict, recommendation, the use that followed and how much of it was taken.</div>
+<h2 id="leaderboard">Recommendation leaderboard</h2>
+<p>Bases are ranked by coverage; at equal coverage the one with less spare comes first. The ranking is for reading: it never changes a module's basis.</p>
+<div data-screenshot="rm-leaderboard">Recommendation leaderboard: coverage and spare of the four bases.</div>
+<h2 id="runs">Recommendation task runs</h2>
+<table><thead><tr><th>Column</th><th>Content</th></tr></thead><tbody>
+<tr><td>Calculation status</td><td>The newest calculation: <strong>computed</strong>, <strong>uncertain</strong> (too little data or incomplete reading) or <strong>failed</strong>; without a result, <strong>waiting for the first calculation</strong> or <strong>module disabled</strong>. Anything but computed says why. Counts per status stand above the table.</td></tr>
+<tr><td>Basis · window</td><td>The basis and statistics window set on the module now.</td></tr>
+<tr><td>Recommendation</td><td>Replicas (and the number running), CPU and memory of the newest cycle at the basis in use.</td></tr>
+<tr><td>Last calculated</td><td>The time of the newest cycle.</td></tr>
+<tr><td>Operate</td><td>"Results" lists the newest values and resource class at the four bases; "Runs" the start, duration, status and reason of each cycle; "Calculate" runs one now.</td></tr>
+</tbody></table>
+<div data-screenshot="rm-runs">Recommendation task runs: a row per module of the mode.</div>
+<div data-screenshot="rm-results">Results: Requests, Limits, replicas and resource class worked out at P90, P95, P99 and MAX in one cycle.</div>
+<p>How the recommendations of a module changed over time is shown on the <a href="recommendations.html#history">History data</a> page.</p>
 <h2 id="results">What each cycle stores</h2>
 <p>Each run of the background task <code>forecast.rule</code> (every 10 minutes by default) stores four results per module in recommendation mode, one each for P90, P95, P99 and MAX, and one run record. The basis the module chose is marked as adopted.</p>
 <table><thead><tr><th>Field</th><th>Meaning</th></tr></thead><tbody>
@@ -16,7 +37,7 @@
 <tr><td>CPU: current Requests, recommended Requests, recommended Limits, use at the percentile</td><td>Of one Pod. MAX takes the largest of the three needs and leaves the use empty.</td></tr>
 <tr><td>Memory: current Requests, recommended Requests, recommended Limits, use at the percentile</td><td>Of one Pod.</td></tr>
 <tr><td>Current replicas, recommended replicas</td><td>The recommendation is already within the module's minimum and maximum.</td></tr>
-<tr><td>Resource class</td><td>CPU- or memory-intensive: the class of the module, the same evaluation every page shows (see <a href="node-pools.html#class">Resource class</a>).</td></tr>
+<tr><td>Resource class</td><td>CPU-intensive, memory-intensive, GPU-intensive or balanced, evaluated at the basis of this result (see <a href="node-pools.html#class">Resource class</a>).</td></tr>
 <tr><td>Certain, why not, formula</td><td>Uncertain with too little or incomplete data.</td></tr>
 </tbody></table>
 <h2 id="priority">Which value wins</h2>
@@ -54,4 +75,4 @@
 <tr><td>Recovering</td><td>The platform answers again.</td><td>May scale up; scaling down waits for 2 answers in a row and 5 stable minutes.</td></tr>
 </tbody></table>
 <p>Every action in every state keeps to the module's <a href="scaling.html#protection">scaling protection</a>: cooldown, step, time window limits and least change.</p>
-<p>Cycle results and run records are kept for <code>recommendation.history_days</code> days (14 by default). Decisions use the newest results; the page shows the newest one and the record of each run.</p>
+<p>Cycle results and run records are kept <code>recommendation.history_days</code> days (14 by default), actual evaluation records 180 days. Decisions use the newest result. After a module changes to another way of deciding, the results and evaluations still within those periods stay readable.</p>

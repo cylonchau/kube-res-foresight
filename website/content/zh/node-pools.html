@@ -1,34 +1,40 @@
 <h2 id="what">节点池是什么</h2>
-<p>节点池是一组 Kubernetes 节点，分 <strong>CPU 密集型</strong>和<strong>内存密集型</strong>两类，用节点标签说明是哪些节点。平台按模块的资源类型推荐一个同类节点池，和 CPU、内存、副本数的推荐一起展示；要不要真的把工作负载调过去，由模块的运行模式决定（见<a href="module-settings.html#run-mode">运行模式</a>）。</p>
-<div data-screenshot="nodepool-list">节点池管理：每个节点池的类型、Node Selector、节点标签和状态。这里是演示用的节点池；“未分类”的两个是还没选类型的旧节点池，处于禁用状态。</div>
+<p>节点池是一组 Kubernetes 节点，分 <strong>CPU 密集型</strong>、<strong>内存密集型</strong>、<strong>GPU 密集型</strong>和<strong>均衡型</strong>四类，用节点标签说明是哪些节点。平台按模块的资源类型推荐一个同类节点池，和 CPU、内存、副本数的推荐一起展示；要不要真的把工作负载调过去，由模块的运行模式决定（见<a href="module-settings.html#run-mode">运行模式</a>）。</p>
+<div data-screenshot="nodepool-list">节点池配置与推荐：每个节点池的类型、Node Selector、节点标签和启用状态。图片取自模拟数据的演示环境。</div>
 <h2 id="config">怎么配置</h2>
-<p>一级菜单“节点池管理”，新增或编辑一个节点池：</p>
+<p>菜单“节点池管理 &gt; 节点池配置与推荐”，新增或编辑一个节点池：</p>
 <table><thead><tr><th>配置项</th><th>含义</th><th>怎么配</th></tr></thead><tbody>
 <tr><td>节点池名称</td><td>不能重复。</td><td>写出用途，例如 <code>highmem</code>。</td></tr>
-<tr><td>节点池类型</td><td>CPU 密集型或内存密集型。节点池只接收同类的模块。</td><td>按这组节点适合哪类负载选。</td></tr>
+<tr><td>节点池类型</td><td>CPU 密集型、内存密集型、GPU 密集型或均衡型。节点池只接收同类的模块。</td><td>按这组节点适合哪类负载选。</td></tr>
 <tr><td>Node Selector</td><td>调到这个节点池时写到 Pod 上的标签，至少一个。</td><td>和节点上的标签一致，例如 <code>pool = highmem</code>。</td></tr>
 <tr><td>节点标签</td><td>这个节点池里的节点带有的标签，平台用它在 Operator 上报的节点里找出本池节点。</td><td>例如 <code>node-type = highmem</code>；不填时按 Node Selector 查找。</td></tr>
 <tr><td>启用 / 禁用</td><td>只推荐启用的节点池。</td><td>新增时默认启用。</td></tr>
 </tbody></table>
 <div data-screenshot="nodepool-form">编辑节点池：名称、类型、Node Selector、节点标签和启用状态。</div>
-<p>从旧版本升级时，原来的通用型和 GPU 型节点池显示为“未分类”并被禁用，选择类型后才能启用。平台数据库要先执行 <code>--migration</code>。</p>
+<p>从旧版本升级时执行一次 <code>--migration</code>：通用型节点池归为均衡型，GPU 型节点池归为 GPU 密集型。原来是禁用状态的节点池保持禁用，需要的话手动启用。</p>
 <h2 id="class">资源类型</h2>
-<p>每个模块只有一个资源类型评估，模块列表、资源大盘、模块资源分析、推荐记录和节点池推荐显示的都是它：</p>
-<ol>
-<li>模块里指定了资源类型时，用指定的值。</li>
-<li>没有指定时，取模块最近一次计算里<strong>单个 Pod 实际用量的 P95</strong>：内存（GiB）÷ CPU（核）达到系统参数 <code>analysis.node_memory_heavy_gib_per_core</code>（默认 4）为内存密集型，低于它是 CPU 密集型。</li>
-<li>还没有这样的计算结果时（例如新建或禁用的模块）显示“未评估”，也不推荐节点池。</li>
-</ol>
-<p>例如单个 Pod 的 P95 是 1.222 核、1.91 GiB，每核 1.6 GiB，是 CPU 密集型；0.5 核、4 GiB 是每核 8 GiB，是内存密集型。评估依据的是实际用量，不是 Pod 申请的 Requests。</p>
+<p>资源类型比较单个 Pod 的两样需求：<strong>每核 CPU 对应多少内存</strong>（GiB / 核）。它不单看 CPU 或内存的数值大小，也不看现在配置的 Requests。需求按所选的口径取：</p>
+<table><thead><tr><th>口径</th><th>单个 Pod 的 CPU、内存取什么</th></tr></thead><tbody>
+<tr><td>P90、P95、P99</td><td>实际用量在该百分位上的值。</td></tr>
+<tr><td>MAX</td><td>三个百分位各自除以它的目标占比（默认 80%、85%、110%），CPU、内存分别取要求最大的一个。</td></tr>
+</tbody></table>
+<table><thead><tr><th>资源类型</th><th>条件（默认值）</th><th>系统参数</th></tr></thead><tbody>
+<tr><td>CPU 密集型</td><td>每核内存低于 2 GiB</td><td><code>analysis.class_cpu_below_gib_per_core</code></td></tr>
+<tr><td>内存密集型</td><td>每核内存达到 6 GiB</td><td><code>analysis.class_memory_from_gib_per_core</code></td></tr>
+<tr><td>均衡型</td><td>两者之间</td><td>—</td></tr>
+<tr><td>GPU 密集型</td><td>单个 Pod 实际使用的 GPU 达到 0.5 张（模块绑定了 GPU 指标时），或模块配置了 GPU 下限、默认 GPU。优先于上面三种。</td><td><code>analysis.class_gpu_from_percent</code>（默认 50）</td></tr>
+</tbody></table>
+<p>例如单个 Pod 在所选口径上用 2.4 核、6 GiB，每核 2.5 GiB，在 2 和 6 之间，是均衡型；0.5 核、4 GiB 每核 8 GiB，是内存密集型；3 核、4 GiB 每核 1.33 GiB，是 CPU 密集型。两条分界线是系统参数，可以按集群的节点规格调整。</p>
+<h3 id="basis">口径在哪里选</h3>
+<ul><li><strong>模块：</strong>编辑页“资源类型计算口径”（MAX、P90、P95、P99，默认 MAX）。模块列表、节点池推荐和推荐记录按它计算；推荐模式的模块和推荐计算共用这一个口径。</li><li><strong>资源大盘：</strong>列表上方的下拉框可以让所有模块统一按某个口径看，默认按各模块自己的口径。</li><li><strong>模块资源分析：</strong>切换“计算口径”时，“资源类型与节点池”一行跟着变。</li></ul>
+<p>模块里指定了资源类型时，用指定的值，实测数字仍写在旁边供对照。还没有实际用量的计算结果时（例如新建、禁用或没有绑定指标的模块）显示“未评估”，也不推荐节点池。</p>
 <h2 id="recommend">怎么推荐</h2>
-<p>在模块里启用“节点池推荐”。每次生成推荐时：</p>
-<ol>
-<li>确定模块的资源类型。</li>
-<li>只看这一类型的启用节点池。</li>
-<li>模块所在集群上报了节点标签时，在上报的节点里数每个节点池有几个节点（带齐它的节点标签），一个也没有的节点池不推荐。</li>
-<li>节点数最多的胜出，相同时按名称顺序。集群没有上报节点标签时（没有 Operator 或版本较旧）不按节点过滤，按名称顺序取第一个。</li>
-</ol>
-<p>例如内存密集型模块有两个可选节点池：<code>highmem</code> 在本集群有 3 个节点，另一个只有 1 个，推荐 <code>highmem</code>。推荐不出时写明原因：资源类型未评估、没有启用的同类节点池、集群里没有节点带这类节点池的标签，或 Pod 申请了 GPU（节点池只分 CPU、内存两类，这样的工作负载留在原处）。</p>
+<p>节点池推荐只看模块的资源用量，和模块用哪种决策方式无关。</p>
+<ol><li>按模块的口径确定资源类型。</li><li>只看这一类型的启用节点池。</li><li>模块所在集群上报了节点标签时，在上报的节点里数每个节点池有几个节点（带齐它的节点标签），一个也没有的节点池不推荐。</li><li>节点数最多的胜出，相同时按名称顺序。集群没有上报节点标签时（没有 Operator 或版本较旧）不按节点过滤，按名称顺序取第一个。</li></ol>
+<p>推荐不出时写明原因：资源类型未评估、没有启用的同类节点池，或集群里没有节点带这类节点池的标签。</p>
+<h2 id="modules">各模块的节点池推荐</h2>
+<p>节点池页面右上角的“模块推荐情况”列出每个模块现在的决策方式、资源类型、口径和推荐节点池，推荐不出的写原因。模块没有启用“节点池推荐”时标出“推荐已关闭”：池子只在这里看得到，不进入它的推荐，也不会执行。</p>
+<div data-screenshot="nodepool-modules">模块推荐情况：每个模块的决策方式、资源类型、计算口径和推荐节点池。</div>
 <div data-screenshot="rec-list">资源推荐：CPU、内存、副本数旁边是推荐的节点池；决策说明里写出为什么是它。</div>
 <h2 id="apply">推荐了会怎么样</h2>
 <table><thead><tr><th>运行模式</th><th>节点池</th></tr></thead><tbody>

@@ -109,7 +109,7 @@
 <h2 id="strategies">决策方式与策略</h2>
 <p>预测模式、推荐模式，以及时间周期、指标触发、固定副本数三种策略，一次只启用一种，每种只显示自己的参数，见<a href="strategies.html">决策方式与策略</a>。</p>
 <h2 id="node-pool">资源类型与节点池推荐</h2>
-<p><strong>资源类型</strong>可选自动识别、CPU 密集型、内存密集型。自动识别按单个 Pod 实际用量的 P95 评估，每核内存（GiB）达到系统参数 <code>analysis.node_memory_heavy_gib_per_core</code>（默认 4）为内存密集型；编辑页写出当前评估和依据。模块列表、资源大盘和节点池推荐显示的是同一个结果，见<a href="node-pools.html#class">资源类型</a>。</p>
+<p><strong>资源类型</strong>可选自动识别、CPU 密集型、内存密集型、GPU 密集型、均衡型。自动识别按“<strong>资源类型计算口径</strong>”（MAX、P90、P95、P99）比较单个 Pod 的每核内存和 GPU 用量，规则与分界线见<a href="node-pools.html#class">资源类型</a>；编辑页写出当前评估和依据。模块列表、资源大盘和节点池推荐用的是同一套计算。</p>
 <p><strong>节点池推荐</strong>启用后，推荐给出一个与资源类型相同的节点池，节点池在“节点池管理”里配置，见<a href="node-pools.html#recommend">节点池怎么推荐</a>。</p>
 <div data-screenshot="form-nodepool">资源类型与节点池推荐：下面一行按当前运行模式说明会不会真的调到推荐的池子。</div>
 <h2 id="example">示例：一个 12 副本的 Deployment</h2>

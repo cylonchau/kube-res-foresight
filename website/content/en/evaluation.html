@@ -8,8 +8,22 @@
 <p>Inspect training and run details for window, version, parameters, duration, and reasons. Recheck performance after configuration changes.</p>
 <h2 id="actuals">Wait for actuals and keep evaluating</h2>
 <p>Future target times do not yet have actual observations; missing evaluations are not zero error. Continue reviewing resource behavior and outcomes as inputs and workload patterns change.</p>
+<h2 id="forecast-pages">The pages of the forecast mode</h2>
+<p>The menu "Forecast mode" holds the forecast effect report, the actual evaluations, the algorithm leaderboard and the algorithm run status. After a module changes to another way of deciding, the forecasts, evaluations and ranks it already has stay readable; an algorithm that no longer runs is marked "Not running" on the leaderboard, and its curves are in <a href="recommendations.html#history">History data</a>.</p>
+<h3 id="algorithm-runs">Algorithm run status and "skipped"</h3>
+<p>A row per algorithm: how often it succeeded, was skipped or failed, and the common reasons. "Skipped" means no new forecast was made that time, and the reason says which kind:</p>
+<table><thead><tr><th>Reason</th><th>What to do</th></tr></thead><tbody>
+<tr><td>The stored history is stale: when the newest sample is from, how long ago, and the error the last cycle had reading the metric</td><td>Check that the data source answers and the metric query still returns data. The next cycle goes on by itself once data returns.</td></tr>
+<tr><td>No stored samples</td><td>Check the metrics bound to the module and their query templates.</td></tr>
+<tr><td>The history is shorter than the algorithm needs</td><td>Wait for data, or lower the window parameters of the algorithm.</td></tr>
+<tr><td>The module is not in the forecast mode</td><td>Algorithms run for modules of the forecast mode only; the reason names what decides the module.</td></tr>
+</tbody></table>
+<div data-screenshot="fm-algorithm-runs">Algorithm run status: the counts and how often each reason came up.</div>
+<h3 id="score-now">Score now</h3>
+<p>"Score now" on "Forecast management &gt; Current ranking" scores the module's algorithms on the newest actuals. When nothing can be scored it says why: the module is not in the forecast mode, no algorithm of the platform is enabled, or, algorithm by algorithm, what is missing (no new data, too little history).</p>
+<div data-screenshot="fm-leaderboard">Algorithm leaderboard: after a module changed its way of deciding, its earlier ranks are still there, marked "Not running".</div>
 <h2 id="effect-report">Read a module effect report</h2>
-<p>Select a module and time window in forecasting results to review resource error, peak underestimation, scale-up timeliness, excess and missing capacity, reversals, degradation reasons, and algorithm adoption. Insufficient or unmeasurable data is identified rather than treated as zero error.</p>
+<p>Select a module and time window in "Forecast mode &gt; Forecast effect report" to review resource error, peak underestimation, scale-up timeliness, excess and missing capacity, reversals, degradation reasons, and algorithm adoption. Insufficient or unmeasurable data is identified rather than treated as zero error.</p>
 <h2 id="capacity">Actual Pod-hours and capacity SLO</h2>
 <p>The execution and capacity section compares observed Ready replicas with replicas required by measured load. It reports actual, needed, excess, and missing Pod-hours and minutes of insufficient capacity. Data gaps are excluded from compared time.</p>
 <p>Capacity SLO is time without a capacity shortfall divided by compared time. Its default target is 99%, configured with <code>forecast.slo_capacity_target_percent</code>. It is not a latency or error-rate SLO; excess Pod-hours are not proven monetary savings. Values require at least 12 compared moments covering at least half the requested window.</p>
