@@ -63,6 +63,11 @@ helm install kube-res-foresight-operator deploy/helm/kube-res-foresight-operator
   --set platform.credentialSecret.name=kube-res-foresight-platform
 kubectl -n kube-res-foresight rollout status deployment/kube-res-foresight-operator</code></pre>
 <p>Operator 默认两个副本并启用 leader election，不需要安装 CRD。平台模块是工作负载与伸缩规则的配置入口；确认没有 HPA/KEDA 同时控制目标后，再开启系统自动模式开关和模块自动模式。新 Pod 资源准入另行配置 Kyverno，不由此 Chart 安装：策略、安装步骤、请求与响应示例和集群里的核对命令见仓库的 <code>deploy/kyverno/README.md</code>。</p>
+<h2 id="new-cluster">接入新集群</h2>
+<p>一个集群一个 Operator，一条凭据只代表一个集群。顺序：</p>
+<ol><li>在“数据源 &gt; 集群”登记集群，名字只用小写字母、数字和 <code>-</code>，例如 <code>prod-east</code>。</li><li>在“系统管理 &gt; 集群接入凭据”新增凭据：用途选“扩缩容控制器”（权限 <code>Operator Decisions (read, report)</code>），<strong>所属集群</strong>选刚登记的集群；也可以先不选，之后在集群页绑定。Secret Key 只显示一次，立即保存。</li><li>在新集群里建 Secret，键名固定为 <code>credential</code>，值是 <code>&lt;Access Key&gt;:&lt;Secret Key&gt;</code>：<pre><code>kubectl create namespace kube-res-foresight-system
+kubectl -n kube-res-foresight-system create secret generic kube-res-foresight-platform   --from-literal=credential='&lt;Access Key&gt;:&lt;Secret Key&gt;'</code></pre></li><li>部署 Operator 时加 <code>--cluster=&lt;集群名&gt;</code>（集群页会按集群名生成启动参数），再看集群页是否显示“已连接”。</li></ol>
+<p>没有绑定到集群的凭据只能用于默认集群。Operator 日志里出现“the credential is not bound to this cluster”，就是用了没有绑定的凭据（或绑到了别的集群）：到凭据页给它选所属集群。删除凭据是真正删除，同一个名字可以再建。Kyverno 的凭据同样一条一个集群，用途选“准入策略（Kyverno）”。</p>
 <h2 id="helm-monitoring">Prometheus 与 Grafana</h2>
 <p>集群已有 Prometheus Operator CRD 时，可开启指标发现、告警规则和 Grafana 看板 ConfigMap。以下 <code>release=prom</code> 仅为选择标签示例，需与实际 Prometheus 的 selector 一致；Grafana 需配置读取看板 ConfigMap 的 sidecar。</p>
 <pre data-language="Bash"><code>helm upgrade kube-res-foresight deploy/helm/kube-res-foresight \

@@ -6,14 +6,16 @@ import "time"
 // model since they're sensitive); AccessKey/AccessSecret are only ever
 // populated transiently right after creation/rotation.
 type SecretKeyDTO struct {
-	ID            int64      `json:"id"`
-	CreatedAt     time.Time  `json:"created_at"`
-	UpdatedAt     time.Time  `json:"updated_at"`
-	Name          string     `json:"name"`
-	KeyType       string     `json:"key_type"`
-	MaskedValue   string     `json:"masked_value"`
-	Status        bool       `json:"status"`
-	Remark        string     `json:"remark"`
+	ID          int64     `json:"id"`
+	CreatedAt   time.Time `json:"created_at"`
+	UpdatedAt   time.Time `json:"updated_at"`
+	Name        string    `json:"name"`
+	KeyType     string    `json:"key_type"`
+	MaskedValue string    `json:"masked_value"`
+	Status      bool      `json:"status"`
+	Remark      string    `json:"remark"`
+	// Cluster is the cluster the key is bound to; empty = not bound (the default cluster only).
+	Cluster       string     `json:"cluster"`
 	AccessKey     string     `json:"access_key,omitempty"`
 	AccessSecret  string     `json:"access_secret,omitempty"`
 	ServerEnabled bool       `json:"server_enabled"`
@@ -29,6 +31,8 @@ type SecretKeyCreateReq struct {
 	ExpiresAt     *time.Time `json:"expires_at"`
 	Status        *bool      `json:"status"`
 	Remark        string     `json:"remark"`
+	// Cluster is the registered cluster an operator or Kyverno that uses this key acts for; empty leaves the key unbound (the default cluster only).
+	Cluster string `json:"cluster"`
 }
 
 type SecretKeyUpdateReq struct {
@@ -41,6 +45,8 @@ type SecretKeyUpdateReq struct {
 	RotateSecret   bool       `json:"rotate_secret"`
 	Status         *bool      `json:"status"`
 	Remark         *string    `json:"remark"`
+	// Cluster binds the key to a registered cluster; an empty string unbinds it. Nil leaves it as it is.
+	Cluster *string `json:"cluster"`
 }
 
 type SecretKeyListReq struct {

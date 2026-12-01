@@ -27,12 +27,23 @@ func secretKeyDTO(k *model.SecretKey) *apis.SecretKeyDTO {
 		MaskedValue:   k.MaskedValue,
 		Status:        k.Status,
 		Remark:        k.Remark,
+		Cluster:       k.Cluster,
 		AccessKey:     k.AccessKey,
 		AccessSecret:  k.AccessSecret,
 		ServerEnabled: k.ServerEnabled,
 		PermissionIDs: k.PermissionIDs,
 		ExpiresAt:     k.ExpiresAt,
 	}
+}
+
+// keyError answers a failure of creating or changing a key: a request the platform refuses (a name in use, a cluster that is not registered) is the caller's 400, said in words.
+func keyError(c *gin.Context, err error) {
+	var refused rdb.RequestError
+	if errors.As(err, &refused) {
+		query.BadRequest(c, err)
+		return
+	}
+	query.HandleDBError(c, err)
 }
 
 func secretKeyDTOs(rows []model.SecretKey) []*apis.SecretKeyDTO {
@@ -98,7 +109,7 @@ func (r *SecretKeyRouter) Create(c *gin.Context) {
 	}
 	row, err := r.DAO.Create(c.Request.Context(), req)
 	if err != nil {
-		query.HandleDBError(c, err)
+		keyError(c, err)
 		return
 	}
 	query.SuccessResponse(c, nil, secretKeyDTO(row))
@@ -117,7 +128,7 @@ func (r *SecretKeyRouter) Update(c *gin.Context) {
 	}
 	row, err := r.DAO.Update(c.Request.Context(), id.ID, req)
 	if err != nil {
-		query.HandleDBError(c, err)
+		keyError(c, err)
 		return
 	}
 	query.SuccessResponse(c, nil, secretKeyDTO(row))
