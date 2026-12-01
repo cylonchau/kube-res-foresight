@@ -5,7 +5,7 @@
 <div data-screenshot="module-params">The "Parameters" window: the value in force of every parameter by group, with its source (this module, a system setting or not set) and its meaning; read only.</div>
 <p>Most calculation coefficients take 0 to mean "follow the system setting" (System management &gt; System settings &gt; Resource analysis and recommendation). Change the system setting to move everything; set a coefficient in a module only when that module needs different treatment.</p>
 <h2 id="quick-start">The order of one configuration</h2>
-<ol><li><strong>Workload and metrics.</strong> Fill in the namespace, kind and name; pick CPU, memory and other metric templates under "Algorithm metrics" and Requests, Limits and other display-only metrics under "Monitoring display metrics". Templates come from the data sources and metric templates of <a href="metrics.html">Metrics and data quality</a>.</li><li><strong>Mode.</strong> Start with Observe only or Show only, check that the resource dashboard can be trusted, and only then consider Admission or Auto.</li><li><strong>Calculation.</strong> Most modules keep the defaults; change a coefficient when there is a definite margin to keep.</li><li><strong>Scaling protection.</strong> At least the least and most replicas; set the time window limits, steps and cooldowns for the size of the workload.</li><li><strong>Strategies.</strong> Add periods, metric triggers or fixed replicas when needed.</li><li><strong>Back on the resource dashboard</strong>, confirm in the basis that every figure uses the coefficient you set.</li></ol>
+<ol><li><strong>Workload and metrics.</strong> Fill in the namespace, kind and name; pick CPU, memory and other metric templates under "Algorithm metrics" and Requests, Limits and other display-only metrics under "Monitoring display metrics". Templates come from the data sources and metric templates of <a href="metrics.html">Metrics and data quality</a>.</li><li><strong>Mode.</strong> Start with Observe only or Show only, check that the resource dashboard can be trusted, and only then consider Admission or Auto.</li><li><strong>Calculation.</strong> Most modules keep the defaults; change a coefficient when there is a definite margin to keep.</li><li><strong>Scaling protection.</strong> At least the least and most replicas; set the steps and cooldowns for the size of the workload.</li><li><strong>Strategies.</strong> Add periods, metric triggers or fixed replicas when needed.</li><li><strong>Back on the resource dashboard</strong>, confirm in the basis that every figure uses the coefficient you set.</li></ol>
 <h2 id="base">Base settings</h2>
 <table><thead><tr><th>Setting</th><th>Meaning</th><th>How to set it</th></tr></thead><tbody>
 <tr><td>Name, namespace, kind, workload</td><td>Which workload the module manages. Namespace, kind and name together are unique.</td><td>Kinds: Deployment, StatefulSet, DaemonSet.</td></tr>
@@ -54,10 +54,7 @@
 <h2 id="bounds">Scaling protection and fallback</h2>
 <table><thead><tr><th>Setting</th><th>Meaning</th><th>Default and how to set it</th></tr></thead><tbody>
 <tr><td>Least and most replicas</td><td>The only bounds of the replicas; whatever a source gives ends between them.</td><td>Set at least the most; 0 leaves that side unlimited.</td></tr>
-<tr><td>Time window (s)</td><td>The stretch the limits are counted over, sliding.</td><td>600 by default, 60 to 86400.</td></tr>
-<tr><td>Added and removed per window at most</td><td>The replicas all actions of one direction may move together within a window.</td><td>10 added and 2 removed by default. Raise them for large modules.</td></tr>
-<tr><td>Least change</td><td>A change of fewer replicas is not made, except back into the bounds.</td><td>1 by default; not above the steps or the window limits.</td></tr>
-<tr><td>Scale-up and scale-down step</td><td>The replicas one action moves at most.</td><td>0 sets no separate limit; the window still holds.</td></tr>
+<tr><td>Scale-up and scale-down step</td><td>The replicas one action moves at most.</td><td>0 is no limit; what is held back follows in later actions.</td></tr>
 <tr><td>Scale-up and scale-down cooldown (s)</td><td>The wait since the last scaling action.</td><td>0 is none. 300 s for scaling down is a common start.</td></tr>
 <tr><td>Least and most CPU and memory</td><td>The recommended Requests does not cross them.</td><td>From the node sizes and the floor of the business.</td></tr>
 <tr><td>Recommendation TTL (900 s), least algorithm score</td><td>How long a recommendation is valid; an algorithm scoring below the least is not used.</td><td>A TTL that is too short lets a recommendation expire before the next calculation.</td></tr>
@@ -66,16 +63,18 @@
 </tbody></table>
 <p>How the limits apply in turn is under <a href="scaling.html#protection">Admission and scaling</a>.</p>
 <div data-screenshot="form-bounds">Replica bounds: the least and most replicas, and what the setting comes to.</div>
-<div data-screenshot="form-pace">Scaling protection: steps, cooldowns, time window limits and the least change. What they do together and the order the limits apply to the replicas are in the "?" beside the title; the "?" beside each field explains that field.</div>
+<div data-screenshot="form-pace">Scaling protection: the steps and the cooldowns. What they do together and the order the limits apply to the replicas are in the "?" beside the title; the "?" beside each field explains that field.</div>
 <h2 id="state">Running state, degradation and the basis of a decision</h2>
 <p>The "Running state" of the module list is the first of these that holds, in this order:</p>
 <table><thead><tr><th>State</th><th>When</th></tr></thead><tbody>
 <tr><td>Disabled</td><td>The module is disabled: nothing is collected, calculated or applied.</td></tr>
 <tr><td>Observing</td><td>The run mode is Observe only: history is collected and no recommendation is made.</td></tr>
 <tr><td>Calculation failing</td><td>The newest cycles failed in a row; the status window says how many and the latest error.</td></tr>
-<tr><td>Waiting for the first calculation</td><td>The module is on and has no recommendation yet.</td></tr>
+<tr><td>Waiting for the first calculation</td><td>The module is on and has no recommendation yet, or the recommendation mode waits for the calculation after a change.</td></tr>
 <tr><td>Expired</td><td>The newest recommendation is past its validity; the operator and admission no longer use it.</td></tr>
-<tr><td>Degraded</td><td>The newest recommendation could not take a figure from the way that decides, and used a safe one (fallback default, the workload's own value, the OOM floor or the last result). The figures stand beside the state.</td></tr>
+<tr><td>Degraded</td><td>The newest recommendation could not take a figure from the way that decides, and used a safe one (fallback default, the workload's own value, the OOM floor or the last result). The figures stand beside the state. In the recommendation mode only when there has been no calculation for over 30 minutes or no usage at all.</td></tr>
+<tr><td>Shown only: not enough data</td><td>The recommendation mode has too little data yet: the result is shown and not acted on; not a degradation.</td></tr>
+<tr><td>Operator away</td><td>A module in auto mode whose operator has not asked the platform for over 5 minutes: decisions are made and nothing carries them out.</td></tr>
 <tr><td>No decision mode</td><td>No way of deciding is switched on.</td></tr>
 <tr><td>Normal</td><td>The newest recommendation is valid, every figure came from the way that decides, and no recent cycle failed.</td></tr>
 </tbody></table>
@@ -97,7 +96,10 @@
 </tbody></table>
 <div data-screenshot="module-report">Status window (recommendation mode, normal): the fields and formulas of the basis, how the target stands to the current replicas, the scaling protection and the resource class.</div>
 <div data-screenshot="module-report-degraded">Status window (degraded): the reason, trigger condition and value in use of every degraded figure, since when, and what ends it.</div>
-<p>Common reasons: a metric with no history or stale data, too little history, an algorithm that failed or timed out, no eligible algorithm, no metric used for forecasting, a score below the least, no usable or certain result of the recommendation mode, and the observation after data returns. The window states each trigger condition with its figures (for example the validity a prediction is past).</p>
+<p>Common reasons: a metric with no history or stale data, too little history, an algorithm that failed or timed out, no eligible algorithm, no metric used for forecasting, a score below the least, a recommendation mode without a calculation for over 30 minutes or without usage data, and the observation after data returns. The window states each trigger condition with its figures (for example the validity a prediction is past).</p>
+<h2 id="assistant">Ask the assistant on the module pages</h2>
+<p>The module list, the module form, the running detail and the parameters window each have an "Assistant" button (shown when the assistant is on and the role has the <code>assistant:chat</code> permission). It opens the conversation at the side of the page with the window and the module, and offers questions to click: what a parameter means, how to set it, whether the module runs well, and which settings cause a problem. The configured language model answers from read-only data: for every parameter of the module its value in force, where it comes from (the module or a system default) and what it does; and the running state of the module with the reasons and trigger conditions of a degradation. It does not see changes in the form that are not saved yet.</p>
+<div data-screenshot="module-assistant">The assistant opened beside the running detail: it carries the module and offers questions to click.</div>
 <h2 id="run-mode">Run mode</h2>
 <table><thead><tr><th>Mode</th><th>Resource advice</th><th>Requests / Limits and node pool</th><th>Replicas</th></tr></thead><tbody>
 <tr><td>Observe only</td><td>None</td><td>Not changed</td><td>Not changed</td></tr>

@@ -1,23 +1,21 @@
-<h2 id="pages">The four pages of the recommendation mode</h2>
+<h2 id="pages">The three pages of the recommendation mode</h2>
 <p>"Recommendation mode" and "Forecast mode" are separate menus, each reading and counting its own data. How a result is worked out is in <a href="strategies.html#recommend">Decision modes and strategies</a>; the pictures come from a demo environment with simulated data.</p>
 <table><thead><tr><th>Page</th><th>What it shows</th></tr></thead><tbody>
 <tr><td>Recommendation effect report</td><td>A row per module: the newest recommendation at the chosen basis (now → recommended), the cycles of the period, how many actual evaluations were covered, and the basis that ranks first. A module that changed to another way of deciding but calculated or was evaluated in the period stays, marked "Left the mode".</td></tr>
-<tr><td>Recommendation evaluations</td><td>Each record holds the recommendation of one basis of one cycle against the use that followed it.</td></tr>
-<tr><td>Recommendation leaderboard</td><td>P90, P95, P99 and MAX ranked by the actual evaluations, of one module or of all together.</td></tr>
-<tr><td>Recommendation task runs</td><td>A row per module of the mode: calculation status and reason, basis and window, newest result; the results of the four bases and the run records, and "Calculate" for now.</td></tr>
+<tr><td>Recommendation evaluations</td><td>Each record holds the recommendation of one basis of one cycle against the use that followed it, every statistic in a column of its own.</td></tr>
+<tr><td>Recommendation task runs</td><td>A row per module of the mode, with a searchable list to pick one: calculation status and reason, basis and window, newest result; the results of the four bases and the run records, and "Calculate" for now.</td></tr>
 </tbody></table>
 <h2 id="effect">Recommendation effect report</h2>
 <div data-screenshot="rm-effect">Recommendation effect report: the newest recommendation of each module and what the actual evaluations covered.</div>
 <h2 id="evaluations">Actual recommendation evaluations</h2>
 <p>Once <code>recommendation.evaluation_hours</code> (1 by default) have passed since a result, the platform holds it against the use Prometheus has of that stretch. One cycle per module and stretch is evaluated, at its four bases; stretches without a record are filled in from the newest back. A stretch with data for less than half of it, or that cannot be read, gives no record and is read again at a later run. Only certain results are evaluated. "Evaluate now" on the page checks what is due at once.</p>
 <table><thead><tr><th>Checked</th><th>Counts as fitted when</th><th>Spare</th></tr></thead><tbody>
-<tr><td>CPU</td><td>Recommended replicas x recommended Requests is not below the P99 of the use of all Pods; without recommended replicas, one Pod is compared.</td><td>The share of the offer the usual use (P95) did not need.</td></tr>
+<tr><td>CPU</td><td>Recommended CPU x the replicas that ran is not below the P99 of the use of all Pods; one Pod is compared when the replicas are not known.</td><td>The share of the offer the usual use (P95) did not need.</td></tr>
 <tr><td>Memory</td><td>The largest use of one Pod is within the recommended Limits (the Requests when there are none).</td><td>The share of the recommended Requests the P95 did not need.</td></tr>
 </tbody></table>
+<p>Every statistic has a column of its own: the recommended CPU, memory and memory limit; the P90, P95, P99 and peak of the actual use of one Pod for CPU, memory, JVM heap and GPU (JVM heap and GPU only for modules that bind those metrics); the share used; the recommended replicas and those that ran. These columns are shown by default, take none of the column allowance and can each be hidden.</p>
+<p>The basis <strong>MAX</strong> and the <strong>peak</strong> differ: MAX is the largest of the needs worked out at P90, P95 and P99, the peak is the largest sample of the actual use over the stretch. The recommended replicas are the other way to cover a difference, worked out with the Pod as it ran, so the CPU check does not multiply them with the recommended CPU.</p>
 <div data-screenshot="rm-evaluations">Recommendation evaluations: verdict, recommendation, the use that followed and how much of it was taken.</div>
-<h2 id="leaderboard">Recommendation leaderboard</h2>
-<p>Bases are ranked by coverage; at equal coverage the one with less spare comes first. The ranking is for reading: it never changes a module's basis.</p>
-<div data-screenshot="rm-leaderboard">Recommendation leaderboard: coverage and spare of the four bases.</div>
 <h2 id="runs">Recommendation task runs</h2>
 <table><thead><tr><th>Column</th><th>Content</th></tr></thead><tbody>
 <tr><td>Calculation status</td><td>The newest calculation: <strong>computed</strong>, <strong>uncertain</strong> (too little data or incomplete reading) or <strong>failed</strong>; without a result, <strong>waiting for the first calculation</strong> or <strong>module disabled</strong>. Anything but computed says why. Counts per status stand above the table.</td></tr>
@@ -46,16 +44,19 @@
 <li><strong>Bounds of the module</strong>: replicas stay within the minimum and maximum; Requests outside the CPU and memory bounds are not sent.</li>
 <li><strong>OOM protection</strong>: after an OOM kill the memory is not below the safety floor.</li>
 <li><strong>The newest result of the adopted basis</strong>: only when it is certain, confirmed within 30 minutes, and of the basis and window the module has now.</li>
-<li><strong>An uncertain result</strong> is shown, marked "shown only"; the operator and admission do not act on it.</li>
-<li><strong>No usable result</strong>: CPU, memory and replicas stay as they are; the fallback defaults do not stand in.</li>
+<li><strong>A result with too little data</strong> is shown, marked "Shown only"; the operator and admission do not act on it, and it is not a degradation.</li>
+<li><strong>A changed basis or window, or no first calculation yet</strong>: the module waits and the workload stays as it is; not a degradation.</li>
+<li><strong>No result for over 30 minutes, or no usage at all from the metrics</strong>: degraded. CPU, memory and replicas stay as they are and the fallback defaults do not stand in; the memory floor after an OOM kill still holds.</li>
 </ol>
+<p>The two figures of the formula are two ways to the same end: the recommended replicas are worked out with the Requests the Pods have, the recommended Requests with the replicas that run. In "Show only" both are listed to choose from; in auto mode, where the platform changes both the replicas and the Pod, it takes one: when the replicas change, the Requests stay this time (memory raised by the OOM floor is still applied).</p>
 <h2 id="controller">What the operator gets from the platform</h2>
 <p>The operator calculates no resources; it carries out the platform's decision.</p>
 <table><thead><tr><th>Field</th><th>Use</th></tr></thead><tbody>
 <tr><td><code>replicas</code>, <code>valid_until</code></td><td>The target and how long it holds.</td></tr>
 <tr><td><code>calculation.caliber</code>, <code>calculation.cycle_at</code></td><td>The basis and the cycle a recommendation-mode decision comes from.</td></tr>
 <tr><td><code>min_replicas</code>, <code>max_replicas</code></td><td>The bounds of the module now.</td></tr>
-<tr><td><code>window_used_up</code>, <code>window_used_down</code>, <code>last_scaled_at</code></td><td>What the platform counted within the time window from the execution records, and the latest action, so the limits hold after a restart.</td></tr>
+<tr><td><code>last_scaled_at</code></td><td>The latest action the platform knows from the execution records, so a cooldown holds after the operator restarts.</td></tr>
+<tr><td><code>hold</code></td><td>Why the platform asks to leave the replicas as they are (shown only, keeps the original, outside the bounds, and so on); the operator does so without using the fallback and without recording a degradation.</td></tr>
 <tr><td><code>pod_spec</code></td><td>In auto mode, the Requests, Limits and node pool labels to write on the Pod template.</td></tr>
 </tbody></table>
 <h2 id="invalidation">When a cache stops counting</h2>
@@ -64,9 +65,10 @@
 <tr><td>A recommendation of the platform</td><td>After the module's recommendation lifetime (900 s by default).</td></tr>
 <tr><td>A decision the operator remembers</td><td>10 minutes after the platform's last answer (<code>operator.decision_cache_ttl_seconds</code>). Dropped at once when the platform answers that there is none.</td></tr>
 <tr><td>The module settings the operator remembers</td><td>1 hour after they were last read (<code>operator.module_cache_ttl_seconds</code>).</td></tr>
-<tr><td>The operator's state file</td><td><code>--state-file</code> keeps module settings, decisions and the actions of the window across a container restart; what is read back ages from its original time.</td></tr>
+<tr><td>The operator's state file</td><td><code>--state-file</code> keeps module settings, decisions and the time of the last action across a container restart; what is read back ages from its original time.</td></tr>
 </tbody></table>
 <h2 id="degrade">Degrading</h2>
+<p>On the side of the platform a module of the recommendation mode is degraded in two cases only: no calculation for over 30 minutes (data source out of reach, the task not running, and so on), or no usage at all from the metrics. A module in auto mode whose operator has not asked the platform for over 5 minutes reads "Operator away": decisions are made and nothing carries them out. Below is what the operator does when the platform is out of reach.</p>
 <table><thead><tr><th>State</th><th>When</th><th>Replicas</th></tr></thead><tbody>
 <tr><td>Normal</td><td>The platform answers.</td><td>Follow the decision.</td></tr>
 <tr><td>Cached</td><td>The platform is away and the remembered decision still counts.</td><td>Only up, never urgent, no change of the Pod template.</td></tr>
@@ -74,5 +76,5 @@
 <tr><td>Degraded</td><td>Still away after the hold.</td><td>Only up, toward the fallback replicas, at least 5 minutes apart.</td></tr>
 <tr><td>Recovering</td><td>The platform answers again.</td><td>May scale up; scaling down waits for 2 answers in a row and 5 stable minutes.</td></tr>
 </tbody></table>
-<p>Every action in every state keeps to the module's <a href="scaling.html#protection">scaling protection</a>: cooldown, step, time window limits and least change.</p>
+<p>Every action in every state keeps to the module's <a href="scaling.html#protection">scaling protection</a>: the cooldown and the step.</p>
 <p>Cycle results and run records are kept <code>recommendation.history_days</code> days (14 by default), actual evaluation records 180 days. Decisions use the newest result. After a module changes to another way of deciding, the results and evaluations still within those periods stay readable.</p>
