@@ -78,6 +78,7 @@ func newClusterRig(t *testing.T) *clusterRig {
 	r.GET("/operator/inventory-targets", ih.Targets)
 	r.POST("/operator/inventory", ih.Ingest)
 	r.GET("/inventory/nodes", ih.Nodes)
+	r.GET("/admission/recommendations", rt.Admission)
 	return &clusterRig{r: r, db: db, svc: svc}
 }
 

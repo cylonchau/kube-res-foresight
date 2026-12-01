@@ -1,5 +1,8 @@
 # kube-res-foresight admission policy for Kyverno: a workload may only be deployed when a platform module manages it.
 #
+# OPTIONAL and strict: it REFUSES deployments. It is not part of the resource admission (kube-res-foresight-requests.yaml), which leaves
+# a workload without a module exactly as it is. Apply this one only to namespaces where every workload is meant to have a module.
+#
 # Applied to the namespaces listed under `namespaces` (the demo uses forecast-test). A Deployment, StatefulSet or DaemonSet
 # CREATE is asked about at the platform (GET /api/v1/admission/recommendations, the same call the resources policy makes):
 #   - managed = false  no module of the platform has this namespace, kind and name   -> REFUSED, kubectl prints the message below

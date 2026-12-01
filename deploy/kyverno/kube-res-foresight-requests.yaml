@@ -1,27 +1,44 @@
-# kube-res-foresight admission policy for Kyverno (tested on Kyverno 1.19.1, Docker Desktop kubeadm cluster).
+# kube-res-foresight admission policy for Kyverno (Kyverno 1.19.x).
 #
-# For a Pod created by a workload that a platform module manages (module mode admission or auto), sets the container
-# requests (CPU, memory, GPU) to what the platform recommends and, when the module manages them (limit_cpu_ratio,
-# limit_memory_ratio), the limits too. It never touches replicas: those belong to the operator.
+# For a new Pod of a workload that a platform module manages (module mode admission or auto), sets the requests (CPU, memory, GPU) and,
+# when the module manages them (limit_cpu_ratio, limit_memory_ratio), the limits of ONE container, and the Node Selector of the node
+# pool the module is recommended. It never touches replicas: those belong to the operator.
 #
-# It does NOT fail when:
-#   - no module manages the workload       the platform answers 200 "apply: false" and nothing is patched;
-#   - the module is in observe / recommend mode, in bypass, or its recommendation expired -> same answer;
-#   - the platform is unreachable or the credential is wrong -> the apiCall default below is {"apply": false};
-#   - Kyverno itself fails -> failurePolicy Ignore, the Pod is admitted unchanged.
+# Which container: the one the module names (module field "container"), else the only container of the Pod. A Pod with several
+# containers whose module names none is left as it is: a sidecar never receives the module's figures.
+#
+# Which workload: the platform matches a module by cluster, namespace, kind and name. A Pod of a Deployment is told by its ReplicaSet
+# owner and the pod-template-hash label; a ReplicaSet without that label (made by hand or by another controller) is not matched.
+#
+# The Pod is created as it was declared, with no error, when:
+#   - no module of this cluster manages the workload        200 {"managed": false, "apply": false}
+#   - the module is disabled, or in observe / recommend mode, or no decision mode is on, or the recommendation expired
+#                                                           200 {"apply": false, "reason": "..."}
+#   - the platform is unreachable or refuses the credential  the apiCall default below, {"apply": false}
+#   - Kyverno itself fails                                   failurePolicy Ignore
 #
 # Needs (see deploy/testbed/kyverno-credential.yaml for the Secret and the RBAC that lets Kyverno read only that Secret):
 #   - the system setting forecast.allow_admission_mode = true on the platform;
 #   - a developer credential holding "Admission Recommendations (read)" in Secret kyverno/kube-res-foresight-admission,
-#     key "credential" = "<access key>:<access secret>".
+#     key "credential" = "<access key>:<access secret>";
+#   - for a cluster other than the default one: bind that credential to the cluster on the platform's clusters page.
 # Replace PLATFORM_URL below with the address of the platform as seen from the Kyverno pods.
+#
+# The question (one per Pod):
+#   GET PLATFORM_URL/api/v1/admission/recommendations?namespace=shop&kind=Deployment&workload=shop-api
+#       &containers=app~500m~1Gi~1~2Gi,proxy~100m~128Mi~~        name~cpu request~memory request~cpu limit~memory limit
+#       &revision=7c9d8f6b5d&request_uid=<AdmissionReview uid>&operation=CREATE
+#   Authorization: kube-res-foresight-AK <access key>:<access secret>
+# The answer (field "data"):
+#   {"managed": true, "apply": true, "module": "shop-api", "container": "app", "reason": "applied V20261201-007",
+#    "resources": {"cpu_milli": 650, "memory_bytes": 1342177280}, "limits": {"memory_bytes": 2013265920},
+#    "node_pool": "general", "node_selector": {"pool": "general"}, "version": 7, "valid_until": "2026-12-01T10:45:00Z"}
 #
 # The platform keeps an admission record for the first Pod of each revision (a deployment or an update: the pod-template-hash of a
 # Deployment, the controller revision of a StatefulSet or DaemonSet, sent as `revision`). The further Pods of a revision, which scaling
 # or a replaced Pod creates, are answered the same but never recorded: they are not admissions of a deployment or an update.
 #
 # Only NEW Pods are changed: a running Pod keeps its values until its workload rolls (kubectl rollout restart).
-# The platform matches the module by namespace, kind and name; the Deployment name is the ReplicaSet name without its hash.
 apiVersion: kyverno.io/v1
 kind: ClusterPolicy
 metadata:
@@ -29,7 +46,10 @@ metadata:
   annotations:
     policies.kyverno.io/title: kube-res-foresight recommended requests and limits
     policies.kyverno.io/description: >-
-      Sets container requests (and managed limits) from kube-res-foresight recommendations of admission/auto modules.
+      Sets the requests (and managed limits) of one container, and the node pool selector, from kube-res-foresight recommendations of
+      admission/auto modules. Workloads without a module are not changed.
+    # the rule reads the owner of a Pod, so it is written for Pods only
+    pod-policies.kyverno.io/autogen-controllers: none
 spec:
   failurePolicy: Ignore
   webhookTimeoutSeconds: 5
@@ -50,6 +70,9 @@ spec:
           - key: "{{ request.object.metadata.ownerReferences[0].kind || '' }}"
             operator: AnyIn
             value: ["ReplicaSet", "StatefulSet", "DaemonSet"]
+          - key: "{{ request.object.metadata.ownerReferences[0].kind == 'ReplicaSet' && !(request.object.metadata.labels.\"pod-template-hash\") }}"
+            operator: Equals
+            value: false
       context:
         - name: ownerKind
           variable:
@@ -57,14 +80,18 @@ spec:
         - name: workloadKind
           variable:
             jmesPath: "ownerKind == 'ReplicaSet' && 'Deployment' || ownerKind"
-        - name: workload
-          variable:
-            jmesPath: >-
-              ownerKind == 'ReplicaSet' && regex_replace_all('-[a-z0-9]{5,10}$', request.object.metadata.ownerReferences[0].name, '') || request.object.metadata.ownerReferences[0].name
         - name: revision
           variable:
             jmesPath: >-
               request.object.metadata.labels."pod-template-hash" || request.object.metadata.labels."controller-revision-hash" || ''
+        - name: workload
+          variable:
+            jmesPath: >-
+              ownerKind == 'ReplicaSet' && regex_replace_all(join('', ['-', revision, '$']), request.object.metadata.ownerReferences[0].name, '') || request.object.metadata.ownerReferences[0].name
+        - name: containers
+          variable:
+            jmesPath: >-
+              join(',', request.object.spec.containers[].join('~', [name, resources.requests.cpu || '', resources.requests.memory || '', resources.limits.cpu || '', resources.limits.memory || '']))
         - name: credential
           apiCall:
             urlPath: /api/v1/namespaces/kyverno/secrets/kube-res-foresight-admission
@@ -75,7 +102,7 @@ spec:
             method: GET
             service:
               url: >-
-                PLATFORM_URL/api/v1/admission/recommendations?namespace={{request.namespace}}&kind={{workloadKind}}&workload={{workload}}&container={{request.object.spec.containers[0].name}}&revision={{revision}}&request_uid={{request.uid}}&operation={{request.operation}}
+                PLATFORM_URL/api/v1/admission/recommendations?namespace={{request.namespace}}&kind={{workloadKind}}&workload={{workload}}&containers={{containers}}&revision={{revision}}&request_uid={{request.uid}}&operation={{request.operation}}
               headers:
                 - key: Authorization
                   value: "kube-res-foresight-AK {{ credential }}"
@@ -88,6 +115,9 @@ spec:
             preconditions:
               all:
                 - key: "{{ recommendation.apply || false }}"
+                  operator: Equals
+                  value: true
+                - key: "{{ element.name == (recommendation.container || '') }}"
                   operator: Equals
                   value: true
                 - key: "{{ recommendation.resources.cpu_milli || `0` }}"
@@ -106,6 +136,9 @@ spec:
                 - key: "{{ recommendation.apply || false }}"
                   operator: Equals
                   value: true
+                - key: "{{ element.name == (recommendation.container || '') }}"
+                  operator: Equals
+                  value: true
                 - key: "{{ recommendation.resources.memory_bytes || `0` }}"
                   operator: GreaterThan
                   value: 0
@@ -120,6 +153,9 @@ spec:
             preconditions:
               all:
                 - key: "{{ recommendation.apply || false }}"
+                  operator: Equals
+                  value: true
+                - key: "{{ element.name == (recommendation.container || '') }}"
                   operator: Equals
                   value: true
                 - key: "{{ recommendation.limits.cpu_milli || `0` }}"
@@ -138,6 +174,9 @@ spec:
                 - key: "{{ recommendation.apply || false }}"
                   operator: Equals
                   value: true
+                - key: "{{ element.name == (recommendation.container || '') }}"
+                  operator: Equals
+                  value: true
                 - key: "{{ recommendation.limits.memory_bytes || `0` }}"
                   operator: GreaterThan
                   value: 0
@@ -154,6 +193,9 @@ spec:
                 - key: "{{ recommendation.apply || false }}"
                   operator: Equals
                   value: true
+                - key: "{{ element.name == (recommendation.container || '') }}"
+                  operator: Equals
+                  value: true
                 - key: "{{ recommendation.resources.gpu || `0` }}"
                   operator: GreaterThan
                   value: 0
@@ -166,3 +208,16 @@ spec:
                         nvidia.com/gpu: "{{ recommendation.resources.gpu }}"
                       limits:
                         nvidia.com/gpu: "{{ recommendation.resources.gpu }}"
+          # the node pool of the module: its selector is added to the Pod's own (once, for the first container)
+          - list: request.object.spec.containers[:1]
+            preconditions:
+              all:
+                - key: "{{ recommendation.apply || false }}"
+                  operator: Equals
+                  value: true
+                - key: "{{ length(keys(recommendation.node_selector || `{}`)) }}"
+                  operator: GreaterThan
+                  value: 0
+            patchStrategicMerge:
+              spec:
+                nodeSelector: "{{ recommendation.node_selector }}"

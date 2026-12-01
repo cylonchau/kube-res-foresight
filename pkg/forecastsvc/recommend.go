@@ -956,7 +956,9 @@ func (s *Service) decide(ctx context.Context, moduleID uint, failed map[string]s
 		}
 	}
 	detail.Policy = map[string]any{"headroom_ratio": m.HeadroomRatio, "pod_capacity_rps": m.PodCapacityRPS, "ttl_seconds": m.TTLSeconds,
-		"timezone": m.Timezone, "min_score": m.MinScore}
+		"timezone": m.Timezone, "min_score": m.MinScore,
+		// the figures the time window of a result and the conditions of a degradation are said with
+		"horizon_minutes": m.HorizonMinutes, "lookback_hours": m.LookbackHours, "min_seasons": minSeasons, "rule_max_age_minutes": int(RuleMaxAge.Minutes())}
 
 	row := &model.Recommendation{
 		ModuleID: m.ID, Mode: m.Mode, ValidUntil: rec.ValidUntil,
@@ -977,6 +979,10 @@ func (s *Service) decide(ctx context.Context, moduleID uint, failed map[string]s
 	row.DecisionMode = detail.DecisionMode
 	if ruleWhy != "" {
 		row.Advisory, row.AdvisoryKind, row.AdvisoryReason = true, ruleStatus.Kind, clip(ruleWhy, 400)
+	}
+	// with no way of deciding on, the module is only shown: neither admission nor the operator changes its workload, not even towards the defaults
+	if detail.DecisionMode == model.DecisionModeNone {
+		row.Advisory, row.AdvisoryKind, row.AdvisoryReason = true, model.AdvisoryNoMode, NoModeReason
 	}
 	if np := detail.NodePool; np != nil && np.Pool != nil {
 		row.NodePoolID, row.NodePool = np.Pool.PoolID, np.Pool.Name

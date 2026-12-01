@@ -2,6 +2,7 @@ package controller
 
 import (
 	"context"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -89,4 +90,25 @@ func TestAdjustingAPodSpecMovesTheNodeSelectorAndKeepsARequestBelowItsLimit(t *t
 	}
 	assert.Contains(t, joined, leftAlone)
 	assert.Contains(t, joined, "-gpu")
+}
+
+// The figures are of one container: the one the module names, else the only one. A sidecar keeps what it declares, and a Pod of
+// several containers with none named is not changed.
+func TestPodSpecIsWrittenToOneContainerOnly(t *testing.T) {
+	two := func() corev1.PodSpec {
+		return corev1.PodSpec{Containers: []corev1.Container{{Name: "app"}, {Name: "proxy"}}}
+	}
+	spec := two()
+	changed := adjustPodSpec(&spec, &PodSpecChange{Container: "app", CPUMilli: 500})
+	require.Len(t, changed, 1)
+	assert.Equal(t, "500m", spec.Containers[0].Resources.Requests.Cpu().String())
+	assert.True(t, spec.Containers[1].Resources.Requests.Cpu().IsZero(), "the sidecar is left as it is")
+
+	for _, name := range []string{"", "gone"} {
+		spec = two()
+		changed = adjustPodSpec(&spec, &PodSpecChange{Container: name, CPUMilli: 500, NodeSelector: map[string]string{"pool": "mem"}})
+		assert.True(t, spec.Containers[0].Resources.Requests.Cpu().IsZero() && spec.Containers[1].Resources.Requests.Cpu().IsZero(), name)
+		assert.Equal(t, "mem", spec.NodeSelector["pool"], "the node pool is of the Pod, not of a container")
+		assert.True(t, strings.HasSuffix(changed[0], leftAlone), changed[0])
+	}
 }

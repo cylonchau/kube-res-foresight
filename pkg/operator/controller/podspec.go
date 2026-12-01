@@ -15,9 +15,26 @@ import (
 // leftAlone is the note of a Request that was not written because it would be above the Limit the container keeps.
 const leftAlone = "left as it is"
 
-// adjustPodSpec writes what the platform asked for on a Pod template: the CPU and memory Requests (and the Limits the module manages) of every container, and the Node Selector of the
-// recommended node pool. It returns what it changed, in words; nothing when the template already is as asked. A Request that would be above the Limit the container keeps is left
-// alone (the API server would refuse the workload), and says so.
+// targetContainer is the one container of a template the Requests and Limits are for: the one asked for by name, else the only one. A recommendation is worked out for one
+// container, so it is never written to every container of a Pod. The second value says why there is none.
+func targetContainer(spec *corev1.PodSpec, name string) (int, string) {
+	if name != "" {
+		for i := range spec.Containers {
+			if spec.Containers[i].Name == name {
+				return i, ""
+			}
+		}
+		return -1, fmt.Sprintf("the template has no container %q, which the module names: %s", name, leftAlone)
+	}
+	if len(spec.Containers) == 1 {
+		return 0, ""
+	}
+	return -1, fmt.Sprintf("the template has %d containers and the module names none: %s", len(spec.Containers), leftAlone)
+}
+
+// adjustPodSpec writes what the platform asked for on a Pod template: the CPU and memory Requests (and the Limits the module manages) of the one container they are for (see
+// targetContainer), and the Node Selector of the recommended node pool. It returns what it changed, in words; nothing when the template already is as asked. A Request that would
+// be above the Limit the container keeps is left alone (the API server would refuse the workload), and says so.
 func adjustPodSpec(spec *corev1.PodSpec, want *PodSpecChange) []string {
 	var changed []string
 	set := func(list corev1.ResourceList, name corev1.ResourceName, q resource.Quantity) (corev1.ResourceList, bool) {
@@ -37,7 +54,15 @@ func adjustPodSpec(spec *corev1.PodSpec, want *PodSpecChange) []string {
 		milli   bool
 	}
 	wishes := []wish{{corev1.ResourceCPU, want.CPUMilli, want.LimitCPUMilli, true}, {corev1.ResourceMemory, want.MemoryBytes, want.LimitMemoryBytes, false}}
-	for i := range spec.Containers {
+	targets := []int{}
+	if want.CPUMilli > 0 || want.MemoryBytes > 0 {
+		if i, why := targetContainer(spec, want.Container); why == "" {
+			targets = append(targets, i)
+		} else {
+			changed = append(changed, why)
+		}
+	}
+	for _, i := range targets {
 		c := &spec.Containers[i]
 		var did []string
 		for _, w := range wishes {
