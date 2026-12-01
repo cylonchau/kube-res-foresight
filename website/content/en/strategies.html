@@ -33,7 +33,7 @@
 </tbody></table>
 <p>The percentiles come from the module's <strong>statistics window</strong>: the last 1, 7, 15 or 30 days, or the system parameter "Recommendation Analysis Period". After a change of basis or window the old results are not taken; the next calculation uses the new setting.</p>
 <h3 id="recommend-uncertain">When it is not certain, or there is none</h3>
-<ul><li>With too little data or an incomplete reading the result is "not certain": <strong>the figures are still shown</strong>, the recommendation is marked "Shown only", and neither the operator nor admission acts on it.</li><li>With no usable calculation (none yet, older than 30 minutes, or the basis just changed) the CPU, memory and replicas stay as they are: no fallback default stands in, and the recommendation says why. The memory floor after an OOM kill still holds.</li></ul>
+<ul><li>With too little data the result is "not certain": <strong>the figures are still shown</strong>, the recommendation is marked "Shown only", neither the operator nor admission acts on it, and it is not a degradation.</li><li>While the first calculation after a changed basis or window is awaited, CPU, memory and replicas stay as they are; not a degradation.</li><li>With no result for over 30 minutes, or no usage at all from the metrics, the module is degraded: the values stay, no fallback default stands in, and the recommendation says why. The memory floor after an OOM kill still holds.</li></ul>
 <h3 id="field-mapping">The fields of the two modes</h3>
 <table><thead><tr><th>Field of a recommendation</th><th>Forecast mode</th><th>Recommendation mode</th></tr></thead><tbody>
 <tr><td>CPU, memory Requests</td><td>Forecast peak x headroom / capacity reserve, over the metrics</td><td>Use at the basis over its target share, plus the margin</td></tr>
@@ -44,7 +44,7 @@
 <tr><td>Acted on when</td><td>Score and data quality suffice</td><td>The calculation is "usable"</td></tr>
 <tr><td>Coefficients</td><td>Coefficients of the forecast mode</td><td>Coefficients of the recommendation mode</td></tr>
 <tr><td>Scale-up outcomes, need estimate, home page flags</td><td colspan="2">Both</td></tr>
-<tr><td>Effect report, actual evaluations, leaderboard, run status</td><td>Under "Forecast mode": by algorithm</td><td>Under "Recommendation mode": by basis (P90, P95, P99, MAX)</td></tr>
+<tr><td>Effect report, actual evaluations, run status</td><td>Under "Forecast mode": by algorithm, with a leaderboard of the algorithms</td><td>Under "Recommendation mode": by basis (P90, P95, P99, MAX)</td></tr>
 <tr><td>Forecast curves, backtests, accuracy</td><td>Yes</td><td>No (nothing is forecast)</td></tr>
 </tbody></table>
 <h2 id="fixed">Fixed replicas strategy</h2>

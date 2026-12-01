@@ -3,9 +3,12 @@
 <p>直接在平台模块上管理：Operator 读取模块并写副本，不在集群里创建任何资源。同一个目标只能有一个副本所有者。</p>
 <h2 id="protection">扩缩容保护</h2>
 <p>Operator 的每个动作都依次经过下面的限制，没有例外：预测、推荐、时间周期、指标触发、紧急扩容、降级默认值、平台恢复后的决策，以及把副本数调回上下限。</p>
-<ol><li><strong>缩容要求全部副本 Ready</strong>（超过最大副本数时除外）。</li><li><strong>冷却：</strong>距上一次扩缩容动作不足冷却时间时本次不动。</li><li><strong>单次步长：</strong>一次最多增减设定的个数。</li><li><strong>时间窗口：</strong>任意一个时间窗口内，同一方向累计增加或减少的副本数不超过限额；用完后等最早的动作移出窗口。</li><li><strong>最小调整量：</strong>小于它的变化不做，把副本数调回上下限除外。</li></ol>
-<p>Operator 记住自己在窗口内做过的动作；平台也按执行记录统计并随决策下发，取两者中较大的一个，所以 Operator 重启或切换主副本不会重新获得限额。</p>
-<p>启动参数 <code>--state-file</code> 把平台最后下发的模块配置、决策和窗口内的动作写到挂载文件，容器重启时读回；部署清单默认放在与补报队列同一个 emptyDir。</p>
+<ol><li><strong>缩容要求全部副本 Ready</strong>（超过最大副本数时除外）。</li><li><strong>冷却：</strong>距上一次扩缩容动作不足冷却时间时本次不动。</li><li><strong>单次步长：</strong>一次最多增减设定的个数，没做完的下个周期继续。</li></ol>
+<p>冷却按上一次动作时间计算：Operator 记住它，平台也按执行记录随决策下发，所以 Operator 重启或切换主副本后冷却照样有效。</p>
+<p>启动参数 <code>--state-file</code> 把平台最后下发的模块配置、决策和上次动作时间写到挂载文件，容器重启时读回；部署清单默认放在与补报队列同一个 emptyDir。</p>
+<h2 id="records">扩缩容记录里的两种来源</h2>
+<p>“推荐与执行 &gt; 扩缩容记录”里每一条写明谁改了副本数。<strong>Operator</strong>：kube-res-foresight-operator 扩缩、观察、暂缓、冲突或出错后上报。<strong>HPA</strong>：集群里指向模块工作负载的 HorizontalPodAutoscaler 改变期望副本数时记一条，带 HPA 名称、上下限、当时看到的副本数、各项指标的当前值和目标值、HPA 条件和发生时间；没有就绪数和推荐版本。HPA 记录依赖集群变更采集（集群设置和 Operator 的 <code>--collect-changes</code> 默认开启），不计入冷却、效果报告和平台指标。</p>
+<div data-screenshot="exec-records">扩缩容记录：Operator 与 HPA 两种来源。</div>
 <h2 id="one-controller">同一目标只有一个控制者</h2>
 <p>不能让 Operator 与 HPA、KEDA 或重复 scaler 同时写同一工作负载的副本。切换前先停止原控制器并释放控制权，再检查新控制器的观察结果。</p>
 <h2 id="admission">为新 Pod 应用资源建议</h2>

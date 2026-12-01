@@ -1,23 +1,21 @@
-<h2 id="pages">“推荐模式”的四个页面</h2>
+<h2 id="pages">“推荐模式”的三个页面</h2>
 <p>菜单“推荐模式”和“预测模式”分开，各自读自己的数据、各自统计。怎么算见<a href="strategies.html#recommend">决策方式与策略</a>；图片取自模拟数据的演示环境。</p>
 <table><thead><tr><th>页面</th><th>看什么</th></tr></thead><tbody>
 <tr><td>推荐效果报告</td><td>每个模块一行：所选口径的最新推荐（当前值 → 推荐值）、所选时间内各周期的计算情况、实际评估覆盖了多少次，以及按实际评估排第一的口径。改用了别的决策方式、但时间内算过或评估过的模块仍列出，标“已改用其他方式”。</td></tr>
-<tr><td>实际推荐评估记录</td><td>每条是一个周期里一个口径的推荐，和它之后一段时间实际用量的对比。</td></tr>
-<tr><td>推荐排行榜</td><td>P90、P95、P99、MAX 四个口径按实际评估排名，可选一个模块或汇总全部。</td></tr>
-<tr><td>推荐任务运行情况</td><td>每个推荐模式模块一行：计算状态与原因、口径与窗口、最近一次结果；可以查看四个口径的计算结果和运行记录，或立即计算。</td></tr>
+<tr><td>实际推荐评估记录</td><td>每条是一个周期里一个口径的推荐，和它之后一段时间实际用量的对比，每个统计值单独一列。</td></tr>
+<tr><td>推荐任务运行情况</td><td>每个推荐模式模块一行，可以在下拉框里搜索并选一个模块：计算状态与原因、口径与窗口、最近一次结果；可以查看四个口径的计算结果和运行记录，或立即计算。</td></tr>
 </tbody></table>
 <h2 id="effect">推荐效果报告</h2>
 <div data-screenshot="rm-effect">推荐效果报告：每个模块的最新推荐和实际评估的覆盖情况。</div>
 <h2 id="evaluations">实际推荐评估记录</h2>
 <p>一次推荐算出后，过了系统参数 <code>recommendation.evaluation_hours</code>（默认 1 小时），平台用这段时间 Prometheus 里的实际用量核对它。每个模块每段时长评估一个周期的四个口径，缺的时段从新到旧补上；这段时间的数据不到一半、或读取失败时不产生记录，下一次任务再读。只评估“确定”的结果。页面上的“立即评估”马上核对已经到期的结果。</p>
 <table><thead><tr><th>核对项</th><th>怎样算“覆盖”</th><th>闲置</th></tr></thead><tbody>
-<tr><td>CPU</td><td>推荐副本数 × 推荐 Requests 不低于全部 Pod 用量的 P99；没有推荐副本数时比较单个 Pod。</td><td>推荐量里常态用量（P95）没有用到的比例。</td></tr>
+<tr><td>CPU</td><td>推荐 CPU × 实际运行的副本数不低于全部 Pod 用量的 P99；取不到副本数时比较单个 Pod。</td><td>推荐量里常态用量（P95）没有用到的比例。</td></tr>
 <tr><td>内存</td><td>单个 Pod 用量的最大值不超过推荐 Limits（没有 Limits 时是 Requests）。</td><td>推荐 Requests 里 P95 没有用到的比例。</td></tr>
 </tbody></table>
+<p>表格里每个统计值单独一列：推荐的 CPU、内存和内存上限，这段时间单个 Pod 的 CPU、内存、JVM 堆、GPU 实际用量各自的 P90、P95、P99 和峰值（JVM 堆、GPU 只有绑定了相应指标的模块有数值），占用比例，推荐副本和实际副本。这些列默认显示、不占列设置的名额，也可以单独收起。</p>
+<p>口径 <strong>MAX</strong> 和<strong>峰值</strong>不是一回事：MAX 是 P90、P95、P99 各自算出的需要量里最大的一个，峰值是这段时间实际用量里最大的一个采样。推荐副本是补差额的另一种办法，按当时的单 Pod 配置算出，所以核对 CPU 时不把它和推荐 CPU 相乘。</p>
 <div data-screenshot="rm-evaluations">实际推荐评估记录：结论、推荐值、随后一段时间的实际用量和占用比例。</div>
-<h2 id="leaderboard">推荐排行榜</h2>
-<p>先比覆盖率，覆盖率相同时闲置少的口径在前。排名只用来参考，不会自动改模块的口径。</p>
-<div data-screenshot="rm-leaderboard">推荐排行榜：四个口径的覆盖率与闲置。</div>
 <h2 id="runs">推荐任务运行情况</h2>
 <table><thead><tr><th>列</th><th>内容</th></tr></thead><tbody>
 <tr><td>计算状态</td><td>最近一次计算的结果：<strong>成功</strong>、<strong>不确定</strong>（数据不足或读取不全）、<strong>失败</strong>；还没有结果时是<strong>等待首次计算</strong>或<strong>模块已禁用</strong>。不是“成功”时旁边写原因。表格上方按状态给出模块数。</td></tr>
@@ -46,16 +44,19 @@
 <li><strong>模块边界</strong>：副本数落在最小、最大副本数内；超出 CPU、内存上下限的 Requests 不下发。</li>
 <li><strong>OOM 保护</strong>：发生过 OOM 时内存不低于安全地板。</li>
 <li><strong>采用口径的最新结果</strong>：结果确定、30 分钟内确认过、口径和统计窗口与模块当前设置一致时才采用。</li>
-<li><strong>不确定的结果</strong>：照样展示，推荐标为“仅展示”，Operator 和准入不执行。</li>
-<li><strong>没有可用结果</strong>：CPU、内存、副本数保持现状，不用降级默认值顶替。</li>
+<li><strong>数据还不够的结果</strong>：照样展示，推荐标为“仅展示”，Operator 和准入不执行，不算降级。</li>
+<li><strong>刚改过口径或窗口、第一次计算还没出来</strong>：等待计算，工作负载保持现状，不算降级。</li>
+<li><strong>超过 30 分钟没有得出结果，或指标取不到任何用量</strong>：降级。CPU、内存、副本数保持现状，不用降级默认值顶替；发生过 OOM 的内存地板照常生效。</li>
 </ol>
+<p>公式给出的两个数是两种办法：推荐副本数按现在的 Requests 算，推荐 Requests 按现在的副本数算。仅展示模式两个都列出来供选择；自动模式下平台既改副本数又改 Pod 配置时只取一种：副本数要变，这一次 Requests 就保持不变（OOM 地板抬高的内存仍然下发）。</p>
 <h2 id="controller">Operator 从平台拿到什么</h2>
 <p>Operator 不自己计算资源，只执行平台给出的决策。</p>
 <table><thead><tr><th>字段</th><th>用途</th></tr></thead><tbody>
 <tr><td><code>replicas</code>、<code>valid_until</code></td><td>目标副本数和有效期。</td></tr>
 <tr><td><code>calculation.caliber</code>、<code>calculation.cycle_at</code></td><td>推荐模式的决策取自哪个口径、哪一次计算周期。</td></tr>
 <tr><td><code>min_replicas</code>、<code>max_replicas</code></td><td>模块当前的上下限。</td></tr>
-<tr><td><code>window_used_up</code>、<code>window_used_down</code>、<code>last_scaled_at</code></td><td>平台按执行记录统计的本时间窗口已增减数量和最近一次动作时间，Operator 重启后照样受限。</td></tr>
+<tr><td><code>last_scaled_at</code></td><td>平台按执行记录给出的最近一次动作时间，Operator 重启后冷却照样有效。</td></tr>
+<tr><td><code>hold</code></td><td>平台要求副本数保持现状时给出原因（只展示、保持原值、超出上下限等）；Operator 照做，不套降级默认值，也不记为降级。</td></tr>
 <tr><td><code>pod_spec</code></td><td>自动模式下要写到 Pod 模板上的 Requests、Limits 和节点池标签。</td></tr>
 </tbody></table>
 <h2 id="invalidation">缓存失效</h2>
@@ -64,9 +65,10 @@
 <tr><td>平台给出的推荐</td><td>超过模块的推荐有效期（默认 900 秒）。</td></tr>
 <tr><td>Operator 记住的决策</td><td>距平台最后一次回答超过 10 分钟（<code>operator.decision_cache_ttl_seconds</code>）。平台明确回答“没有决策”时立即丢弃。</td></tr>
 <tr><td>Operator 记住的模块配置</td><td>距最后一次读取超过 1 小时（<code>operator.module_cache_ttl_seconds</code>）。</td></tr>
-<tr><td>Operator 的状态文件</td><td><code>--state-file</code> 保存模块配置、决策和窗口内的动作，容器重启后读回；读回的内容按原来的时间计算是否过期。</td></tr>
+<tr><td>Operator 的状态文件</td><td><code>--state-file</code> 保存模块配置、决策和上次动作时间，容器重启后读回；读回的内容按原来的时间计算是否过期。</td></tr>
 </tbody></table>
 <h2 id="degrade">降级处理</h2>
+<p>平台这一侧只有两种情况让推荐模式的模块降级：超过 30 分钟没有得出计算结果（数据源连不上、定时任务没有运行等），或指标取不到任何用量。自动模式的模块，Operator 超过 5 分钟没有访问平台时运行状态显示“Operator 离线”：决策照常生成，但没有执行。下面是 Operator 与平台失联时的处理。</p>
 <table><thead><tr><th>状态</th><th>何时进入</th><th>副本怎么动</th></tr></thead><tbody>
 <tr><td>正常</td><td>平台按时回答。</td><td>按决策调整。</td></tr>
 <tr><td>缓存接管</td><td>平台失联，记住的决策未过期。</td><td>只增不减，不带紧急标记，不改 Pod 模板。</td></tr>
@@ -74,5 +76,5 @@
 <tr><td>降级</td><td>保持期结束仍失联。</td><td>按降级默认副本数只增不减，两次之间至少隔 5 分钟。</td></tr>
 <tr><td>恢复中</td><td>平台重新回答。</td><td>可以扩容；缩容要连续回答 2 次且稳定 5 分钟。</td></tr>
 </tbody></table>
-<p>任何状态下的任何动作都受模块的<a href="scaling.html#protection">扩缩容保护</a>限制：冷却、单次步长、时间窗口限额和最小调整量。</p>
+<p>任何状态下的任何动作都受模块的<a href="scaling.html#protection">扩缩容保护</a>限制：冷却时间和单次步长。</p>
 <p>周期结果和运行记录保留 <code>recommendation.history_days</code> 天（默认 14），实际评估记录保留 180 天。决策使用最新的结果。模块改用其他决策方式后，保留期内的结果和评估仍可查看。</p>
