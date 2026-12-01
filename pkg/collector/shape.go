@@ -21,6 +21,9 @@ type Shaping struct {
 	Scale       float64
 	// Precision is the number of decimals kept.
 	Precision int
+	// KeepOver keeps a step that is over (the query returned a later sample) but lacks the sample at its label time. A chart of what was measured wants every
+	// step that has samples; a dataset does not take such a step.
+	KeepOver bool
 }
 
 // Check refuses a shaping that cannot be applied: a dataset step finer than the query, or not a whole multiple of it.
@@ -45,7 +48,8 @@ func (s Shaping) FetchStart(first time.Time) time.Time {
 // Shape turns query points into dataset points on the grid of Step. A dataset point labelled t summarises the query
 // samples in (t - Step, t], so its value never contains anything after t. Only complete buckets are produced: a bucket
 // is complete when it has the sample at its label time (the newest bucket of a query is cut at the end of the
-// window). The result is scaled and rounded to Precision decimals; NaN and infinite samples are skipped.
+// window), and with KeepOver also a bucket that a later sample shows to be over. The result is scaled and rounded to
+// Precision decimals; NaN and infinite samples are skipped.
 func Shape(points []Point, s Shaping) ([]Point, error) {
 	if err := s.Check(); err != nil {
 		return nil, err
@@ -75,11 +79,13 @@ func Shape(points []Point, s Shaping) ([]Point, error) {
 	}
 	buckets := map[int64]*bucket{}
 	stepSec := int64(s.Step / time.Second)
+	newest := int64(math.MinInt64)
 	for _, p := range points {
 		if math.IsNaN(p.Value) || math.IsInf(p.Value, 0) {
 			continue
 		}
 		ts := p.Time.Unix()
+		newest = max(newest, ts)
 		// the label of the bucket the sample belongs to: the next multiple of the step at or after it
 		label := ts
 		if r := ((ts % stepSec) + stepSec) % stepSec; r != 0 {
@@ -97,7 +103,7 @@ func Shape(points []Point, s Shaping) ([]Point, error) {
 	}
 	labels := make([]int64, 0, len(buckets))
 	for l, b := range buckets {
-		if b.hasEnd {
+		if b.hasEnd || (s.KeepOver && l < newest) {
 			labels = append(labels, l)
 		}
 	}

@@ -75,7 +75,7 @@ func (s *Service) LiveHistory(ctx context.Context, moduleID uint, metric string,
 	}
 	src := m.Source(metric)
 	shaping := collector.Shaping{Step: step, QueryStep: time.Duration(setup.mapping.StepSeconds) * time.Second,
-		Aggregation: src.Aggregation, Scale: src.Scale, Precision: src.Precision}
+		Aggregation: src.Aggregation, Scale: src.Scale, Precision: src.Precision, KeepOver: true}
 	if err := shaping.Check(); err != nil {
 		return nil, fmt.Errorf("%w: %s: %v", ErrNotConfigured, metric, err)
 	}
@@ -91,9 +91,11 @@ func (s *Service) LiveHistory(ctx context.Context, moduleID uint, metric string,
 	if err != nil {
 		return nil, err
 	}
+	// a window may reach ahead of now (for the forecasts): nothing there was measured, even where Prometheus repeats the last sample into it
+	now := s.now()
 	kept := points[:0:0]
 	for _, p := range points {
-		if p.Time.Before(from) || p.Time.After(to) || math.IsNaN(p.Value) || math.IsInf(p.Value, 0) {
+		if p.Time.Before(from) || p.Time.After(to) || p.Time.After(now) || math.IsNaN(p.Value) || math.IsInf(p.Value, 0) {
 			continue
 		}
 		kept = append(kept, p)

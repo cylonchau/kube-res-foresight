@@ -23,6 +23,8 @@ type PageContext struct {
 	// Field and Value are the one item the question is about, as the window shows it (a figure, a parameter and what it is set to).
 	Field string `json:"field"`
 	Value string `json:"value"`
+	// Kind is what that item is, which says how the answer is to be built: a key of itemAnswers, or empty.
+	Kind string `json:"kind"`
 	// Facts are the lines of the window the user asks from ("label: value"), saved or not: a form being filled in has nothing stored yet.
 	Facts []string `json:"facts"`
 }
@@ -65,6 +67,10 @@ func (p *PageContext) Clean() *PageContext {
 	}
 	c := &PageContext{Page: tidy(p.Page), Title: tidy(p.Title), ModuleID: p.ModuleID, Namespace: tidy(p.Namespace), Workload: tidy(p.Workload), Pod: tidy(p.Pod),
 		Field: tidy(p.Field), Value: tidyTo(p.Value, maxFactRunes)}
+	// only the known kinds: the word picks one of the platform's own sentences, never one of the browser's
+	if _, known := itemAnswers[p.Kind]; known {
+		c.Kind = p.Kind
+	}
 	for _, line := range p.Facts {
 		if line = tidyTo(line, maxFactRunes); line != "" && len(c.Facts) < maxFacts {
 			c.Facts = append(c.Facts, line)
@@ -188,6 +194,14 @@ func (s *Service) contextBlock(ctx context.Context, lang string, p *PageContext,
 	return strings.Join(lines, "\n")
 }
 
+// itemAnswers is what an item of each kind is, and what an answer about it has to cover.
+var itemAnswers = map[string][2]string{
+	"metric":   {"computed figure", "Say on what basis it is measured (the period, the percentile or maximum, one Pod or all replicas) and work it out step by step with the actual figures, then say what the result means."},
+	"strategy": {"way of deciding", "Say what its present state means, whether it acts on the module now, which way is in force, and what switching it would need and change."},
+	"setting":  {"setting", "Say what it controls, what its present value does to this module and what changing it would do. If it is not set, say what applies instead."},
+	"runtime":  {"running data", "Say where it is read from and when, how it is derived and what it says about the module now. If it is missing or does not match, say why and what to check."},
+}
+
 // windowLines says what the window the question is asked from shows: the one item asked about, and its other lines. They are what the
 // user sees (a form may not be saved yet); the stored settings and state are read with the tools.
 func windowLines(p *PageContext) []string {
@@ -196,7 +210,11 @@ func windowLines(p *PageContext) []string {
 	}
 	var lines []string
 	if p.Field != "" {
-		lines = append(lines, fmt.Sprintf("The question is about the item %q of the window, which now shows %q. Explain what it means, what it rests on and what changing it does, with the actual figures.", p.Field, orDash(p.Value)))
+		what, answer := "item", "Answer what is asked about it."
+		if kind, known := itemAnswers[p.Kind]; known {
+			what, answer = kind[0], kind[1]
+		}
+		lines = append(lines, fmt.Sprintf("The question is about the %s %q of the window, which now shows %q. %s Use the actual figures, and say plainly what the platform does not tell you.", what, p.Field, orDash(p.Value), answer))
 	}
 	if len(p.Facts) > 0 {
 		lines = append(lines, "What the window shows (it may differ from what is saved):\n- "+strings.Join(p.Facts, "\n- "))

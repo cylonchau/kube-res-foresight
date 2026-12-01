@@ -90,12 +90,14 @@ func historyOf(rows []*model.RecommendationResult) (series map[string][]*RuleHis
 	return series, current
 }
 
-// RuleHistoryOf reads the history of a module between two times.
+// RuleHistoryOf reads the history of a module between two times, with the cycles of the RuleMaxAge before the window: the result in force when the window starts
+// was worked out before it, and the lines of the chart start with it.
 func (s *Service) RuleHistoryOf(ctx context.Context, moduleID uint, from, to time.Time) (*RuleHistory, error) {
 	if _, err := s.Modules.Get(ctx, moduleID); err != nil {
 		return nil, err
 	}
-	rows, err := s.Results.Series(ctx, rdb.ResultFilter{ModuleID: moduleID, Since: &from, Until: &to})
+	since := from.Add(-RuleMaxAge)
+	rows, err := s.Results.Series(ctx, rdb.ResultFilter{ModuleID: moduleID, Since: &since, Until: &to})
 	if err != nil {
 		return nil, err
 	}

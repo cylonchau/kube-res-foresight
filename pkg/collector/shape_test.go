@@ -47,6 +47,30 @@ func TestShapeAggregatesToTheDatasetStepWithoutLookingAhead(t *testing.T) {
 	}
 }
 
+func TestShapeKeepsAStepThatIsOverForAChart(t *testing.T) {
+	// 1-minute samples from minute 1 to minute 17 without the ones at minute 10 and in the whole of 11..15 but one
+	base := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
+	var pts []Point
+	for _, i := range []int{1, 2, 3, 4, 5, 6, 7, 8, 9, 13, 16, 17} {
+		pts = append(pts, Point{Time: base.Add(time.Duration(i) * time.Minute), Value: float64(i)})
+	}
+	shaping := Shaping{Step: 5 * time.Minute, QueryStep: time.Minute, Aggregation: "max", Precision: 0}
+	labels := func(keep bool) (out []int, values []float64) {
+		shaping.KeepOver = keep
+		shaped, err := Shape(pts, shaping)
+		require.NoError(t, err)
+		for _, p := range shaped {
+			out, values = append(out, int(p.Time.Sub(base)/time.Minute)), append(values, p.Value)
+		}
+		return out, values
+	}
+	at, _ := labels(false)
+	assert.Equal(t, []int{5}, at, "a dataset takes only the steps that have the sample at their label time")
+	at, values := labels(true)
+	assert.Equal(t, []int{5, 10, 15}, at, "a chart takes every step that is over; the one still running (to minute 20) is not")
+	assert.Equal(t, []float64{5, 9, 13}, values)
+}
+
 func TestShapeScalesAndRounds(t *testing.T) {
 	base := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
 	pts := []Point{{Time: base, Value: 1234}, {Time: base.Add(time.Minute), Value: 2500}}
