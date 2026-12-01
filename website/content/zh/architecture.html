@@ -17,7 +17,7 @@
 <p>控制台通过 Platform 接口管理这些能力。平台和任务运行入口共享业务规则与数据库；可以按部署方式组合运行，模块划分不要求拆成多套独立服务。</p>
 <h2 id="execution">两条独立的执行路径</h2>
 <div data-architecture-diagram="execution"></div>
-<p><strong>新 Pod 资源：</strong>Kubernetes API Server 的准入流程调用 Kyverno，策略查询平台已验证且未过期的资源推荐，再按授权设置新 Pod 的 requests，以及模块管理的 limits。准入请求不等待采集、模型推理或长查询，推荐不可用时保留原始资源。</p>
+<p><strong>新 Pod 资源：</strong>Kubernetes API Server 的准入流程调用 Kyverno，策略查询平台已验证且未过期的资源推荐，再按授权设置新 Pod 中一个容器的 requests（以及模块管理的 limits）和节点池选择器；没有配置模块的工作负载保持原样。准入请求不等待采集、模型推理或长查询，推荐不可用时保留原始资源。</p>
 <p><strong>工作负载副本：</strong>Operator 主动读取平台模块与副本决策，检查边界、目标就绪状态、冷却和单步限制，再通过 Kubernetes Scale API 修改副本。Operator 不读取平台数据库，也不修改 Pod requests/limits。</p>
 <p>两条路径分别授权。同一工作负载只能有一个副本控制者，Operator 与 HPA/KEDA 不能同时写同一目标的 replicas。资源推荐更新也不意味着运行中的 Pod 会立刻改变规格。</p>
 <h2 id="storage">存储与外部依赖</h2>

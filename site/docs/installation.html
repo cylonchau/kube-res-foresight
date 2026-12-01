@@ -71,7 +71,7 @@ helm install kube-res-foresight-operator deploy/helm/kube-res-foresight-operator
   --set platform.url=http://kube-res-foresight.kube-res-foresight.svc \
   --set platform.credentialSecret.name=kube-res-foresight-platform
 kubectl -n kube-res-foresight rollout status deployment/kube-res-foresight-operator</code></pre></div>
-<p>Operator 默认两个副本并启用 leader election，不需要安装 CRD。平台模块是工作负载与伸缩规则的配置入口；确认没有 HPA/KEDA 同时控制目标后，再开启系统自动模式开关和模块自动模式。新 Pod 资源准入另行配置 Kyverno，不由此 Chart 安装。</p>
+<p>Operator 默认两个副本并启用 leader election，不需要安装 CRD。平台模块是工作负载与伸缩规则的配置入口；确认没有 HPA/KEDA 同时控制目标后，再开启系统自动模式开关和模块自动模式。新 Pod 资源准入另行配置 Kyverno，不由此 Chart 安装：策略、安装步骤、请求与响应示例和集群里的核对命令见仓库的 <code>deploy/kyverno/README.md</code>。</p>
 <h2 id="helm-monitoring">Prometheus 与 Grafana</h2>
 <p>集群已有 Prometheus Operator CRD 时，可开启指标发现、告警规则和 Grafana 看板 ConfigMap。以下 <code>release=prom</code> 仅为选择标签示例，需与实际 Prometheus 的 selector 一致；Grafana 需配置读取看板 ConfigMap 的 sidecar。</p>
 <div class="code-block"><div class="code-header"><span>Bash</span><button type="button" data-copy="code-7" aria-label="复制代码">复制</button></div><pre><code id="code-7">helm upgrade kube-res-foresight deploy/helm/kube-res-foresight \
