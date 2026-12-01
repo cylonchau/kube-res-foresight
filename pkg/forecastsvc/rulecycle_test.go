@@ -66,6 +66,15 @@ func TestEveryCycleKeepsAResultAtEachBasisAndSaysWhichIsAdopted(t *testing.T) {
 	assert.Equal(t, "P95", list[0].Caliber)
 	assert.EqualValues(t, 2, counts[model.RunComputed]+counts[model.RunUncertain])
 
+	// a window that starts after a cycle still gets it while its result stands, so the lines of the history chart start at its left edge
+	cycle := adopted.ComputedAt
+	history, err := f.svc.RuleHistoryOf(ctx, f.module.ID, cycle.Add(time.Minute), cycle.Add(time.Hour))
+	require.NoError(t, err)
+	assert.NotEmpty(t, history.Series[model.CaliberP95])
+	history, err = f.svc.RuleHistoryOf(ctx, f.module.ID, cycle.Add(RuleMaxAge+time.Minute), cycle.Add(2*time.Hour))
+	require.NoError(t, err)
+	assert.Empty(t, history.Series[model.CaliberP95], "a result older than it stands is no part of the window")
+
 	// the recommendation says the basis and the cycle it took
 	f.setModule(t, func(m *model.ForecastModule) { m.Mode = model.ModeRecommend })
 	rec, _, err := f.svc.Recommend(ctx, f.module.ID)
