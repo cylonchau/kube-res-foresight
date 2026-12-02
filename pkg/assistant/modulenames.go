@@ -21,6 +21,8 @@ var englishSettingNames = map[string]string{
 	"max_cpu_milli":               "CPU ceiling (millicores)",
 	"min_memory_bytes":            "Memory floor (bytes)",
 	"max_memory_bytes":            "Memory ceiling (bytes)",
+	"floor_cpu_factor":            "CPU floor coefficient",
+	"floor_memory_factor":         "Memory floor coefficient",
 	"scale_up_max_step":           "Largest step of one scale-up",
 	"scale_down_max_step":         "Largest step of one scale-down",
 	"scale_up_cooldown_seconds":   "Scale-up cooldown (seconds)",

@@ -42,7 +42,7 @@
 <h2 id="priority">取值优先级</h2>
 <p>推荐模式模块的推荐按下面的顺序得出，前面的规则优先：</p>
 <ol>
-<li><strong>模块边界</strong>：副本数落在最小、最大副本数内；超出 CPU、内存上下限的 Requests 不下发。</li>
+<li><strong>模块边界</strong>：副本数落在最小、最大副本数内；CPU、内存的 Requests 先按有效保底值（保底值 × 保底系数）和封顶值取：低于有效保底值的按有效保底值，高于封顶值的按封顶值，见<a href="module-settings.html#floor">保底值、封顶值与保底系数</a>。</li>
 <li><strong>OOM 保护</strong>：发生过 OOM 时内存不低于安全地板。</li>
 <li><strong>采用口径的最新结果</strong>：结果确定、30 分钟内确认过、口径和统计窗口与模块当前设置一致时才采用。</li>
 <li><strong>数据还不够的结果</strong>：照样展示，推荐标为“仅展示”，Operator 和准入不执行，不算降级。</li>

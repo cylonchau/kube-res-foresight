@@ -2,6 +2,7 @@ package model
 
 import (
 	"fmt"
+	"math"
 	"strings"
 	"time"
 )
@@ -264,6 +265,11 @@ type ForecastModule struct {
 	OOMCalcLimitRatio      float64 `gorm:"not null;default:1" json:"oom_calc_limit_ratio" column_setting:"false"`
 	OOMCalcHistoryRatio    float64 `gorm:"not null;default:1" json:"oom_calc_history_ratio" column_setting:"false"`
 	FloorRatio             float64 `gorm:"not null;default:0" json:"floor_ratio" column_setting:"false"`
+	// FloorCPUFactor and FloorMemoryFactor are the coefficients of the floors MinCPUMilli and MinMemoryBytes: the floor a recommendation is held to is the floor the person set times the
+	// coefficient (1000m x 0.5 = 500m), so a Pod that needs much at its start can keep a high floor on paper and still be given less. 0 = not set = 1. The floor the person set is never
+	// changed by a recommendation or by applying one: the effective floor is worked out from it every time (see FloorCPUMilli).
+	FloorCPUFactor    float64 `gorm:"not null;default:0" json:"floor_cpu_factor" column_setting:"false"`
+	FloorMemoryFactor float64 `gorm:"not null;default:0" json:"floor_memory_factor" column_setting:"false"`
 	// RecP90Target, RecP95Target and RecP99Target are the coefficients of the recommended Requests of the resource dashboard for this module: the share of the Requests the
 	// percentile is wanted to take at the recommended Requests (0.8 divides the use by 0.8); 0 follows the system setting (System settings > Resource analysis and
 	// recommendation). RecCPURequestHeadroom and RecMemoryRequestHeadroom are the margin added over the largest of the three needs (0.1 = 10%, 0 = none), each for its own
@@ -761,11 +767,17 @@ func (m *ForecastModule) Validate() error {
 			return fmt.Errorf("%s must not be negative", name)
 		}
 	}
-	if m.MaxCPUMilli > 0 && m.MinCPUMilli > m.MaxCPUMilli {
-		return fmt.Errorf("min_cpu_milli exceeds max_cpu_milli")
+	for name, v := range map[string]float64{"floor_cpu_factor": m.FloorCPUFactor, "floor_memory_factor": m.FloorMemoryFactor} {
+		if v != 0 && (v < MinFloorFactor || v > 1) {
+			return fmt.Errorf("%s must be 0 (not set, the floor as it is) or between %g and 1", name, MinFloorFactor)
+		}
 	}
-	if m.MaxMemoryBytes > 0 && m.MinMemoryBytes > m.MaxMemoryBytes {
-		return fmt.Errorf("min_memory_bytes exceeds max_memory_bytes")
+	// the floor a recommendation is held to (the floor set times its coefficient) must fit under the cap
+	if m.MaxCPUMilli > 0 && m.FloorCPUMilli() > m.MaxCPUMilli {
+		return fmt.Errorf("min_cpu_milli exceeds max_cpu_milli (the effective floor is %d m after floor_cpu_factor)", m.FloorCPUMilli())
+	}
+	if m.MaxMemoryBytes > 0 && m.FloorMemoryBytes() > m.MaxMemoryBytes {
+		return fmt.Errorf("min_memory_bytes exceeds max_memory_bytes (the effective floor is %d bytes after floor_memory_factor)", m.FloorMemoryBytes())
 	}
 	if m.MaxReplicas > 0 && m.MinReplicas > m.MaxReplicas {
 		return fmt.Errorf("min_replicas exceeds max_replicas")
@@ -774,6 +786,51 @@ func (m *ForecastModule) Validate() error {
 		return fmt.Errorf("decision_source must be %q or %q", DecisionAlgorithm, DecisionRule)
 	}
 	return m.ValidateDecisionMode()
+}
+
+// MinFloorFactor is the least a floor coefficient may be.
+const MinFloorFactor = 0.05
+
+// scaleFloor is a floor the person set times its coefficient (0 = not set = 1), rounded up so that the effective floor is never below the figure the coefficient asks for; a floor of 0
+// (not set) stays 0.
+func scaleFloor(floor int64, factor float64) int64 {
+	if floor <= 0 {
+		return 0
+	}
+	if factor <= 0 {
+		return floor
+	}
+	return max(int64(math.Ceil(float64(floor)*factor)), 1)
+}
+
+// FloorCPUMilli and FloorMemoryBytes are the effective floors: the floor the person set (MinCPUMilli, MinMemoryBytes) times its coefficient. They are worked out from the floor as it is
+// entered, every time they are asked for, and never written back: a recommendation or an application of one cannot lower the floor, however often it is made.
+func (m *ForecastModule) FloorCPUMilli() int64 { return scaleFloor(m.MinCPUMilli, m.FloorCPUFactor) }
+
+func (m *ForecastModule) FloorMemoryBytes() int64 {
+	return scaleFloor(m.MinMemoryBytes, m.FloorMemoryFactor)
+}
+
+// BoundResource holds a recommended Requests to the floor and the cap: MIN(MAX(recommended, floor), cap). A floor or a cap of 0 is not set; a floor above the cap (the module validation
+// refuses it) gives the cap. Every place that gives or accepts a recommended CPU or memory figure of a module uses it, so what is recommended, applied and written on a Pod is held to the
+// same limits.
+func BoundResource(recommended, floor, cap int64) int64 {
+	if floor > 0 && recommended < floor {
+		recommended = floor
+	}
+	if cap > 0 && recommended > cap {
+		recommended = cap
+	}
+	return recommended
+}
+
+// BoundCPUMilli and BoundMemoryBytes hold a recommendation to the effective floor and the cap of the module.
+func (m *ForecastModule) BoundCPUMilli(recommended int64) int64 {
+	return BoundResource(recommended, m.FloorCPUMilli(), m.MaxCPUMilli)
+}
+
+func (m *ForecastModule) BoundMemoryBytes(recommended int64) int64 {
+	return BoundResource(recommended, m.FloorMemoryBytes(), m.MaxMemoryBytes)
 }
 
 // ModulePeriod is an administrator fixed-value window (see decision.FixedPeriod).

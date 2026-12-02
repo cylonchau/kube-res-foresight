@@ -38,3 +38,5 @@ description: 用于 kube-res-foresight Pod 资源准入、固定周期、默认�
 **副本数的三种来源与时间段（R24）**：副本数可以由算法、模块的「固定副本数」（`fixed_replicas` > 0，来源 `fixed_count`，不由算法决定，度量压力也不抬高）、时间段三种方式给出，可以一起用。时间段（`module_period`）有 `replica_mode`：`fixed`（默认，原来的固定周期，定值盖过一切算法）、`min`（至少，算法照常算，不低于它）、`max`（至多，不高于它）。每周重复（星期 + 每天起止分钟，结束早于开始跨午夜，按模块时区）和一次性（绝对起止）两种都在页面上编辑。优先级：bypass > 定值时间段 > 模块固定副本数 > 算法 > 降级默认；`min`/`max` 时间段在算法或固定副本数之上用 `decision.ApplyReplicaWindows` 抬高或压低，最后才是模块的上下限（模块的下限、上限是最后一句）；多个 `min` 取最大、多个 `max` 取最小、至少高于至多时以至少为准。CPU、内存的时间段值仍是固定值，与 `replica_mode` 无关。
 
 数据不足的推荐：推荐模式的模块可以把“数据覆盖率”调到比系统要求低，达到模块要求而低于系统要求的结果是暂定的，Requests、Limits 和副本数只升不降（`ruleRowOf`），Operator 和准入读到的是同一份结果，所以也只升不降；不要为了“出结果”绕过这一条。
+
+保底与封顶：准入的回答和给 Operator 的 `pod_spec` 里，CPU、内存的 Requests 要不低于有效保底值（`FloorCPUMilli`、`FloorMemoryBytes`，保底值×保底系数）、不高于封顶值，越界的不写；推荐模式的计算在 `ruleRowOf` 里先按 `BoundResource` 取过。用到保底的地方不要直接读 `MinCPUMilli`。

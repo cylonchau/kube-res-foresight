@@ -42,7 +42,7 @@
 <h2 id="priority">Which value wins</h2>
 <p>A recommendation of a module in recommendation mode is made in this order, the earlier rule first:</p>
 <ol>
-<li><strong>Bounds of the module</strong>: replicas stay within the minimum and maximum; Requests outside the CPU and memory bounds are not sent.</li>
+<li><strong>Bounds of the module</strong>: replicas stay within the minimum and maximum; the CPU and memory Requests are first held to the effective floor (the floor x its coefficient) and the cap: one below the effective floor is given as it, one above the cap as the cap; see <a href="module-settings.html#floor">Floor, cap and floor coefficient</a>.</li>
 <li><strong>OOM protection</strong>: after an OOM kill the memory is not below the safety floor.</li>
 <li><strong>The newest result of the adopted basis</strong>: only when it is certain, confirmed within 30 minutes, and of the basis and window the module has now.</li>
 <li><strong>A result with too little data</strong> is shown, marked "Shown only"; the operator and admission do not act on it, and it is not a degradation.</li>

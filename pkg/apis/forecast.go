@@ -82,6 +82,8 @@ type ModuleCreateReq struct {
 	OOMCalcLimitRatio        float64 `json:"oom_calc_limit_ratio"`
 	OOMCalcHistoryRatio      float64 `json:"oom_calc_history_ratio"`
 	FloorRatio               float64 `json:"floor_ratio"`
+	FloorCPUFactor           float64 `json:"floor_cpu_factor"`
+	FloorMemoryFactor        float64 `json:"floor_memory_factor"`
 	MaxShortfall             float64 `json:"max_shortfall"`
 	RecP90Target             float64 `json:"rec_p90_target"`
 	RecP95Target             float64 `json:"rec_p95_target"`
@@ -186,6 +188,8 @@ type ModuleUpdateReq struct {
 	OOMCalcLimitRatio        *float64 `json:"oom_calc_limit_ratio"`
 	OOMCalcHistoryRatio      *float64 `json:"oom_calc_history_ratio"`
 	FloorRatio               *float64 `json:"floor_ratio"`
+	FloorCPUFactor           *float64 `json:"floor_cpu_factor"`
+	FloorMemoryFactor        *float64 `json:"floor_memory_factor"`
 	MaxShortfall             *float64 `json:"max_shortfall"`
 	RecP90Target             *float64 `json:"rec_p90_target"`
 	RecP95Target             *float64 `json:"rec_p95_target"`

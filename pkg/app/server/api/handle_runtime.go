@@ -163,13 +163,13 @@ type OperatorPodSpec struct {
 // the module manages, and the Node Selector of the pool. nil when there is nothing to write.
 func (r *RuntimeRouter) podSpecOf(ctx context.Context, m *model.ForecastModule, rec *model.Recommendation) *OperatorPodSpec {
 	spec := &OperatorPodSpec{Version: rec.Version, Container: m.Container}
-	if rec.CPUSet && rec.CPUMilli >= 1 && (m.MinCPUMilli == 0 || rec.CPUMilli >= m.MinCPUMilli) && (m.MaxCPUMilli == 0 || rec.CPUMilli <= m.MaxCPUMilli) {
+	if rec.CPUSet && rec.CPUMilli >= 1 && (m.FloorCPUMilli() == 0 || rec.CPUMilli >= m.FloorCPUMilli()) && (m.MaxCPUMilli == 0 || rec.CPUMilli <= m.MaxCPUMilli) {
 		spec.CPUMilli = rec.CPUMilli
 		if m.LimitCPURatio > 0 {
 			spec.LimitCPUMilli = int64(math.Ceil(float64(rec.CPUMilli) * m.LimitCPURatio))
 		}
 	}
-	if rec.MemorySet && rec.MemoryBytes >= 1 && (m.MinMemoryBytes == 0 || rec.MemoryBytes >= m.MinMemoryBytes) && (m.MaxMemoryBytes == 0 || rec.MemoryBytes <= m.MaxMemoryBytes) {
+	if rec.MemorySet && rec.MemoryBytes >= 1 && (m.FloorMemoryBytes() == 0 || rec.MemoryBytes >= m.FloorMemoryBytes()) && (m.MaxMemoryBytes == 0 || rec.MemoryBytes <= m.MaxMemoryBytes) {
 		spec.MemoryBytes = rec.MemoryBytes
 		if m.LimitMemoryRatio > 0 {
 			spec.LimitMemoryBytes = int64(math.Ceil(float64(rec.MemoryBytes) * m.LimitMemoryRatio))
@@ -709,7 +709,7 @@ func (r *RuntimeRouter) Admission(c *gin.Context) {
 	var notes []string
 	if rec.CPUSet {
 		switch {
-		case rec.CPUMilli < 1 || (m.MinCPUMilli > 0 && rec.CPUMilli < m.MinCPUMilli) || (m.MaxCPUMilli > 0 && rec.CPUMilli > m.MaxCPUMilli):
+		case rec.CPUMilli < 1 || (m.FloorCPUMilli() > 0 && rec.CPUMilli < m.FloorCPUMilli()) || (m.MaxCPUMilli > 0 && rec.CPUMilli > m.MaxCPUMilli):
 			notes = append(notes, "cpu is outside the module's current bounds")
 		case limitCPU > 0 && m.LimitCPURatio == 0 && rec.CPUMilli > limitCPU:
 			notes = append(notes, "cpu request would exceed the container's limit")
@@ -719,7 +719,7 @@ func (r *RuntimeRouter) Admission(c *gin.Context) {
 	}
 	if rec.MemorySet {
 		switch {
-		case rec.MemoryBytes < 1 || (m.MinMemoryBytes > 0 && rec.MemoryBytes < m.MinMemoryBytes) || (m.MaxMemoryBytes > 0 && rec.MemoryBytes > m.MaxMemoryBytes):
+		case rec.MemoryBytes < 1 || (m.FloorMemoryBytes() > 0 && rec.MemoryBytes < m.FloorMemoryBytes()) || (m.MaxMemoryBytes > 0 && rec.MemoryBytes > m.MaxMemoryBytes):
 			notes = append(notes, "memory is outside the module's current bounds")
 		case limitMem > 0 && m.LimitMemoryRatio == 0 && rec.MemoryBytes > limitMem:
 			notes = append(notes, "memory request would exceed the container's limit")
