@@ -62,6 +62,13 @@ func (s *Service) OverprovisionParams(ctx context.Context) overprovision.Params 
 // moduleParams are the numbers of the analysis for one module: the system settings, with the coefficients the module sets in module management over them (the target
 // share of each percentile, the margin of the recommended Limits, the OOM protection coefficient). A coefficient the module leaves at 0 follows the system.
 func moduleParams(p overprovision.Params, m *model.ForecastModule) overprovision.Params {
+	// the share of the window that must have data is the module's own where it asked for one: a new module need not wait for a whole window. What is made under the platform's share is
+	// provisional (see overprovision.Result.Provisional)
+	p.SystemCoverageMid = p.CoverageMid
+	if m.RecCoveragePercent > 0 {
+		p.CoverageMid = float64(m.RecCoveragePercent) / 100
+		p.CoverageHigh = math.Max(p.CoverageHigh, p.CoverageMid)
+	}
 	if m.RecP90Target > 0 {
 		p.P90.Target = m.RecP90Target
 	}
@@ -754,6 +761,16 @@ type PodSpec struct {
 // podSpecOf sums the containers of the Pod template (the Pod asks for what its containers ask for together). A Limits counts only when every container sets one: a container
 // without it can use what the node has, so the Pod has none.
 func podSpecOf(containers string) *PodSpec {
+	spec, ok := podTemplateOf(containers)
+	if !ok || (spec.CPURequest <= 0 && spec.MemoryRequest <= 0) {
+		return nil
+	}
+	return spec
+}
+
+// podTemplateOf is the Pod template of the containers the operator reported, as they are: a template that sets nothing is a template with zeros (podSpecOf says none for it). ok is false
+// when the report has no containers.
+func podTemplateOf(containers string) (*PodSpec, bool) {
 	var list []struct {
 		Requests struct {
 			CPUMilli    int64 `json:"cpu_milli"`
@@ -765,7 +782,7 @@ func podSpecOf(containers string) *PodSpec {
 		} `json:"limits"`
 	}
 	if json.Unmarshal([]byte(containers), &list) != nil || len(list) == 0 {
-		return nil
+		return nil, false
 	}
 	spec := &PodSpec{}
 	cpuLimit, memLimit := true, true
@@ -783,10 +800,7 @@ func podSpecOf(containers string) *PodSpec {
 	if !memLimit {
 		spec.MemoryLimit = 0
 	}
-	if spec.CPURequest <= 0 && spec.MemoryRequest <= 0 {
-		return nil
-	}
-	return spec
+	return spec, true
 }
 
 func (s *Service) workloadReplicas(ctx context.Context, m *model.ForecastModule, now time.Time) WorkloadReplicas {

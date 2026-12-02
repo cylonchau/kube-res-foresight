@@ -129,6 +129,9 @@ type Params struct {
 	// suggestion is made.
 	CoverageHigh float64 `json:"coverage_high"`
 	CoverageMid  float64 `json:"coverage_mid"`
+	// SystemCoverageMid is the share the platform asks for when a module asks for none of its own: CoverageMid is the module's when it asked for less, and a result that rests on
+	// less than SystemCoverageMid of the window is then provisional. 0 = no such distinction.
+	SystemCoverageMid float64 `json:"system_coverage_mid"`
 	// PeakNearLimit is the share of the limit the highest use may reach before the risk goes up.
 	PeakNearLimit float64 `json:"peak_near_limit"`
 }
@@ -255,6 +258,10 @@ type Result struct {
 	// Coverage is the share of the window that has data (0 to 1).
 	Coverage       float64 `json:"coverage"`
 	ExpectedPoints int     `json:"expected_points"`
+	// CoverageNeeded is the share of the window that must have data for any suggestion (the module's own, else the platform's). Provisional says the suggestion rests on less than the
+	// platform's share and only because the module asked for less: it is fit to raise a request, not to lower one.
+	CoverageNeeded float64 `json:"coverage_needed"`
+	Provisional    bool    `json:"provisional,omitempty"`
 	// Suggested is the request the use supports; 0 when no suggestion is made (see Reasons). It is made with or without a request to compare with.
 	Suggested float64 `json:"suggested"`
 	// Needed is what the use asks of the request by the bands, whatever the verdict (the rounded figure before it is kept as it is, lowered or raised); 0 when no suggestion is made.
@@ -352,6 +359,7 @@ func Analyze(in Input, p Params) Result {
 		}
 		r.Coverage = math.Min(1, float64(r.Usage.Points)/float64(r.ExpectedPoints))
 	}
+	r.CoverageNeeded = p.CoverageMid
 	// what the use supports does not need a request to be compared with: without one the suggestion is still made and the status stays unknown
 	noRequest := !(in.Request > 0)
 	if noRequest {
@@ -381,6 +389,7 @@ func Analyze(in Input, p Params) Result {
 		// not enough of the window to say what the use is: no suggestion
 		return r
 	}
+	r.Provisional = p.SystemCoverageMid > p.CoverageMid && r.Coverage < p.SystemCoverageMid
 
 	// The recommended request: the least that puts each percentile of the use at or under the share of it that the band asks for. The highest use (Max) takes no
 	// part: a peak that came once is not what a request is sized for.

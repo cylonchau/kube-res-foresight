@@ -113,7 +113,7 @@ func Apply(dst, src *model.ForecastModule, groups []string) {
 			dst.FallbackCPUMilli, dst.FallbackMemoryBytes = src.FallbackCPUMilli, src.FallbackMemoryBytes
 			dst.MinGPU, dst.MaxGPU, dst.FallbackGPU = src.MinGPU, src.MaxGPU, src.FallbackGPU
 			dst.LimitCPURatio, dst.LimitMemoryRatio, dst.NodePoolEnabled = src.LimitCPURatio, src.LimitMemoryRatio, src.NodePoolEnabled
-			dst.ResourceClass, dst.RecWindowMinutes = src.ResourceClass, src.RecWindowMinutes
+			dst.ResourceClass, dst.RecWindowMinutes, dst.RecCoveragePercent = src.ResourceClass, src.RecWindowMinutes, src.RecCoveragePercent
 			dst.HeadroomRatio, dst.PodCapacityRPS, dst.TargetUtilization = src.HeadroomRatio, src.PodCapacityRPS, src.TargetUtilization
 			dst.ReplicaMode, dst.CapacityMode = src.ReplicaMode, src.CapacityMode
 			dst.OOMLookbackDays, dst.OOMMemoryUplift, dst.OOMWeightEnabled, dst.OOMWeight = src.OOMLookbackDays, src.OOMMemoryUplift, src.OOMWeightEnabled, src.OOMWeight

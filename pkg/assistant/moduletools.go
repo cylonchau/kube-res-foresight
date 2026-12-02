@@ -72,6 +72,8 @@ func settingsOf(m *model.ForecastModule) []moduleSetting {
 
 	set("recommendation mode", "rec_window_minutes", "统计时间窗口（分钟）", float64(m.RecWindowMinutes), "default",
 		"The use the percentiles are read over (1, 7, 15 or 30 days). Unset follows the system parameter analysis.baseline_days.")
+	set("recommendation mode", "rec_coverage_percent", "数据覆盖率（%）", float64(m.RecCoveragePercent), "default",
+		"The share of the statistics window that must have data before the recommendation mode gives any figure. Unset follows the system parameter analysis.coverage_medium_percent. Under the platform's share the figures are provisional: they may be raised, never lowered.")
 	caliber := m.RecCaliber
 	if caliber == "" {
 		caliber = "MAX"

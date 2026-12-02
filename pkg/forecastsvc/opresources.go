@@ -26,7 +26,7 @@ type ModuleResources struct {
 	MemoryRequest *float64          `json:"memory_request"`
 	MemoryLimit   *float64          `json:"memory_limit"`
 	Errors        map[string]string `json:"errors"`
-	// Sources says where each figure came from: "kubernetes" (the Pod template) or "prometheus".
+	// Sources says where each figure came from: "kubernetes" (the Pod template of a recent report of the operator), "kubernetes_stale" (the last report of the operator, which is old) or "prometheus".
 	Sources map[string]string `json:"sources"`
 	// Class is the resource class of the module at its own basis with what it comes from (see ModuleClass), and Classes the same at each of the four bases.
 	Class   ModuleClass            `json:"class"`
@@ -34,6 +34,8 @@ type ModuleResources struct {
 	// Pending is true while the module is still being read and nothing of it is known yet; ReadAt is when the figures were read.
 	Pending bool       `json:"pending,omitempty"`
 	ReadAt  *time.Time `json:"read_at,omitempty"`
+	// OperatorAt is when the report of the operator was made that a figure marked "kubernetes_stale" was taken from.
+	OperatorAt *time.Time `json:"operator_at,omitempty"`
 }
 
 // ResourceList is the figures of every module.
@@ -200,9 +202,116 @@ func (s *Service) readModuleResources(ctx context.Context, m *model.ForecastModu
 // that is sampled rarely (a recording rule, a scrape that is minutes apart).
 const resourceWindow = time.Hour
 
-// moduleResources fills the four figures of a module: from the Pod template of the operator's report, else from Prometheus (see the comment at the top).
+// The two sources of the figures. The operator reports the Pod template Kubernetes has; the Prometheus data source answers the metric templates of the kinds k8s_cpu_requests, k8s_cpu_limits,
+// k8s_mem_requests and k8s_mem_limits that the module has bound. Which is asked first is the system parameter KeyResourceSources.
+const (
+	SourceOperator   = "operator"
+	SourcePrometheus = "prometheus"
+	// KeyResourceSources is the system parameter with the order the sources are asked in: "operator,prometheus" (the default) or "prometheus,operator".
+	KeyResourceSources = "analysis.resource_source_order"
+	// sourceStale marks a figure taken from a report of the operator that is older than k8sReportMaxAge: nothing else gave the figure, and the report is what the Pod template was when it was
+	// last seen.
+	sourceStale = "kubernetes_stale"
+)
+
+// ResourceDefaultConfigs are the system parameters of the reading of the figures, for the seed.
+func ResourceDefaultConfigs() []model.SysConfig {
+	return []model.SysConfig{{ConfigKey: KeyResourceSources, ConfigValue: "operator,prometheus", ConfigName: "Resource Figures Source Order",
+		Remark: "Where the Requests and Limits of the resource dashboard come from, in the order they are asked: operator (the Pod template the operator reported, what Kubernetes has) and prometheus (the metric templates the module has bound). Either order is valid: operator,prometheus (the default) or prometheus,operator. A source that gives nothing is followed by the other; when neither does, the last report of the operator is used even if it is old, and a figure that nothing gives is said as missing, never as 0."}}
+}
+
+// resourceSourceOrder is the order the sources are asked in: the system parameter, with a source it does not name put after the ones it does and a value it does not make sense of
+// ignored.
+func (s *Service) resourceSourceOrder(ctx context.Context) []string {
+	order := []string{SourceOperator, SourcePrometheus}
+	if s.Config == nil {
+		return order
+	}
+	raw, err := s.Config.GetValueOrDefault(ctx, KeyResourceSources, "")
+	if err != nil || strings.TrimSpace(raw) == "" {
+		return order
+	}
+	var named []string
+	for _, part := range strings.Split(raw, ",") {
+		part = strings.ToLower(strings.TrimSpace(part))
+		if (part == SourceOperator || part == SourcePrometheus) && !hasSource(named, part) {
+			named = append(named, part)
+		}
+	}
+	if len(named) == 0 {
+		return order
+	}
+	for _, source := range order {
+		if !hasSource(named, source) {
+			named = append(named, source)
+		}
+	}
+	return named
+}
+
+func hasSource(list []string, item string) bool {
+	for _, v := range list {
+		if v == item {
+			return true
+		}
+	}
+	return false
+}
+
+// podTemplate is what the operator last reported of the Pod template of a module: the template (nil when there is none), when it was read and whether that is recent, and, when there
+// is no template, why.
+type podTemplate struct {
+	spec  *PodSpec
+	at    time.Time
+	fresh bool
+	why   string
+}
+
+// operatorTemplate reads the report of the operator. A workload scaled to zero still has its template, and a template that sets no Requests at all is a template: both are read as they are.
+func (s *Service) operatorTemplate(ctx context.Context, m *model.ForecastModule, now time.Time) podTemplate {
+	const none = "the operator has not reported this workload"
+	if s.Inventory == nil {
+		return podTemplate{why: none}
+	}
+	row, err := s.Inventory.GetWorkload(ctx, m.ID)
+	switch {
+	case err != nil || row == nil:
+		return podTemplate{why: none}
+	case row.Missing:
+		return podTemplate{at: row.ObservedAt, why: "the operator did not find the workload in the cluster"}
+	case row.Error != "":
+		return podTemplate{at: row.ObservedAt, why: "the operator could not read the workload: " + row.Error}
+	}
+	spec, ok := podTemplateOf(row.Containers)
+	if !ok {
+		return podTemplate{at: row.ObservedAt, why: "the report of the operator has no Pod template for this workload (an older operator does not send it)"}
+	}
+	return podTemplate{spec: spec, at: row.ObservedAt, fresh: now.Sub(row.ObservedAt) <= k8sReportMaxAge}
+}
+
+// valueOf is the figure of one field of the table in the units of the table (cores, bytes).
+func (p *PodSpec) valueOf(field string) float64 {
+	switch field {
+	case "cpu_request":
+		return p.CPURequest
+	case "cpu_limit":
+		return p.CPULimit
+	case "memory_request":
+		return p.MemoryRequest
+	}
+	return p.MemoryLimit
+}
+
+// moduleResources fills the four figures of a module from the two sources (see the comment at the top), in the order of the system parameter, a figure at a time:
+//   - the operator's report that is recent is the Pod template as Kubernetes has it: a figure it sets is taken, and one it does not set is said not to be set (it is not asked of Prometheus);
+//   - Prometheus answers for the figures that are still missing;
+//   - when neither gave a figure, the last report of the operator is used even if it is old (marked as such);
+//   - a figure that nothing gave is missing and says why, once for each source: it is never filled in with a number of the platform's own, and never 0.
 func (s *Service) moduleResources(ctx context.Context, m *model.ForecastModule, at time.Time, row *ModuleResources) {
-	w := s.workloadReplicas(ctx, m, at)
+	fields := make([]string, 0, len(resourceKinds))
+	for _, f := range resourceKinds {
+		fields = append(fields, f.field)
+	}
 	set := func(field string, value float64, from string) {
 		v := value
 		switch field {
@@ -217,33 +326,96 @@ func (s *Service) moduleResources(ctx context.Context, m *model.ForecastModule, 
 		}
 		row.Sources[field] = from
 	}
-	if w.OK && w.Spec != nil {
-		for field, value := range map[string]float64{"cpu_request": w.Spec.CPURequest, "cpu_limit": w.Spec.CPULimit, "memory_request": w.Spec.MemoryRequest, "memory_limit": w.Spec.MemoryLimit} {
-			if value > 0 {
-				set(field, value, "kubernetes")
-			} else {
-				row.Errors[field] = notInPodSpec
+	done := map[string]bool{}
+	whys := map[string][]string{}
+	missing := func() []string {
+		var out []string
+		for _, f := range fields {
+			if !done[f] {
+				out = append(out, f)
 			}
 		}
-		return
+		return out
 	}
-	l := s.newLiveLoader(ctx, m, at.Add(-resourceWindow), at)
-	l.only = map[string]bool{"replicas": true}
-	for _, f := range resourceKinds {
-		l.only[f.kind] = true
+	var tpl *podTemplate
+	template := func() podTemplate {
+		if tpl == nil {
+			t := s.operatorTemplate(ctx, m, at)
+			tpl = &t
+		}
+		return *tpl
 	}
-	if w.OK {
-		l.podsHint, l.desired = w.PodsCounted(), w.Desired
-	}
-	l.readLive()
-	for _, f := range resourceKinds {
-		if series := l.get(f.kind); series != nil {
-			if v := lastValue(series.pod); v > 0 {
-				set(f.field, v, "prometheus")
-				continue
+	for _, source := range s.resourceSourceOrder(ctx) {
+		if len(missing()) == 0 {
+			break
+		}
+		switch source {
+		case SourceOperator:
+			t := template()
+			switch {
+			case t.spec == nil:
+				for _, f := range missing() {
+					whys[f] = append(whys[f], t.why)
+				}
+			case !t.fresh:
+				for _, f := range missing() {
+					whys[f] = append(whys[f], fmt.Sprintf("the last report of the operator is %s old, older than %s", at.Sub(t.at).Round(time.Minute), k8sReportMaxAge))
+				}
+			default:
+				for _, f := range missing() {
+					if v := t.spec.valueOf(f); v > 0 {
+						set(f, v, "kubernetes")
+					} else {
+						row.Errors[f] = notInPodSpec
+					}
+					done[f] = true
+				}
+			}
+		case SourcePrometheus:
+			want := missing()
+			w := s.workloadReplicas(ctx, m, at)
+			l := s.newLiveLoader(ctx, m, at.Add(-resourceWindow), at)
+			l.only = map[string]bool{"replicas": true}
+			for _, f := range resourceKinds {
+				if hasSource(want, f.field) {
+					l.only[f.kind] = true
+				}
+			}
+			if w.OK {
+				l.podsHint, l.desired = w.PodsCounted(), w.Desired
+			}
+			l.readLive()
+			for _, f := range resourceKinds {
+				if !hasSource(want, f.field) {
+					continue
+				}
+				if series := l.get(f.kind); series != nil {
+					if v := lastValue(series.pod); v > 0 {
+						set(f.field, v, SourcePrometheus)
+						done[f.field] = true
+						continue
+					}
+				}
+				whys[f.field] = append(whys[f.field], l.whyNoFigure(f.kind))
 			}
 		}
-		row.Errors[f.field] = l.whyNoFigure(f.kind)
+	}
+	// neither source gave these: the report of the operator, however old, is what the template was when it was last seen
+	if t := template(); t.spec != nil && !t.fresh {
+		for _, f := range missing() {
+			if v := t.spec.valueOf(f); v > 0 {
+				set(f, v, sourceStale)
+				done[f] = true
+				observed := t.at
+				row.OperatorAt = &observed
+			}
+		}
+	}
+	for _, f := range missing() {
+		row.Errors[f] = strings.Join(whys[f], " | ")
+		if row.Errors[f] == "" {
+			row.Errors[f] = "no source gave this figure"
+		}
 	}
 }
 

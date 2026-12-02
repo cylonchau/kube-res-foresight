@@ -190,3 +190,34 @@ func TestTheStretchesWithoutARecordAreFilledNewestFirst(t *testing.T) {
 	assert.True(t, near(cycles, at.Add(-30*time.Minute), time.Hour))
 	assert.False(t, near(cycles, at.Add(-5*time.Hour), time.Hour))
 }
+
+// A figure made on less of the window than the platform asks for (the module asked for less) may raise the Requests and the replicas, never lower them.
+func TestAProvisionalResultIsHeldAtOrAboveWhatRuns(t *testing.T) {
+	m := &model.ForecastModule{RecCaliber: ""}
+	m.ID = 1
+	cpu := &overprovision.Result{Resource: overprovision.CPU, Request: 2, Limit: 4, Suggested: 0.8, SuggestedLimit: 1.2, Coverage: 0.3, CoverageNeeded: 0.25, Provisional: true,
+		Formula: "max(P90 0.5 / 80% = 0.6)", Usage: overprovision.Usage{Points: 30}}
+	plan := &overprovision.ReplicaPlan{Current: 5, Needed: 3, Direction: overprovision.ScaleIn, ThisRound: 4}
+	d := &DetailOverprovision{ModuleOverprovision: &ModuleOverprovision{ModuleID: 1, Recommend: &WindowOverprovision{Label: "7d", CPU: cpu, ReplicaPlan: plan}}}
+	row := ruleRowOf(m, d, time.Now())
+	assert.True(t, row.Certain)
+	assert.EqualValues(t, 2000, row.CPURecommendedMilli, "not below the 2 cores that run")
+	assert.EqualValues(t, 4000, row.CPULimitMilli, "nor the Limits")
+	assert.Equal(t, 5, row.RecommendedReplicas)
+	assert.Zero(t, row.ReplicasDelta)
+	assert.Equal(t, overprovision.ScaleSame, row.Direction)
+	assert.Contains(t, row.Caution, "provisional")
+
+	// a figure that asks for more than runs is raised as it is
+	cpu.Suggested, cpu.SuggestedLimit = 3, 4.5
+	plan.Needed = 8
+	row = ruleRowOf(m, d, time.Now())
+	assert.EqualValues(t, 3000, row.CPURecommendedMilli)
+	assert.Equal(t, 8, row.RecommendedReplicas)
+
+	// the platform's share reached: a figure like any other, and it may be lowered
+	cpu.Provisional, cpu.Suggested, cpu.SuggestedLimit, plan.Needed = false, 0.8, 1.2, 3
+	row = ruleRowOf(m, d, time.Now())
+	assert.EqualValues(t, 800, row.CPURecommendedMilli)
+	assert.Equal(t, 3, row.RecommendedReplicas)
+}

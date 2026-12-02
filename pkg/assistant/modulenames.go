@@ -31,6 +31,7 @@ var englishSettingNames = map[string]string{
 	"fallback_memory_bytes":       "Fallback memory (bytes)",
 	"ttl_seconds":                 "Recommendation validity (seconds)",
 	"rec_window_minutes":          "Statistics window (minutes)",
+	"rec_coverage_percent":        "Data coverage (%)",
 	"rec_caliber":                 "Calculation basis",
 	"rec_p90_target":              "P90 target share",
 	"rec_p95_target":              "P95 target share",
