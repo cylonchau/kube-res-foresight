@@ -37,7 +37,7 @@
 <tr><td>CPU、内存 Requests 余量（不加）</td><td>在三个百分位的最大需求上再加的比例，0.1 即多 10%。</td><td>CPU、内存分别设。</td></tr>
 <tr><td>CPU、内存 Limits 系数（120%）</td><td>推荐 Limits = max(推荐 Requests, P99 × 系数)。</td><td>填 1.2 就是 P99 × 1.2，不得小于 1。内存的系数不要压得太低：Limits 低于峰值会被 OOM 杀掉。</td></tr>
 <tr><td>Limits 峰值占比上限（90%）</td><td>推荐副本下，全副本 P99 使用量不超过 Limits 总和的这个比例。</td><td>防止副本被减得太少，峰值顶到 Limits。</td></tr>
-<tr><td>保底系数</td><td>大于 0 时，推荐不低于模块填写的 Pod Requests × 它。</td><td>0 关闭。</td></tr>
+<tr><td>保底系数</td><td>大于 0 时，推荐不低于模块填写的 Pod Requests × 它。</td><td>0 关闭。Pod Requests 就是“单个 Pod 的请求值”，资源大盘的“应用到模块”也写在这里，见<a href="resource-dashboard.html#apply">应用到模块</a>。</td></tr>
 </tbody></table>
 <p>三个百分位的合理区间、超配分级、CPU 限流界限、分析周期只在系统设置里改；模块列表的“参数”窗口里能看到它们，标“系统设置”。</p>
 <div data-screenshot="form-coefficients">推荐模式计算系数：计算口径、P90、P95、P99 目标占比、持续时间窗口、Requests 余量、Limits 系数和峰值占比上限，填 0 表示跟随系统设置；下面的公式随填写的值变化。</div>
