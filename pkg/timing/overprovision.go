@@ -78,7 +78,7 @@ var (
 		Remark: "The share of the window that must have measured data for a high confidence (10-100)."}
 	OPCoverageMid = Param{Key: "analysis.coverage_medium_percent", Default: 50, Min: 5, Max: 99,
 		Name:   "Data Coverage For Any Suggestion (percent)",
-		Remark: "Under this share of the window with data, the confidence is low and no suggestion is made; from it up the confidence is medium (5-99)."}
+		Remark: "Under this share of the window with data, the confidence is low and no suggestion is made; from it up the confidence is medium (5-99). A module of the recommendation mode may ask for its own, smaller share (Data coverage in its parameters); what it gives under this share is provisional: it may raise a figure, never lower one."}
 	OPRetentionDays = Param{Key: "analysis.result_retention_days", Default: 90, Min: 1, Max: 3650,
 		Name:   "Analysis Result Retention (days)",
 		Remark: "How long the stored results of the over-provisioning analysis are kept (1-3650). The scheduled analysis adds seven windows for each resource of each module on every run."}

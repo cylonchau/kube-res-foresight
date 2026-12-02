@@ -21,6 +21,11 @@
 <p>依据里，持续使用量是大字，原始百分位是小字；还会给出使用量超过推荐 Requests 的时间占比、分几段、最长连续多少分钟。</p>
 <h2 id="no-suggestion">为什么有的模块没有推荐</h2>
 <p>表里的 P90、P95、P99 推荐都是“-”、页头写着“数据不足”，不是 Prometheus 读不到，而是推荐用的统计窗口（默认 7 天）里有使用量的时间不到一半，平台不拿太少的数据下结论。页面会写出数字：窗口里应有多少个点、实际读到多少个、占多少、相当于几天的数据。常见原因：模块刚上线；工作负载或标签改过名，旧名字下的历史对不上；Prometheus（含 Thanos）的保留期比统计窗口短。处理：等数据积累，或在模块参数里把“统计时间窗口”改短（例如数据只有 3 天就设 3 天）；推荐模式下改短后下一个计算周期就会给出结果。图表窗口选多长不影响这一点，它只管折线图。</p>
+<h2 id="figure-sources">Requests 与 Limits 的两个来源</h2>
+<p>列表里每个模块单 Pod 的 Requests、Limits 有两个来源，一个数一个数地取：</p>
+<ol><li><strong>Operator</strong>：它上报的 Pod 模板，就是 Kubernetes 里实际配置的值。15 分钟内的上报是“现在”的；模板里设了的数直接用，没设的写“未设置”，不会再去 Prometheus 里找一个替代。副本数为 0 的工作负载、模板里什么都没设的，也照实读。</li><li><strong>Prometheus</strong>：按模块绑定的指标模板（<code>k8s_cpu_requests</code>、<code>k8s_cpu_limits</code>、<code>k8s_mem_requests</code>、<code>k8s_mem_limits</code>）查最近 1 小时，取最新的点。</li></ol>
+<p>先问谁由系统参数 <code>analysis.resource_source_order</code> 决定，默认 <code>operator,prometheus</code>，也可以写 <code>prometheus,operator</code>。一个来源拿不到某个数，就换另一个来源；两个都拿不到时，用 Operator 最近一次的上报（哪怕已经过期，悬停写明来源是“已超过 15 分钟没有更新的上报”）。还是没有，这一格写“两个来源都没有”，悬停写出两个来源各自的原因，<strong>不会显示成 0，也不会用推荐值或平台算出来的数代替</strong>。</p>
+<p>以前版本更新后，旧集群明明已经上报却读不到，原因有几种，现在都读得出来：上报超过 15 分钟就整体放弃、工作负载暂时缩到 0 副本就放弃、Pod 模板里什么都没设就被当成没上报而去查 Prometheus 并报“读取失败”。</p>
 <h2 id="two-ways">两种调整办法，分开算、分开列</h2>
 <ul><li><strong>① 调整副本数（Pod 配置不变）：</strong>每个 Pod 的 Requests 不变，算需要几个副本。优先建议：它不改 Pod 配置，负载自己重新分摊。</li><li><strong>② 调整单 Pod 配置（副本数不变）：</strong>副本数保持现在的，推荐每个 Pod 的 CPU、内存 Requests 和 Limits。只有副本数调不动时才建议改它。</li></ul>
 <p>两张表各有一列“当前值”、三个百分位列（按 P90、P95、P99 推荐）和“MAX”。列里的数字是按该百分位推荐的结果，不是实测使用量；实测的百分位在页面下方的使用量表和折线图里。方案①里的 CPU Requests、内存 Requests 都是单 Pod 口径，表头旁的“?”有说明。</p>

@@ -115,3 +115,113 @@ func TestTheResourceTableReadsWhatTheAnalysisReads(t *testing.T) {
 	require.NotNil(t, detail.Recommend.CPU)
 	assert.InDelta(t, *row.CPURequest, detail.Recommend.CPU.Request, 1e-9, "the same figure on both pages")
 }
+
+// forget empties the readings kept of the table, so the next ask reads again.
+func (f *fixture) forgetResources() {
+	f.svc.resources.mu.Lock()
+	f.svc.resources.entries = nil
+	f.svc.resources.mu.Unlock()
+}
+
+func (f *fixture) report(t *testing.T, age time.Duration, desired int, containers string) {
+	t.Helper()
+	require.NoError(t, f.db.AutoMigrate(&model.WorkloadConfig{}))
+	f.svc.Inventory = rdb.NewInventoryDAO(f.db)
+	require.NoError(t, f.db.Where("module_id = ?", f.module.ID).Delete(&model.WorkloadConfig{}).Error)
+	require.NoError(t, f.db.Create(&model.WorkloadConfig{ModuleID: f.module.ID, ObservedAt: f.svc.now().Add(-age), Desired: desired, Ready: desired, Containers: containers, Pods: "[]"}).Error)
+}
+
+const fullTemplate = `[{"name":"app","requests":{"cpu_milli":500,"memory_bytes":1073741824},"limits":{"cpu_milli":1000,"memory_bytes":2147483648}}]`
+
+// The figures come from the two sources, a figure at a time: the operator's recent report first, Prometheus for what it does not give, and the last report however old when neither does;
+// a figure nothing gives is missing with the reason of each source, never 0. (Prometheus here answers the Requests, 16 over the 4 replicas, and no Limits.)
+func TestTheResourceFiguresComeFromTheOperatorThenPrometheusThenAnOldReport(t *testing.T) {
+	ctx := context.Background()
+	f := opFixture(t)
+	f.withReplicas()
+	f.withRequests(t, 0)
+	require.NoError(t, f.db.AutoMigrate(&model.WorkloadConfig{}))
+	f.svc.Inventory = rdb.NewInventoryDAO(f.db)
+
+	// no report at all: Prometheus for the Requests, and the Limits are missing with the reason of each source
+	got, err := f.svc.OverprovisionResources(ctx)
+	require.NoError(t, err)
+	row := got.Rows[0]
+	require.NotNil(t, row.CPURequest, "%v", row.Errors)
+	assert.InDelta(t, 4.0, *row.CPURequest, 1e-9)
+	assert.Equal(t, "prometheus", row.Sources["cpu_request"])
+	assert.Nil(t, row.CPULimit, "no Limits anywhere is not a Limits of 0")
+	assert.Contains(t, row.Errors["cpu_limit"], "the operator has not reported this workload")
+
+	// a report that is too old: Prometheus still answers the Requests; the Limits it has not are the old report's, marked as old and with the time it was made
+	f.forgetResources()
+	f.report(t, time.Hour, 4, fullTemplate)
+	got, _ = f.svc.OverprovisionResources(ctx)
+	row = got.Rows[0]
+	assert.Equal(t, "prometheus", row.Sources["cpu_request"])
+	assert.Equal(t, "kubernetes_stale", row.Sources["cpu_limit"])
+	assert.InDelta(t, 1.0, *row.CPULimit, 1e-9)
+	assert.InDelta(t, float64(2<<30), *row.MemoryLimit, 1)
+	require.NotNil(t, row.OperatorAt)
+
+	// a recent report is the Pod template: what it sets is taken, what it does not set is said not to be set, and Prometheus does not fill it in
+	f.forgetResources()
+	f.report(t, time.Minute, 4, `[{"name":"app","requests":{"cpu_milli":500,"memory_bytes":1073741824},"limits":{"cpu_milli":1000}}]`)
+	got, _ = f.svc.OverprovisionResources(ctx)
+	row = got.Rows[0]
+	assert.Equal(t, "kubernetes", row.Sources["cpu_request"])
+	assert.InDelta(t, 0.5, *row.CPURequest, 1e-9)
+	assert.Nil(t, row.MemoryLimit)
+	assert.Equal(t, notInPodSpec, row.Errors["memory_limit"])
+
+	// a workload scaled to zero still has its template; one that sets nothing is a template that sets nothing, not a failed read
+	f.forgetResources()
+	f.report(t, time.Minute, 0, fullTemplate)
+	got, _ = f.svc.OverprovisionResources(ctx)
+	assert.Equal(t, "kubernetes", got.Rows[0].Sources["memory_limit"])
+	f.forgetResources()
+	f.report(t, time.Minute, 3, `[{"name":"app","requests":{},"limits":{}}]`)
+	got, _ = f.svc.OverprovisionResources(ctx)
+	for _, field := range []string{"cpu_request", "cpu_limit", "memory_request", "memory_limit"} {
+		assert.Equal(t, notInPodSpec, got.Rows[0].Errors[field], field)
+	}
+	assert.Nil(t, got.Rows[0].CPURequest, "a figure that is not set is not 0")
+}
+
+// Neither source: the figure is missing, with the reason of each, and nothing stands in for it.
+func TestAFigureNoSourceGivesIsMissingWithTheReasonOfEach(t *testing.T) {
+	f := opFixture(t)
+	f.withReplicas()
+	got, err := f.svc.OverprovisionResources(context.Background())
+	require.NoError(t, err)
+	row := got.Rows[0]
+	assert.Nil(t, row.CPURequest)
+	assert.Nil(t, row.CPULimit)
+	why := row.Errors["cpu_request"]
+	assert.Contains(t, why, "the operator has not reported this workload")
+	assert.Contains(t, why, " | ", "the reason of the operator and the reason of Prometheus")
+	assert.Contains(t, why, "k8s_cpu_requests")
+}
+
+// The order is a system parameter: with Prometheus first it answers with its own figure even where the operator has one, and the operator gives what Prometheus does not.
+func TestTheOrderOfTheSourcesIsASystemParameter(t *testing.T) {
+	f := opFixture(t)
+	f.withReplicas()
+	f.withRequests(t, 0)
+	ctx := context.Background()
+	f.report(t, time.Minute, 4, fullTemplate)
+	f.svc.Config = rdb.NewSysConfigDAO(f.db)
+
+	got, _ := f.svc.OverprovisionResources(ctx)
+	assert.Equal(t, "kubernetes", got.Rows[0].Sources["cpu_request"], "the default order")
+	assert.InDelta(t, 0.5, *got.Rows[0].CPURequest, 1e-9)
+
+	require.NoError(t, f.db.Create(&model.SysConfig{ConfigKey: KeyResourceSources, ConfigValue: "prometheus,operator", ConfigName: "order"}).Error)
+	f.svc.Config = rdb.NewSysConfigDAO(f.db)
+	f.forgetResources()
+	got, _ = f.svc.OverprovisionResources(ctx)
+	assert.Equal(t, "prometheus", got.Rows[0].Sources["cpu_request"])
+	assert.InDelta(t, 4.0, *got.Rows[0].CPURequest, 1e-9)
+	assert.Equal(t, "kubernetes", got.Rows[0].Sources["cpu_limit"], "what Prometheus does not give is the operator's")
+	assert.Equal(t, []string{"operator", "prometheus"}, (&Service{}).resourceSourceOrder(ctx))
+}

@@ -7,6 +7,7 @@ import (
 	"github.com/cylonchau/kube-res-foresight/pkg/assistant"
 	"github.com/cylonchau/kube-res-foresight/pkg/clustersvc"
 	"github.com/cylonchau/kube-res-foresight/pkg/dao/rdb"
+	"github.com/cylonchau/kube-res-foresight/pkg/forecastsvc"
 	"github.com/cylonchau/kube-res-foresight/pkg/inventorysvc"
 	"github.com/cylonchau/kube-res-foresight/pkg/ldapauth"
 	"github.com/cylonchau/kube-res-foresight/pkg/model"
@@ -378,12 +379,13 @@ func EnsureDefaultConfigs() error {
 	for _, p := range timing.All() {
 		configs = append(configs, model.SysConfig{ConfigKey: p.Key, ConfigValue: strconv.Itoa(p.Default), ConfigName: p.Name, Remark: p.Remark})
 	}
-	configs = append(configs, ldapauth.DefaultConfigs()...)     // LDAP login is an ordinary system parameter group, off by default
-	configs = append(configs, email.DefaultConfigs()...)        // the e-mail channel of the notifications: empty until an administrator sets the SMTP server
-	configs = append(configs, assistant.DefaultConfigs()...)    // the switch of the AI assistant: off until an administrator turns it on
-	configs = append(configs, inventorysvc.DefaultConfigs()...) // the cluster name and the addresses of Grafana and of the platform
-	configs = append(configs, clustersvc.DefaultConfigs()...)   // the Cluster Agent: whether events are collected, which are not sent, the rules that read them
-	configs = append(configs, resourcequery.Configs()...)       // the PromQL the resource pages and the Grafana dashboard share, at its defaults
+	configs = append(configs, ldapauth.DefaultConfigs()...)            // LDAP login is an ordinary system parameter group, off by default
+	configs = append(configs, email.DefaultConfigs()...)               // the e-mail channel of the notifications: empty until an administrator sets the SMTP server
+	configs = append(configs, assistant.DefaultConfigs()...)           // the switch of the AI assistant: off until an administrator turns it on
+	configs = append(configs, inventorysvc.DefaultConfigs()...)        // the cluster name and the addresses of Grafana and of the platform
+	configs = append(configs, forecastsvc.ResourceDefaultConfigs()...) // where the Requests and Limits of the resource dashboard come from, and in which order
+	configs = append(configs, clustersvc.DefaultConfigs()...)          // the Cluster Agent: whether events are collected, which are not sent, the rules that read them
+	configs = append(configs, resourcequery.Configs()...)              // the PromQL the resource pages and the Grafana dashboard share, at its defaults
 	for i := range configs {
 		words := configs[i].Remark
 		if err := model.DB.Where("config_key = ?", configs[i].ConfigKey).FirstOrCreate(&configs[i]).Error; err != nil {

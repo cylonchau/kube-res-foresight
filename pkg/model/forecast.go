@@ -235,6 +235,10 @@ type ForecastModule struct {
 	// RecWindowMinutes is the statistics window of the recommendation mode of the module: the use the percentiles are read over. 0 takes the platform's (the system parameter
 	// "Recommendation Analysis Period"); else 1, 7, 15 or 30 days.
 	RecWindowMinutes int `gorm:"not null;default:0" json:"rec_window_minutes" column_setting:"false"`
+	// RecCoveragePercent is the share of that window that must have data before the recommendation mode gives any figure for the module (5 to 99). 0 takes the platform's (the system
+	// parameter "Data Coverage For Any Suggestion"). It is the recommendation mode's own: the forecast mode has its own data requirements and neither reads the other. A result made
+	// under the platform's share only because the module asked for less is provisional: it may raise the figures, never lower them.
+	RecCoveragePercent int `gorm:"not null;default:0" json:"rec_coverage_percent" column_setting:"false"`
 	// ResourceClass sets the resource class of the module (one of ResourceClasses); "" leaves it to the calculation, which compares the memory and the CPU one Pod uses (see
 	// forecastsvc.ModuleClass).
 	ResourceClass string `gorm:"type:varchar(8);not null;default:''" json:"resource_class" column_setting:"false"`
@@ -560,6 +564,9 @@ func (m *ForecastModule) Validate() error {
 		if v < 0 || v > 86400 {
 			return fmt.Errorf("%s must be between 0 and 86400", name)
 		}
+	}
+	if m.RecCoveragePercent != 0 && (m.RecCoveragePercent < 5 || m.RecCoveragePercent > 99) {
+		return fmt.Errorf("rec_coverage_percent must be 0 (the platform's share) or between 5 and 99")
 	}
 	switch m.RecWindowMinutes {
 	case 0, 1440, 10080, 21600, 43200:

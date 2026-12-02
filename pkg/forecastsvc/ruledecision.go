@@ -50,6 +50,8 @@ func ruleRowOf(m *model.ForecastModule, d *DetailOverprovision, at time.Time) *m
 	row.Period, row.Partial, row.Caliber = rec.Label, d.Partial, m.RecCaliber
 	var formulas []string
 	certain, read, used := true, false, false
+	// provisional: a resource whose figure rests on less of the window than the platform asks for, only because the module asked for less (see overprovision.Result.Provisional)
+	provisional, share, accepted := false, 0.0, 0.0
 	resource := func(r *overprovision.Result, a *AdviceResource) (set bool, current, recommended, limit int64, p90, p95, p99 float64, status string) {
 		if r == nil || a == nil {
 			return
@@ -59,6 +61,15 @@ func ruleRowOf(m *model.ForecastModule, d *DetailOverprovision, at time.Time) *m
 		// A calculation can be acted on when the use gave a figure at the basis of the module. A resource whose Requests are not known has no verdict (over or under), and its
 		// figure is worked out of the use all the same; a window shorter than the platform's is the module's own choice.
 		suggested, suggestedLimit, formula := atCaliber(r, m.RecCaliber)
+		if suggested > 0 && r.Provisional {
+			// too little of the window to lower anything on: the figure may be raised, never lowered below what runs now
+			provisional, share, accepted = true, r.Coverage, r.CoverageNeeded
+			suggested = math.Max(suggested, r.Request)
+			if suggestedLimit > 0 {
+				suggestedLimit = math.Max(suggestedLimit, r.Limit)
+			}
+			formula += " (provisional: held at or above what runs now)"
+		}
 		if formula != "" {
 			formulas = append(formulas, r.Resource+": "+formula)
 		}
@@ -69,7 +80,7 @@ func ruleRowOf(m *model.ForecastModule, d *DetailOverprovision, at time.Time) *m
 				case r.Usage.Points == 0:
 					row.Caution = r.Resource + ": no usage data over the window"
 				case r.Suggested <= 0:
-					row.Caution = fmt.Sprintf("%s: not enough data over the window yet (%.0f%% of it has data)", r.Resource, r.Coverage*100)
+					row.Caution = fmt.Sprintf("%s: not enough data over the window yet (%.0f%% of it has data, %.0f%% is needed)", r.Resource, r.Coverage*100, r.CoverageNeeded*100)
 				default:
 					row.Caution = r.Resource + ": there is no figure for " + m.RecCaliber + " (its share of the Requests is not set)"
 				}
@@ -114,6 +125,10 @@ func ruleRowOf(m *model.ForecastModule, d *DetailOverprovision, at time.Time) *m
 			row.ReplicasDelta = 0 // the workload's replicas are not known: there is no difference to speak of
 		}
 		row.Direction, row.Binding, row.ThisRound = plan.Direction, plan.Binding, plan.ThisRound
+		if provisional && plan.Current > 0 && plan.Needed < plan.Current {
+			// the same hold for the replicas: a count made of too little history is not fewer than the one that runs
+			row.RecommendedReplicas, row.ReplicasDelta, row.Direction, row.ThisRound = plan.Current, 0, overprovision.ScaleSame, plan.Current
+		}
 		row.ReplicasFormula = clip(plan.Formula, 600)
 		reasons = append(reasons, plan.Reasons...)
 	}
@@ -124,6 +139,9 @@ func ruleRowOf(m *model.ForecastModule, d *DetailOverprovision, at time.Time) *m
 		}
 	}
 	row.NoData = !used
+	if provisional && certain && row.Caution == "" {
+		row.Caution = fmt.Sprintf("provisional: %.0f%% of the window has data, %.0f%% accepted here, more is asked: raised, never lowered", share*100, accepted*100)
+	}
 	// a metric the formula is made of that was not answered in time leaves the figures short; one that only shows something else does not
 	if late := unanswered(d); len(late) > 0 {
 		certain = false

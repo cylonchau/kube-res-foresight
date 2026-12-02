@@ -370,3 +370,36 @@ func TestTheLimitsCoefficientIsAMultipleOfTheP99NotAMarginOnTopOfIt(t *testing.T
 	assert.Contains(t, r.Formula, "x 1.10)")
 	assert.GreaterOrEqual(t, r.SuggestedLimit, r.Suggested)
 }
+
+// A module may ask for a smaller share of the window than the platform: its figure is then made on less data, says what it asked for, and is provisional until the platform's share is reached.
+func TestAModuleMayAskForLessOfTheWindowAndItsFigureIsProvisional(t *testing.T) {
+	p := DefaultParams()
+	p.BaselineMinutes = 0
+	p.SystemCoverageMid = p.CoverageMid // the platform's 50%
+	p.CoverageMid = 0.25                // the module accepts 25%
+	in := input(CPU, 100, flat(30, 10))
+	in.WindowMinutes = 500 // 30 of 100: 30%
+	r := Analyze(in, p)
+	assert.Greater(t, r.Suggested, 0.0, "30% is enough for a module that asked for 25%")
+	assert.InDelta(t, 0.25, r.CoverageNeeded, 1e-9)
+	assert.True(t, r.Provisional)
+
+	// 60%: the platform's share is reached, the figure stands as any other
+	in = input(CPU, 100, flat(60, 10))
+	in.WindowMinutes = 500
+	assert.False(t, Analyze(in, p).Provisional)
+
+	// under what the module asked for: nothing, and the share that was asked for is said
+	in = input(CPU, 100, flat(20, 10))
+	in.WindowMinutes = 500
+	r = Analyze(in, p)
+	assert.Zero(t, r.Suggested)
+	assert.InDelta(t, 0.25, r.CoverageNeeded, 1e-9)
+	assert.False(t, r.Provisional)
+
+	// a module that asked for nothing of its own is as before
+	p.CoverageMid = p.SystemCoverageMid
+	in = input(CPU, 100, flat(30, 10))
+	in.WindowMinutes = 500
+	assert.Zero(t, Analyze(in, p).Suggested)
+}

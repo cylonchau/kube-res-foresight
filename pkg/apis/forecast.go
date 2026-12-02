@@ -40,6 +40,7 @@ type ModuleCreateReq struct {
 	ScaleUpCooldownSeconds   int     `json:"scale_up_cooldown_seconds"`
 	ScaleDownCooldownSeconds int     `json:"scale_down_cooldown_seconds"`
 	RecWindowMinutes         int     `json:"rec_window_minutes"`
+	RecCoveragePercent       int     `json:"rec_coverage_percent"`
 	ResourceClass            string  `json:"resource_class"`
 	LimitCPURatio            float64 `json:"limit_cpu_ratio"`
 	LimitMemoryRatio         float64 `json:"limit_memory_ratio"`
@@ -145,6 +146,7 @@ type ModuleUpdateReq struct {
 	ScaleUpCooldownSeconds   *int     `json:"scale_up_cooldown_seconds"`
 	ScaleDownCooldownSeconds *int     `json:"scale_down_cooldown_seconds"`
 	RecWindowMinutes         *int     `json:"rec_window_minutes"`
+	RecCoveragePercent       *int     `json:"rec_coverage_percent"`
 	ResourceClass            *string  `json:"resource_class"`
 	LimitCPURatio            *float64 `json:"limit_cpu_ratio"`
 	LimitMemoryRatio         *float64 `json:"limit_memory_ratio"`
