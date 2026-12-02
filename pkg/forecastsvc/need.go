@@ -236,9 +236,9 @@ func (s *Service) needOf(ctx context.Context, m *model.ForecastModule, bs boundS
 		n.CurrentFrom = "kubernetes"
 	}
 	n.CPU = NeedField{Needed: forecastNeed(free.CPUMilli), Recommended: rec.CPUMilli.Value, Current: currentCPU,
-		Min: m.MinCPUMilli, Max: m.MaxCPUMilli}
+		Min: m.FloorCPUMilli(), Max: m.MaxCPUMilli}
 	n.Memory = NeedField{Needed: forecastNeed(free.MemoryBytes), Recommended: rec.MemoryBytes.Value, Current: currentMemory,
-		Min: m.MinMemoryBytes, Max: m.MaxMemoryBytes}
+		Min: m.FloorMemoryBytes(), Max: m.MaxMemoryBytes}
 	n.Memory.Floored = rec.MemoryBytes.Floored
 	n.CPU.Held, n.CPU.HeldLimit = heldOf(detail.ResourceSpec, "cpu")
 	n.Memory.Held, n.Memory.HeldLimit = heldOf(detail.ResourceSpec, "memory")

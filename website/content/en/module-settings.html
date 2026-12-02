@@ -42,6 +42,28 @@
 <p>The reasonable ranges of the three percentiles, the over-provision grades, the CPU throttle limit and the analysis period are changed in the system settings only; the Parameters window of the module list shows them marked "System setting".</p>
 <div data-screenshot="form-coefficients">Coefficients of the recommendation mode: the basis, the P90, P95 and P99 target shares, the sustain window, the Requests margins, the Limits coefficients and the peak guard; 0 follows the system setting. The formulas below follow what is typed.</div>
 <div class="callout"><strong>The two "Limits coefficients" are not the same thing</strong><p>"CPU and memory Limits coefficient" affects only the <em>recommended</em> Limits of the resource dashboard. The "CPU limit ratio and memory limit ratio" in the basic information are what admission sets as the Limits of a new Pod = recommended Requests x ratio; see <a href="scaling.html#limit-ratios">Request and Limit ratios and the OOM floor</a>.</p></div>
+<h2 id="floor">Floor, cap and floor coefficient</h2>
+<p>Some Java programs use only 80m of CPU while they run and need a core or two to start. A recommendation that is too low can keep them from starting; a floor that is too high makes a module that uses little hold scheduling resources. So the CPU and the memory each have a floor, a floor coefficient and a cap, set in "Scaling protection and fallback":</p>
+<table><thead><tr><th>Parameter</th><th>Meaning</th></tr></thead><tbody>
+<tr><td>CPU / memory floor</td><td>The original floor you enter, 0 = not set. Only you change it: a recommendation and "Apply to the module" never do.</td></tr>
+<tr><td>CPU / memory floor coefficient</td><td>0.05 to 1, 0 = no coefficient (the floor as it is).</td></tr>
+<tr><td>CPU / memory cap</td><td>The most a recommendation may be, 0 = not set.</td></tr>
+</tbody></table>
+<p>It is worked out every time from the original floor you entered:</p>
+<pre data-language="Text"><code>effective floor = original floor x floor coefficient
+final recommendation = MIN( MAX(original recommendation, effective floor), cap )</code></pre>
+<table><thead><tr><th></th><th>CPU</th><th>Memory</th></tr></thead><tbody>
+<tr><td>Original floor</td><td>1000m</td><td>2 GiB</td></tr>
+<tr><td>Floor coefficient</td><td>0.5</td><td>0.75</td></tr>
+<tr><td>Effective floor</td><td>500m</td><td>1.5 GiB</td></tr>
+<tr><td>Original recommendation</td><td>80m</td><td>1 GiB</td></tr>
+<tr><td>Final recommendation</td><td>500m</td><td>1.5 GiB</td></tr>
+</tbody></table>
+<div data-screenshot="floor-factor">The floor coefficient: the form says how the effective floor is worked out.</div>
+<p><strong>Applying again and again does not lower it.</strong> The effective floor is the original floor times the coefficient once, not the last result times it again: with an original floor of 1000m and a coefficient of 0.5 the first, the second and the third application all leave the effective floor at 500m, not 250m and 125m. "Apply to the module" writes only the final recommendation, into "Requests of one Pod" and the "degraded default"; it never writes the floor, the cap or the coefficient. The effective floor changes only when you change the floor or the coefficient.</p>
+<p>The effective floor may not be above the cap, or saving is refused (the floor itself may be above the cap, as long as it is not once it is multiplied by the coefficient).</p>
+<p>One rule is used everywhere, so what is recommended is what is written: the calculation of the recommendation mode every cycle, the recommendation of the forecast mode, "Apply to the module" of the resource dashboard, the answer the platform gives admission (Kyverno) and the Pod template the operator is asked to write. A figure outside it is written by neither admission nor the operator. The resource dashboard shows the original recommendation worked out from the use; the floor and the cap hold it when it is applied.</p>
+<p>Not to be mixed up with: the "floor coefficient by the stated request" (it needs "floor by the stated request" switched on) has the "Requests of one Pod" as its base and is used by the forecast mode only; the "floor coefficient" above acts on the floor.</p>
 <h2 id="oom-jvm">Calculation: OOM and JVM</h2>
 <table><thead><tr><th>Setting</th><th>Meaning</th><th>Default and how to set it</th></tr></thead><tbody>
 <tr><td>OOM look-back</td><td>How far back the forecast pipeline looks for OOM kills.</td><td>14 days.</td></tr>

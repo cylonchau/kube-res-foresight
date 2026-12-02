@@ -368,3 +368,42 @@ func TestATriggerCanReadTheGapOfTheResourceAssessment(t *testing.T) {
 	assert.False(t, detail.Triggers[0].Fired)
 	assert.Contains(t, detail.Triggers[0].Reason, "older than")
 }
+
+// The recommendation of the fixed formula is held to the effective floor and the cap of the module, as the forecast mode holds its own: a figure the use gives that is below what the Pod needs
+// to start with is raised to the floor set times its coefficient, and the calculation says so. The floor that was set is not touched, so the same calculation made again gives the same figure.
+func TestTheFixedFormulaIsHeldToTheEffectiveFloorAndTheCap(t *testing.T) {
+	f := ruleFixture(t)
+	ctx := context.Background()
+	plain, err := f.svc.RuleDecide(ctx, f.module.ID)
+	require.NoError(t, err)
+	require.True(t, plain.CPUSet && plain.MemorySet)
+
+	// a floor far above what the use asks for, brought down by its coefficient: 400 cores x 0.5 = 200 cores is still above the figure, so the figure is the floor
+	f.setModule(t, func(m *model.ForecastModule) {
+		m.MinCPUMilli, m.FloorCPUFactor = 400000, 0.5
+		m.MinMemoryBytes, m.FloorMemoryFactor = 400<<30, 0.5
+		m.MaxCPUMilli, m.MaxMemoryBytes = 0, 0
+	})
+	for round := 0; round < 3; round++ {
+		held, err := f.svc.RuleDecide(ctx, f.module.ID)
+		require.NoError(t, err)
+		assert.EqualValues(t, 200000, held.CPURecommendedMilli, "round %d: the effective floor", round+1)
+		assert.EqualValues(t, 200<<30, held.MemoryRecommendedBytes, "round %d", round+1)
+		assert.Contains(t, held.Formula, "effective floor", "the calculation says what held the figure")
+		assert.GreaterOrEqual(t, held.CPULimitMilli, held.CPURecommendedMilli, "the Limits are not under the Requests")
+	}
+	m, err := f.svc.Modules.Get(ctx, f.module.ID)
+	require.NoError(t, err)
+	assert.EqualValues(t, 400000, m.MinCPUMilli, "the floor that was set is not changed")
+
+	// the cap holds the other end
+	f.setModule(t, func(m *model.ForecastModule) {
+		m.MinCPUMilli, m.FloorCPUFactor, m.MinMemoryBytes, m.FloorMemoryFactor = 0, 0, 0, 0
+		m.MaxCPUMilli, m.MaxMemoryBytes = 10, 1<<20
+	})
+	capped, err := f.svc.RuleDecide(ctx, f.module.ID)
+	require.NoError(t, err)
+	assert.EqualValues(t, 10, capped.CPURecommendedMilli)
+	assert.EqualValues(t, 1<<20, capped.MemoryRecommendedBytes)
+	assert.Contains(t, capped.Formula, "cut to the cap")
+}

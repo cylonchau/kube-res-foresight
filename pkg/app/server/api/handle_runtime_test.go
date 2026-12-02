@@ -544,3 +544,17 @@ func TestAnAdmissionRecordNeedsTheUIDOfARealAdmissionRequestAndIsKeptOncePerUID(
 	assert.Equal(t, "rollout", row.Origin)
 	assert.Equal(t, "api", row.Workload)
 }
+
+// The Pod spec the operator is asked to write is held to the effective floor of the module (the floor set times its coefficient), the same as the recommendation is: a figure between the
+// effective floor and the floor set is written, one under the effective floor or over the cap is not.
+func TestThePodSpecIsHeldToTheEffectiveFloorAndTheCap(t *testing.T) {
+	m := &model.ForecastModule{MinCPUMilli: 1000, FloorCPUFactor: 0.5, MaxCPUMilli: 2000, MinMemoryBytes: 2 << 30, FloorMemoryFactor: 0.75}
+	r := &RuntimeRouter{}
+	spec := r.podSpecOf(context.Background(), m, &model.Recommendation{Version: 1, CPUSet: true, CPUMilli: 600, MemorySet: true, MemoryBytes: 1536 << 20})
+	require.NotNil(t, spec)
+	assert.EqualValues(t, 600, spec.CPUMilli, "600m is above the effective floor 500m, though under the floor set")
+	assert.EqualValues(t, 1536<<20, spec.MemoryBytes, "1.5 GiB is the effective floor of 2 GiB x 0.75")
+
+	assert.Nil(t, r.podSpecOf(context.Background(), m, &model.Recommendation{Version: 1, CPUSet: true, CPUMilli: 400, MemorySet: true, MemoryBytes: 1 << 30}), "under the effective floor nothing is written")
+	assert.Nil(t, r.podSpecOf(context.Background(), m, &model.Recommendation{Version: 1, CPUSet: true, CPUMilli: 3000}), "over the cap nothing is written")
+}

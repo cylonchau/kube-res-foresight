@@ -42,6 +42,28 @@
 <p>三个百分位的合理区间、超配分级、CPU 限流界限、分析周期只在系统设置里改；模块列表的“参数”窗口里能看到它们，标“系统设置”。</p>
 <div data-screenshot="form-coefficients">推荐模式计算系数：计算口径、P90、P95、P99 目标占比、持续时间窗口、Requests 余量、Limits 系数和峰值占比上限，填 0 表示跟随系统设置；下面的公式随填写的值变化。</div>
 <div class="callout"><strong>两个“Limits 系数”不是一回事</strong><p>“CPU、内存 Limits 系数”只影响资源大盘<em>推荐</em>的 Limits。基础信息里的“CPU limit 系数、内存 limit 系数”是准入给新 Pod 设置的 Limits = 推荐 Requests × 系数，见<a href="scaling.html#limit-ratios">Request、Limit 比例与 OOM 地板</a>。</p></div>
+<h2 id="floor">保底值、封顶值与保底系数</h2>
+<p>有的 Java 程序运行时只用 80m CPU，启动时却要一两个核。推荐值太低，启动可能失败；保底值填得太高，又让用量很低的模块占着调度资源。所以 CPU 和内存各有一组“保底值、保底系数、封顶值”，在“扩缩容保护与降级”里设置：</p>
+<table><thead><tr><th>参数</th><th>含义</th></tr></thead><tbody>
+<tr><td>CPU / 内存保底值</td><td>你填的原始保底值，0 表示不设。它只由你改，推荐和“应用到模块”都不会改它。</td></tr>
+<tr><td>CPU / 内存保底系数</td><td>0.05 到 1，0 表示不用系数（保底值照原样）。</td></tr>
+<tr><td>CPU / 内存封顶值</td><td>推荐值的上限，0 表示不设。</td></tr>
+</tbody></table>
+<p>计算方法每次都从你填的原始保底值出发：</p>
+<pre data-language="Text"><code>有效保底值 = 原始保底值 × 保底系数
+最终推荐值 = MIN( MAX(原始推荐值, 有效保底值), 封顶值 )</code></pre>
+<table><thead><tr><th></th><th>CPU</th><th>内存</th></tr></thead><tbody>
+<tr><td>原始保底值</td><td>1000m</td><td>2 GiB</td></tr>
+<tr><td>保底系数</td><td>0.5</td><td>0.75</td></tr>
+<tr><td>有效保底值</td><td>500m</td><td>1.5 GiB</td></tr>
+<tr><td>原始推荐值</td><td>80m</td><td>1 GiB</td></tr>
+<tr><td>最终推荐值</td><td>500m</td><td>1.5 GiB</td></tr>
+</tbody></table>
+<div data-screenshot="floor-factor">保底系数：表单里写出有效保底值是怎么算出来的。</div>
+<p><strong>不会越应用越低。</strong>有效保底值是用原始保底值乘一次系数得来的，不是在上一次的结果上再乘：原始保底值 1000m、系数 0.5，第一次、第二次、第三次应用推荐，有效保底值都是 500m，不会变成 250m、125m。“应用到模块”只把最终推荐值写进“单个 Pod 的请求值”和“降级默认”，从不写保底值、封顶值和保底系数；只有你自己改保底值或保底系数，有效保底值才跟着变。</p>
+<p>有效保底值不能高于封顶值，否则保存时被拒绝（保底值本身可以高于封顶值，只要乘了系数以后不高）。</p>
+<p>同一套规则用在所有地方，推荐结果和实际下发的结果一致：推荐模式每个周期的计算、预测模式的推荐、资源大盘的“应用到模块”、平台给准入（Kyverno）的回答、给 Operator 写 Pod 模板的内容。越过这个范围的数，准入和 Operator 都不会写。资源大盘上显示的是按用量算出的原始推荐值，应用时才按保底和封顶取。</p>
+<p>注意区分：另有一个“按声明请求量的保底系数”（需先打开“按声明请求量保底”），它的基数是“单个 Pod 的请求值”，只用于预测模式；上面的“保底系数”作用在保底值上。</p>
 <h2 id="oom-jvm">计算参数：OOM 与 JVM</h2>
 <table><thead><tr><th>配置项</th><th>含义</th><th>默认与怎么配</th></tr></thead><tbody>
 <tr><td>OOM 追溯天数</td><td>预测流水线看 OOM 的周期。</td><td>14 天。</td></tr>

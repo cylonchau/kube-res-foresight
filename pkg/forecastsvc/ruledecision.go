@@ -9,6 +9,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/cylonchau/kube-res-foresight/pkg/decision"
 	"github.com/cylonchau/kube-res-foresight/pkg/model"
 	"github.com/cylonchau/kube-res-foresight/pkg/overprovision"
 )
@@ -95,7 +96,20 @@ func ruleRowOf(m *model.ForecastModule, d *DetailOverprovision, at time.Time) *m
 		if r.Sustained != nil {
 			held = *r.Sustained
 		}
-		return suggested > 0, int64(math.Round(r.Request * scale)), int64(math.Round(suggested * scale)), int64(math.Round(suggestedLimit * scale)),
+		figure, limitFigure := int64(math.Round(suggested*scale)), int64(math.Round(suggestedLimit*scale))
+		if figure > 0 {
+			// the figure is held to the effective floor and the cap of the module, as a recommendation of the forecast mode is: what the dashboard works out from the use is not below
+			// what the Pod needs to start with, and what is given to the Pods is what is recorded here
+			bounded, note := boundedFigure(m, r.Resource, figure)
+			if note != "" {
+				formulas = append(formulas, r.Resource+": "+note)
+			}
+			figure = bounded
+			if limitFigure > 0 && limitFigure < figure {
+				limitFigure = figure // a Limits below the Requests is not a Pod spec
+			}
+		}
+		return suggested > 0, int64(math.Round(r.Request * scale)), figure, limitFigure,
 			held.P90, held.P95, held.P99, string(r.Status)
 	}
 	row.CPUSet, row.CPUCurrentMilli, row.CPURecommendedMilli, row.CPULimitMilli, row.CPUP90, row.CPUP95, row.CPUP99, row.CPUStatus = resource(rec.CPU, advice.CPU)
@@ -151,6 +165,34 @@ func ruleRowOf(m *model.ForecastModule, d *DetailOverprovision, at time.Time) *m
 	row.Reasons = clip(overprovision.JoinReasons(reasons), 400)
 	row.Formula = clip(strings.Join(formulas, "\n"), 1200)
 	return row
+}
+
+// boundedFigure holds a recommended Requests (millicores of CPU, bytes of memory) to the effective floor and the cap of the module (see model.ForecastModule.BoundCPUMilli) and says what
+// it did in words, nothing when the figure stands as it was.
+func boundedFigure(m *model.ForecastModule, resource string, figure int64) (int64, string) {
+	var bound, floor, cap int64
+	var set, floorSet int64
+	var factor float64
+	var text func(int64) string
+	if resource == overprovision.Memory {
+		bound, floor, cap, set, factor = m.BoundMemoryBytes(figure), m.FloorMemoryBytes(), m.MaxMemoryBytes, m.MinMemoryBytes, m.FloorMemoryFactor
+		text = decision.MemoryText
+	} else {
+		bound, floor, cap, set, factor = m.BoundCPUMilli(figure), m.FloorCPUMilli(), m.MaxCPUMilli, m.MinCPUMilli, m.FloorCPUFactor
+		text = func(v int64) string { return fmt.Sprintf("%dm", v) }
+	}
+	floorSet = set
+	switch {
+	case bound == figure:
+		return figure, ""
+	case bound > figure:
+		if factor > 0 && factor != 1 {
+			return bound, fmt.Sprintf("recommended %s, raised to the effective floor %s (the floor set %s x coefficient %g)", text(figure), text(floor), text(floorSet), factor)
+		}
+		return bound, fmt.Sprintf("recommended %s, raised to the floor %s", text(figure), text(floor))
+	default:
+		return bound, fmt.Sprintf("recommended %s, cut to the cap %s", text(figure), text(cap))
+	}
 }
 
 // atCaliber is the Requests and the Limits of a resource at the basis of the module, with the formula that gave them: MAX ("") is the recommendation of the analysis itself, which takes the

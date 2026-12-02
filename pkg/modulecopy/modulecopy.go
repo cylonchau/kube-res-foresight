@@ -110,6 +110,7 @@ func Apply(dst, src *model.ForecastModule, groups []string) {
 			dst.FallbackMinHistoryRatio, dst.MaxMissingRatio, dst.TTLSeconds, dst.Timezone = src.FallbackMinHistoryRatio, src.MaxMissingRatio, src.TTLSeconds, src.Timezone
 		case GroupResources:
 			dst.MinCPUMilli, dst.MaxCPUMilli, dst.MinMemoryBytes, dst.MaxMemoryBytes = src.MinCPUMilli, src.MaxCPUMilli, src.MinMemoryBytes, src.MaxMemoryBytes
+			dst.FloorCPUFactor, dst.FloorMemoryFactor = src.FloorCPUFactor, src.FloorMemoryFactor
 			dst.FallbackCPUMilli, dst.FallbackMemoryBytes = src.FallbackCPUMilli, src.FallbackMemoryBytes
 			dst.MinGPU, dst.MaxGPU, dst.FallbackGPU = src.MinGPU, src.MaxGPU, src.FallbackGPU
 			dst.LimitCPURatio, dst.LimitMemoryRatio, dst.NodePoolEnabled = src.LimitCPURatio, src.LimitMemoryRatio, src.NodePoolEnabled

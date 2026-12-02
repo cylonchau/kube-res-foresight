@@ -56,6 +56,8 @@ func settingsOf(m *model.ForecastModule) []moduleSetting {
 	set("bounds", "max_cpu_milli", "CPU 上限（毫核）", float64(m.MaxCPUMilli), "none", "A recommended CPU Requests above it is cut to it.")
 	set("bounds", "min_memory_bytes", "内存下限（字节）", float64(m.MinMemoryBytes), "none", "A recommended memory Requests below it is raised to it.")
 	set("bounds", "max_memory_bytes", "内存上限（字节）", float64(m.MaxMemoryBytes), "none", "A recommended memory Requests above it is cut to it.")
+	set("bounds", "floor_cpu_factor", "CPU 保底系数", m.FloorCPUFactor, "none", "The floor a recommended CPU Requests is held to is the CPU floor times this (1000m x 0.5 = 500m); the floor set is never changed by a recommendation. 0 = the floor as it is.")
+	set("bounds", "floor_memory_factor", "内存保底系数", m.FloorMemoryFactor, "none", "As the CPU one, for memory (2Gi x 0.75 = 1.5Gi). 0 = the floor as it is.")
 
 	set("pace", "scale_up_max_step", "扩容单次最大步长", float64(m.ScaleUpMaxStep), "none", "The most replicas one scale-up adds; the rest follows in later actions. 0 = no limit.")
 	set("pace", "scale_down_max_step", "缩容单次最大步长", float64(m.ScaleDownMaxStep), "none", "The most replicas one scale-down removes. 0 = no limit.")
