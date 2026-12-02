@@ -136,7 +136,7 @@ func (r *ForecastRouter) ListFallbacks(c *gin.Context) {
 
 	var cands []fallbackCandidate
 	if (kind == "" || kind == FallbackDegrade) && reason != reasonDecisionUnavailable {
-		recs, err := r.Predictions.DegradedSnapshots(ctx, rdb.FallbackFilter{ModuleID: uint(moduleID), Reason: reason, Since: since, Until: until}, maxFallbackScan)
+		recs, err := r.Predictions.DegradedSnapshots(ctx, rdb.FallbackFilter{ModuleID: uint(moduleID), Cluster: c.Query("cluster"), Reason: reason, Since: since, Until: until}, maxFallbackScan)
 		if err != nil {
 			query.InternalError(c, err)
 			return

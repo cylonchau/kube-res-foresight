@@ -57,7 +57,9 @@ type DashboardTotals struct {
 
 // DashboardModule is one module that needs a look, with what makes it so.
 type DashboardModule struct {
-	ID        uint   `json:"id"`
+	ID uint `json:"id"`
+	// Cluster is the cluster of the module (empty: the default cluster): two clusters may each have a module of the same name.
+	Cluster   string `json:"cluster"`
 	Name      string `json:"name"`
 	Namespace string `json:"namespace"`
 	Workload  string `json:"workload"`
@@ -74,6 +76,27 @@ type DashboardModule struct {
 	DegradedFields      []string `json:"degraded_fields"`
 	Flags               []string `json:"flags"`
 }
+
+// DashboardScaled is one module whose replicas the operator changed in the window, with what it did: how many scale-ups and scale-downs, and the newest change. It is made of the
+// records of the operator that were applied (the same records as the page of the scaling records) and of nothing else.
+type DashboardScaled struct {
+	ID        uint   `json:"id"`
+	Cluster   string `json:"cluster"`
+	Name      string `json:"name"`
+	Namespace string `json:"namespace"`
+	Workload  string `json:"workload"`
+	Ups       int    `json:"ups"`
+	Downs     int    `json:"downs"`
+	// the newest change: when, the action (ScaleUp or ScaleDown), the replicas before and after it, and what the replicas followed
+	LastAt         time.Time `json:"last_at"`
+	LastAction     string    `json:"last_action"`
+	LastFrom       int       `json:"last_from"`
+	LastTo         int       `json:"last_to"`
+	DecisionSource string    `json:"decision_source,omitempty"`
+}
+
+// maxScaled is how many modules the home page lists as recently scaled.
+const maxScaled = 12
 
 // DashboardBucket is what the operator applied in one stretch of the window.
 type DashboardBucket struct {
@@ -92,6 +115,9 @@ type Dashboard struct {
 	Totals      DashboardTotals   `json:"totals"`
 	Attention   []DashboardModule `json:"attention"`
 	Activity    []DashboardBucket `json:"activity"`
+	// Scaled are the modules whose replicas the operator changed in the window, the one changed last first; ScaledModules is how many there were in all.
+	Scaled        []DashboardScaled `json:"scaled"`
+	ScaledModules int               `json:"scaled_modules"`
 }
 
 // Dashboard builds the home page of the last hours (DefaultDelayHours when 0, at most MaxEffectHours).
@@ -104,7 +130,7 @@ func (s *Service) Dashboard(ctx context.Context, hours int) (*Dashboard, error) 
 	}
 	now := s.now()
 	since := now.Add(-time.Duration(hours) * time.Hour)
-	out := &Dashboard{At: now, Hours: hours, Attention: []DashboardModule{}}
+	out := &Dashboard{At: now, Hours: hours, Attention: []DashboardModule{}, Scaled: []DashboardScaled{}}
 
 	modules, err := s.Modules.AllModules(ctx)
 	if err != nil {
@@ -163,6 +189,7 @@ func (s *Service) Dashboard(ctx context.Context, hours int) (*Dashboard, error) 
 		out.Totals.ScaleUps += b.Ups
 		out.Totals.ScaleDowns += b.Downs
 	}
+	out.Scaled, out.ScaledModules = scaledOf(execs, modules)
 	if out.Totals.FailedRuns, err = s.Predictions.CountFailedTrainings(ctx, since); err != nil {
 		return nil, err
 	}
@@ -172,7 +199,7 @@ func (s *Service) Dashboard(ctx context.Context, hours int) (*Dashboard, error) 
 // moduleHealth is the state of one enabled module and the flags it earns. A module that is not asked to forecast, or that only observes,
 // makes no recommendation by design: it is not flagged for having none.
 func moduleHealth(m *model.ForecastModule, st *model.ModuleRunState, rec *model.Recommendation, now time.Time) DashboardModule {
-	row := DashboardModule{ID: m.ID, Name: m.Name, Namespace: m.Namespace, Workload: m.Workload, Mode: m.Mode, DegradedFields: []string{}, Flags: []string{}}
+	row := DashboardModule{ID: m.ID, Cluster: m.Cluster, Name: m.Name, Namespace: m.Namespace, Workload: m.Workload, Mode: m.Mode, DegradedFields: []string{}, Flags: []string{}}
 	if st != nil {
 		row.Algorithm, row.LastRunAt, row.LastError, row.ConsecutiveFailures = st.Selected, st.LastRunAt, st.LastError, st.ConsecutiveFailures
 		var fields map[string]string
@@ -221,6 +248,52 @@ func bucketHours(hours int) int {
 		return 6
 	}
 	return 24
+}
+
+// scaledOf lists the modules whose replicas were changed by the records (oldest first, as they are read), the one changed last first, and how many modules there were. It is pure.
+func scaledOf(execs []*model.ScalingExecution, modules []*model.ForecastModule) ([]DashboardScaled, int) {
+	byID := make(map[uint]*model.ForecastModule, len(modules))
+	for _, m := range modules {
+		byID[m.ID] = m
+	}
+	rows := map[uint]*DashboardScaled{}
+	for _, e := range execs {
+		if e.Action != actionScaleUp && e.Action != actionScaleDown {
+			continue
+		}
+		m := byID[e.ModuleID]
+		if m == nil {
+			continue
+		}
+		row := rows[m.ID]
+		if row == nil {
+			row = &DashboardScaled{ID: m.ID, Cluster: m.Cluster, Name: m.Name, Namespace: m.Namespace, Workload: m.Workload}
+			rows[m.ID] = row
+		}
+		if e.Action == actionScaleUp {
+			row.Ups++
+		} else {
+			row.Downs++
+		}
+		if !e.CreatedAt.Before(row.LastAt) {
+			row.LastAt, row.LastAction, row.LastFrom, row.LastTo, row.DecisionSource = e.CreatedAt, e.Action, e.Current, e.Desired, e.DecisionSource
+		}
+	}
+	out := make([]DashboardScaled, 0, len(rows))
+	for _, row := range rows {
+		out = append(out, *row)
+	}
+	sort.SliceStable(out, func(i, j int) bool {
+		if !out[i].LastAt.Equal(out[j].LastAt) {
+			return out[i].LastAt.After(out[j].LastAt)
+		}
+		return out[i].ID < out[j].ID
+	})
+	total := len(out)
+	if total > maxScaled {
+		out = out[:maxScaled]
+	}
+	return out, total
 }
 
 // activityOf counts the replica changes the operator applied in buckets from since to now, every bucket present even when nothing happened

@@ -58,10 +58,18 @@ func (r *ForecastRouter) RecommendationModules(c *gin.Context) {
 	}
 	keyword, state := strings.ToLower(strings.TrimSpace(c.Query("keyword"))), c.Query("state")
 	only := uintQuery(c, "module_id")
+	inCluster, err := r.modulesOfCluster(c)
+	if err != nil {
+		r.writeError(c, err)
+		return
+	}
 	counts := map[string]int{model.RunComputed: 0, model.RunUncertain: 0, model.RunFailed: 0, forecastsvc.RuleStateWaiting: 0, forecastsvc.RuleStateDisabled: 0}
 	rows := make([]*forecastsvc.RuleModule, 0, len(all))
 	for _, row := range all {
 		if only != 0 && row.ModuleID != only {
+			continue
+		}
+		if inCluster != nil && !inCluster[row.ModuleID] {
 			continue
 		}
 		if keyword != "" && !strings.Contains(strings.ToLower(row.Name+"\n"+row.Namespace+"\n"+row.Workload), keyword) {
@@ -110,10 +118,15 @@ func (r *ForecastRouter) RecommendationEffect(c *gin.Context) {
 		r.writeError(c, err)
 		return
 	}
-	if id := uintQuery(c, "module_id"); id != 0 {
+	inCluster, err := r.modulesOfCluster(c)
+	if err != nil {
+		r.writeError(c, err)
+		return
+	}
+	if id := uintQuery(c, "module_id"); id != 0 || inCluster != nil {
 		kept := rows[:0]
 		for _, row := range rows {
-			if row.ModuleID == id {
+			if (id == 0 || row.ModuleID == id) && (inCluster == nil || inCluster[row.ModuleID]) {
 				kept = append(kept, row)
 			}
 		}
@@ -122,6 +135,15 @@ func (r *ForecastRouter) RecommendationEffect(c *gin.Context) {
 	page, size := pageParams(c)
 	list, total := paginate(rows, page, size)
 	query.SuccessResponse(c, nil, gin.H{"list": list, "total": total, "page": page, "pageSize": size, "since": since})
+}
+
+// modulesOfCluster are the modules of the cluster a list is narrowed to (?cluster=); nil when it is not narrowed.
+func (r *ForecastRouter) modulesOfCluster(c *gin.Context) (map[uint]bool, error) {
+	cluster := strings.TrimSpace(c.Query("cluster"))
+	if cluster == "" {
+		return nil, nil
+	}
+	return r.Modules.IDsInCluster(c.Request.Context(), cluster)
 }
 
 type recommendationEvaluationRow struct {
@@ -136,7 +158,7 @@ type recommendationEvaluationRow struct {
 func (r *ForecastRouter) RecommendationEvaluations(c *gin.Context) {
 	page, size := pageParams(c)
 	ctx := c.Request.Context()
-	list, total, err := r.Service.Results.Evaluations(ctx, rdb.RecEvaluationFilter{ModuleID: uintQuery(c, "module_id"), Caliber: c.Query("caliber"), Covered: c.Query("covered"),
+	list, total, err := r.Service.Results.Evaluations(ctx, rdb.RecEvaluationFilter{ModuleID: uintQuery(c, "module_id"), Cluster: c.Query("cluster"), Caliber: c.Query("caliber"), Covered: c.Query("covered"),
 		AdoptedOnly: c.Query("adopted") == "true", Since: timeQuery(c, "from"), Until: timeQuery(c, "to")}, page, size)
 	if err != nil {
 		query.InternalError(c, err)
@@ -210,7 +232,7 @@ type recommendationRunRow struct {
 func (r *ForecastRouter) RecommendationRuns(c *gin.Context) {
 	page, size := pageParams(c)
 	ctx := c.Request.Context()
-	list, total, counts, err := r.Service.Results.Runs(ctx, rdb.RunFilter{ModuleID: uintQuery(c, "module_id"), Status: c.Query("status"),
+	list, total, counts, err := r.Service.Results.Runs(ctx, rdb.RunFilter{ModuleID: uintQuery(c, "module_id"), Cluster: c.Query("cluster"), Status: c.Query("status"),
 		Since: timeQuery(c, "from"), Until: timeQuery(c, "to")}, page, size)
 	if err != nil {
 		query.InternalError(c, err)

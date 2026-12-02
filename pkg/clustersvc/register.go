@@ -107,7 +107,11 @@ func (s *Service) takeParameters(ctx context.Context, m *model.ForecastModule, w
 	if name == "" || s.Copier == nil {
 		return
 	}
-	src, err := s.Modules.ByName(ctx, name)
+	// the module of that name in the cluster of the new one, else the first of the name
+	src, err := s.Modules.ByNameIn(ctx, name, []string{m.Cluster})
+	if err != nil || src == nil {
+		src, err = s.Modules.ByName(ctx, name)
+	}
 	if err != nil || src == nil {
 		return
 	}

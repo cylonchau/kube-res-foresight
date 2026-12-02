@@ -69,7 +69,7 @@ func apiList2(groups ...[]string) []string {
 // moduleSettingReads are the system parameters module management and the page of a module read to show what a module follows where it states no figure of its own: the
 // coefficients of the analysis and the times of the operator's rules in an outage. Each is named, so a role that holds the menu reads these and no other parameter.
 func moduleSettingReads() []string {
-	keys := []string{"analysis.baseline_window_days", "analysis.grade_moderate_percent", "analysis.grade_severe_percent", "analysis.rec_limit_factor_percent", "analysis.rec_limit_guard_percent",
+	keys := []string{"analysis.baseline_window_days", "analysis.grade_moderate_percent", "analysis.grade_severe_percent", "analysis.rec_limit_factor_percent", "analysis.rec_limit_guard_percent", "analysis.replica_scale_in_tolerance_percent",
 		"analysis.rec_p90_high_percent", "analysis.rec_p90_low_percent", "analysis.rec_p90_target_percent", "analysis.rec_p95_high_percent", "analysis.rec_p95_low_percent",
 		"analysis.rec_p95_target_percent", "analysis.rec_p99_high_percent", "analysis.rec_p99_low_percent", "analysis.rec_p99_target_percent", "analysis.rec_sustain_minutes",
 		"analysis.throttle_percent", "operator.decision_cache_ttl_seconds", "operator.degrade_cooldown_seconds", "operator.degrade_hold_seconds", "operator.recover_answers",

@@ -2,6 +2,8 @@ package forecastsvc
 
 import (
 	"context"
+	"encoding/json"
+	"strings"
 	"testing"
 	"time"
 
@@ -185,6 +187,19 @@ func TestTheBasisOfTheModuleDecidesWhichPercentileTheCalculationRestsOn(t *testi
 		assert.Equal(t, basis, row.Caliber)
 		assert.Contains(t, row.Formula, basis+": use")
 		byBasis[basis] = row
+		// the replicas rest on that percentile alone, and the calculation kept for the explanation says so
+		if row.ReplicasSet {
+			assert.NotContains(t, strings.ReplaceAll(row.ReplicasFormula, basis, ""), "P9", "no other percentile is in the formula of the replicas of %s", basis)
+			var calc ReplicaCalc
+			require.NoError(t, json.Unmarshal([]byte(row.ReplicasPlan), &calc))
+			assert.Equal(t, basis, calc.Caliber)
+			assert.Equal(t, basis, calc.Plan.Caliber)
+			for _, need := range calc.Plan.Resources {
+				for _, part := range need.Parts {
+					assert.Equal(t, part.Name == basis, part.Counted, "%s %s", need.Resource, part.Name)
+				}
+			}
+		}
 	}
 	assert.LessOrEqual(t, byBasis[model.CaliberP90].CPURecommendedMilli, byBasis[model.CaliberP99].CPURecommendedMilli+byBasis[model.CaliberP99].CPURecommendedMilli, "a higher percentile asks no less than the figures allow")
 

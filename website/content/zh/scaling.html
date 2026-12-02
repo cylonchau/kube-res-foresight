@@ -6,6 +6,8 @@
 <ol><li><strong>缩容要求全部副本 Ready</strong>（超过最大副本数时除外）。</li><li><strong>冷却：</strong>距上一次扩缩容动作不足冷却时间时本次不动。</li><li><strong>单次步长：</strong>一次最多增减设定的个数，没做完的下个周期继续。</li></ol>
 <p>冷却按上一次动作时间计算：Operator 记住它，平台也按执行记录随决策下发，所以 Operator 重启或切换主副本后冷却照样有效。</p>
 <p>启动参数 <code>--state-file</code> 把平台最后下发的模块配置、决策和上次动作时间写到挂载文件，容器重启时读回；部署清单默认放在与补报队列同一个 emptyDir。</p>
+<h2 id="steady">小幅波动不会让副本来回增减</h2>
+<ul><li><strong>只按所选口径决策：</strong>模块的计算口径是 P90，副本数就只用 P90 的使用量（Limits 保护也只用 P90 的峰值），P95、P99 不参与；MAX 才是三个各算一个取最大。后台仍同时算好四种口径存下来，但执行的只是所选的那一种。</li><li><strong>缩容容差：</strong>副本数降到 N 个，要求使用量最多占 N 个的（100% − 容差）（系统参数“推荐：副本缩容容差”，默认 10%，0 表示一算出更少就降）。使用量在某个副本数的边缘小幅波动时，副本数保持不变，不会减一个又加回来；扩容没有容差，使用量超过现有副本数立即扩。</li><li><strong>冷却：</strong>扩容冷却、缩容冷却在模块管理里设置，0 表示不等待。模块没有设置缩容冷却时，决策说明会提醒。</li></ul>
 <h2 id="records">扩缩容记录里的两种来源</h2>
 <p>“推荐与执行 &gt; 扩缩容记录”里每一条写明谁改了副本数。<strong>Operator</strong>：kube-res-foresight-operator 扩缩、观察、暂缓、冲突或出错后上报。<strong>HPA</strong>：集群里指向模块工作负载的 HorizontalPodAutoscaler 改变期望副本数时记一条，带 HPA 名称、上下限、当时看到的副本数、各项指标的当前值和目标值、HPA 条件和发生时间；没有就绪数和推荐版本。HPA 记录依赖集群变更采集（集群设置和 Operator 的 <code>--collect-changes</code> 默认开启），不计入冷却、效果报告和平台指标。</p>
 <div data-screenshot="exec-records">扩缩容记录：Operator 与 HPA 两种来源。</div>

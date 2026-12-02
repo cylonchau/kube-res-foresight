@@ -283,6 +283,28 @@ func TestAnOperatorReadsAndScalesOnlyTheModulesOfItsOwnCluster(t *testing.T) {
 	assert.EqualValues(t, 1, count, "only the report of the right cluster was stored")
 }
 
+// Two clusters may each have a module of the same name; an operator is answered about, and reports about, the one of its own cluster.
+func TestAnOperatorIsAnsweredAboutTheModuleOfItsOwnClusterWhenTwoClustersShareAName(t *testing.T) {
+	c := newClusterRig(t)
+	_, _ = c.call(t, http.MethodPost, "/clusters", map[string]any{"name": "east"})
+	main := c.autoModule(t, "h86-web", "main")
+	east := c.autoModule(t, "h86-web", "east")
+	require.NotEqual(t, main.ID, east.ID)
+	bound := []string{"X-Test-Bound", "east"}
+
+	code, d := c.call(t, http.MethodGet, "/operator/decisions?module=h86-web", nil, bound...)
+	assert.Equal(t, http.StatusOK, code, "the module of the name in the cluster of the operator, not the first of the name")
+	assert.Equal(t, "h86-web", d["module"])
+
+	report := map[string]any{"module": "h86-web", "namespace": "prod", "scaler": "op", "target_kind": "Deployment", "target_name": "h86-web", "action": "none", "result": "observed"}
+	code, _ = c.call(t, http.MethodPost, "/operator/reports", report, bound...)
+	require.Equal(t, http.StatusOK, code)
+	var rows []model.ScalingExecution
+	require.NoError(t, c.db.Find(&rows).Error)
+	require.Len(t, rows, 1)
+	assert.Equal(t, east.ID, rows[0].ModuleID, "the report is filed under the module of the cluster of the operator")
+}
+
 func inventoryReportOf(id, node, module string, at time.Time) inventory.Snapshot {
 	return inventory.Snapshot{RecordID: id, Operator: "op", ObservedAt: at,
 		Nodes: []inventory.Node{{Name: node, Ready: true, Capacity: inventory.Capacity{CPUMilli: 4000, MemoryBytes: 16 << 30, Pods: 110}, Allocatable: inventory.Capacity{CPUMilli: 3900, MemoryBytes: 15 << 30, Pods: 110}}},

@@ -26,8 +26,10 @@ func order(sort, dir string, allowed map[string]string, fallback string) string 
 // RecommendationFilter narrows the recommendation snapshots.
 type RecommendationFilter struct {
 	ModuleID uint
-	Mode     string
-	Version  int
+	// Cluster narrows to the modules of one cluster (its name; "" is every cluster).
+	Cluster string
+	Mode    string
+	Version int
 	// Source matches any of the three fields (algorithm, fallback, original, fixed_period, bypass, oom_floor).
 	Source   string
 	Degraded *bool
@@ -50,6 +52,7 @@ func (f RecommendationFilter) apply(q *gorm.DB) *gorm.DB {
 	if f.ModuleID != 0 {
 		q = q.Where("module_id = ?", f.ModuleID)
 	}
+	q = onlyCluster(q, f.Cluster)
 	if f.Mode != "" {
 		q = q.Where("mode = ?", f.Mode)
 	}
@@ -94,6 +97,7 @@ func (dao *PredictionDAO) SearchRecommendations(ctx context.Context, f Recommend
 // was raised by the OOM protection.
 type FallbackFilter struct {
 	ModuleID uint
+	Cluster  string
 	// Reason matches a reason code of any degraded field.
 	Reason string
 	Since  *time.Time
@@ -108,6 +112,7 @@ func (dao *PredictionDAO) SearchFallbacks(ctx context.Context, f FallbackFilter,
 	if f.ModuleID != 0 {
 		q = q.Where("module_id = ?", f.ModuleID)
 	}
+	q = onlyCluster(q, f.Cluster)
 	if f.Reason != "" {
 		if f.Reason == "oom_floor" {
 			q = q.Where("oom_floor = ?", true)
@@ -167,6 +172,7 @@ func (dao *PredictionDAO) DegradedSince(ctx context.Context, moduleID uint, vers
 // ExecutionFilter narrows the scaling execution reports.
 type ExecutionFilter struct {
 	ModuleID uint
+	Cluster  string
 	Result   string
 	Action   string
 	Keyword  string
@@ -188,6 +194,7 @@ func (dao *PredictionDAO) SearchExecutions(ctx context.Context, f ExecutionFilte
 	if f.ModuleID != 0 {
 		q = q.Where("module_id = ?", f.ModuleID)
 	}
+	q = onlyCluster(q, f.Cluster)
 	if f.Result != "" {
 		q = q.Where("result = ?", f.Result)
 	}

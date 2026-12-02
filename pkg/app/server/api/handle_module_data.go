@@ -657,7 +657,7 @@ func sinceHours(c *gin.Context) *time.Time {
 func (r *ForecastRouter) ListEvaluations(c *gin.Context) {
 	page, size := pageParams(c)
 	list, total, err := r.Predictions.ListEvaluations(c.Request.Context(), rdb.EvaluationFilter{
-		ModuleID: uintQuery(c, "module_id"), Metric: c.Query("metric"), AlgorithmID: c.Query("algorithm_id"), Since: sinceHours(c),
+		ModuleID: uintQuery(c, "module_id"), Cluster: c.Query("cluster"), Metric: c.Query("metric"), AlgorithmID: c.Query("algorithm_id"), Since: sinceHours(c),
 		Until: timeQuery(c, "to"), Sort: c.Query("sort_by"), Dir: c.Query("sort_order"),
 	}, page, size)
 	if err != nil {

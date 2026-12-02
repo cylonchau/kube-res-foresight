@@ -457,6 +457,7 @@ func (dao *PredictionDAO) SaveEvaluation(ctx context.Context, e *model.Predictio
 // EvaluationFilter narrows ListEvaluations.
 type EvaluationFilter struct {
 	ModuleID    uint
+	Cluster     string
 	Metric      string
 	AlgorithmID string
 	Since       *time.Time // on prediction_time
@@ -523,6 +524,7 @@ func (dao *PredictionDAO) evaluationQuery(ctx context.Context, f EvaluationFilte
 	if f.ModuleID != 0 {
 		q = q.Where("module_id = ?", f.ModuleID)
 	}
+	q = onlyCluster(q, f.Cluster)
 	if f.Metric != "" {
 		q = q.Where("metric = ?", f.Metric)
 	}
@@ -611,6 +613,26 @@ func (dao *ModuleDAO) ByName(ctx context.Context, name string) (*model.ForecastM
 		return nil, err
 	}
 	return &m, nil
+}
+
+// ByNameIn returns the module with the exact name in the cluster whose names are given (see inventorysvc.ClusterNames; nil = any cluster, the first one of the name).
+func (dao *ModuleDAO) ByNameIn(ctx context.Context, name string, clusters []string) (*model.ForecastModule, error) {
+	var m model.ForecastModule
+	q := dao.db.WithContext(ctx).Where("name = ?", name)
+	if clusters != nil {
+		q = q.Where("cluster IN ?", clusters)
+	}
+	if err := q.Order("id ASC").First(&m).Error; err != nil {
+		return nil, err
+	}
+	return &m, nil
+}
+
+// NamedAs returns every module with the exact name, one per cluster that has it.
+func (dao *ModuleDAO) NamedAs(ctx context.Context, name string) ([]*model.ForecastModule, error) {
+	var list []*model.ForecastModule
+	err := dao.db.WithContext(ctx).Where("name = ?", name).Order("id ASC").Find(&list).Error
+	return list, err
 }
 
 // ForWorkload returns the enabled modules managing a workload. kind may be empty when the caller cannot tell it

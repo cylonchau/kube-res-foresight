@@ -7,6 +7,8 @@ type ModuleListReq struct {
 	ListOptions
 	Namespace string `form:"namespace" json:"namespace"`
 	Mode      string `form:"mode" json:"mode"`
+	// Cluster narrows to the modules of one cluster (its name); empty is every cluster.
+	Cluster string `form:"cluster" json:"cluster"`
 }
 
 // ModuleCreateReq creates a module: a Kubernetes workload (namespace, kind and name) and the policy for applying

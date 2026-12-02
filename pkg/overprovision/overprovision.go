@@ -134,7 +134,12 @@ type Params struct {
 	SystemCoverageMid float64 `json:"system_coverage_mid"`
 	// PeakNearLimit is the share of the limit the highest use may reach before the risk goes up.
 	PeakNearLimit float64 `json:"peak_near_limit"`
+	// ScaleInTolerance is how far under the count the use must be before the replicas are lowered to it (0.1: the use asks for at most 90% of the count it is brought down to). 0 = none.
+	ScaleInTolerance float64 `json:"scale_in_tolerance"`
 }
+
+// DefaultScaleInTolerance is the band the replicas are not lowered within.
+const DefaultScaleInTolerance = 0.10
 
 // LimitFactorOf is the multiple of the P99 use the recommended Limits is for the resource: the module's own, else the one of the system.
 func (p Params) LimitFactorOf(resource string) float64 {
@@ -162,7 +167,7 @@ func DefaultParams() Params {
 	return Params{
 		P90: Band{Target: 0.80, Low: 0.70, High: 0.85}, P95: Band{Target: 0.85, Low: 0.80, High: 0.90}, P99: Band{Target: 1.10, Low: 0.80, High: 1.20},
 		LimitFactor: 1.20, OOMUplift: 1.2, ThrottleLimit: 0.05, BaselineMinutes: 7 * 24 * 60,
-		Severe: 0.50, Moderate: 0.30, CoverageHigh: 0.80, CoverageMid: 0.50, PeakNearLimit: 0.90}
+		Severe: 0.50, Moderate: 0.30, CoverageHigh: 0.80, CoverageMid: 0.50, PeakNearLimit: 0.90, ScaleInTolerance: DefaultScaleInTolerance}
 }
 
 // Point is one measured value of a Pod at a moment (unix seconds).

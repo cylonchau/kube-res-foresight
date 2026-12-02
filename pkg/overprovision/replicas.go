@@ -40,6 +40,7 @@ const (
 	ReasonReplicasStep      = "replicas_step"       // the module lets one action add or remove only so many replicas: ThisRound is short of Needed
 	ReasonReplicasLimited   = "replicas_limited"    // OOM or throttling: the use understates the need, so no replica is taken away
 	ReasonReplicasLimit     = "replicas_limit"      // the P99 use of a Pod would come near its Limits with fewer replicas
+	ReasonReplicasBand      = "replicas_band"       // a count below the one that runs is not taken until the need is clear of it by the scale-in tolerance: no flapping on a small change
 )
 
 // ReplicaLimits are the constraints the module itself sets on its replicas (module management): the least and the most replicas and the most one action adds or removes
@@ -71,6 +72,8 @@ type ReplicaNeed struct {
 	// Needed is the replicas that put the P90, P95 and P99 of the sum of the use at or under the share of the Requests their bands want, and (with a Limits) the P99
 	// under the share of the Limits the risk allows.
 	Needed int `json:"needed"`
+	// Exact is the need before it is rounded up to whole replicas (the count the use asks for, 1.37 for two Pods that are not quite full).
+	Exact float64 `json:"exact"`
 	// Request and Limit are those of one Pod it was worked out for (Limit 0 = not known), Parts the replicas each percentile asks, and LimitNeeded what the guard of the
 	// Limits asks (0 = no Limits).
 	Request     float64       `json:"request"`
@@ -171,6 +174,23 @@ func planReplicas(current int, p Params, lim ReplicaLimits, only string, results
 		plan.ThisRound = plan.Needed
 		return plan
 	}
+	// A count below the one that runs is taken only when the need is clear of it: the use has to ask for at most (1 - tolerance) of the count it is brought down to. Between that and the
+	// count itself the replicas stay, so a use that moves a little around the edge of a count does not take a replica away and add it back (the way up has no such band: a use over
+	// what the replicas hold is answered at once).
+	if tol := p.ScaleInTolerance; tol > 0 && tol < 1 && plan.Needed < plan.Current {
+		exact := 0.0
+		for _, need := range plan.Resources {
+			exact = math.Max(exact, need.Exact)
+		}
+		held := int(math.Ceil(exact/(1-tol) - 1e-9))
+		if held > plan.Needed {
+			if held >= plan.Current {
+				held = plan.Current
+			}
+			plan.Needed = held
+			plan.Reasons = append(plan.Reasons, ReasonReplicasBand)
+		}
+	}
 	switch {
 	case plan.Needed < plan.Current && limited:
 		// the use understates the need under OOM or throttling: no replica is taken away
@@ -227,12 +247,17 @@ func replicasFor(r *Result, p Params, only string) ReplicaNeed {
 	if r.TotalSustained != nil {
 		held = r.TotalSustained
 	}
+	// the peak the Limits guard is held to is the one of the percentile the plan is made of (the largest, P99, for the three together): a plan of P90 is decided by P90 alone
+	peak := r.Total.P99
 	for _, c := range []struct {
 		name  string
 		total float64
 		share float64
 		raw   float64
 	}{{"P90", held.P90, p.P90.Target, r.Total.P90}, {"P95", held.P95, p.P95.Target, r.Total.P95}, {"P99", held.P99, p.P99.Target, r.Total.P99}} {
+		if only == c.name {
+			peak = c.raw
+		}
 		if !(c.share > 0) {
 			continue
 		}
@@ -240,19 +265,29 @@ func replicasFor(r *Result, p Params, only string) ReplicaNeed {
 		counted := only == "" || only == c.name
 		if counted {
 			need = math.Max(need, n)
+			parts = append(parts, fmt.Sprintf("%s %s / (%s x %.0f%%) = %.2f", c.name, num(r.Resource, c.total), num(r.Resource, r.Request), c.share*100, n))
 		}
 		out.Parts = append(out.Parts, ReplicaPart{Name: c.name, Total: c.total, Raw: c.raw, Target: c.share, Needed: n, Counted: counted})
-		parts = append(parts, fmt.Sprintf("%s %s / (%s x %.0f%%) = %.2f", c.name, num(r.Resource, c.total), num(r.Resource, r.Request), c.share*100, n))
 	}
-	out.Formula = r.Resource + " replicas = max(" + strings.Join(parts, ", ") + ")"
+	// only what takes part in the decision is written in the formula: a plan of one percentile is that percentile's figure, the three together are the largest of them
+	if only == "" {
+		out.Formula = r.Resource + " replicas = max(" + strings.Join(parts, ", ") + ")"
+	} else {
+		out.Formula = r.Resource + " replicas (" + only + ") = " + strings.Join(parts, ", ")
+	}
 	if r.Limit > 0 && p.PeakNearLimit > 0 {
-		n := r.Total.P99 / (r.Limit * p.PeakNearLimit)
+		guard := "P99"
+		if only != "" {
+			guard = only
+		}
+		n := peak / (r.Limit * p.PeakNearLimit)
 		out.LimitNeeded = n
 		if n > need {
-			out.Formula += fmt.Sprintf(", limit guard: P99 %s / (limit %s x %.0f%%) = %.2f", num(r.Resource, r.Total.P99), num(r.Resource, r.Limit), p.PeakNearLimit*100, n)
+			out.Formula += fmt.Sprintf(", limit guard: %s %s / (limit %s x %.0f%%) = %.2f", guard, num(r.Resource, peak), num(r.Resource, r.Limit), p.PeakNearLimit*100, n)
 		}
 		need = math.Max(need, n)
 	}
+	out.Exact = need
 	out.Needed = max(int(math.Ceil(need-1e-9)), 1)
 	return out
 }

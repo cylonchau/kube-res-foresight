@@ -135,6 +135,10 @@ func Migrate(driver string) error {
 	if err := upgradeModuleWorkloadIndex(); err != nil {
 		return err
 	}
+	// and its name is unique within its cluster, not across them
+	if err := upgradeModuleNameIndex(); err != nil {
+		return err
+	}
 	if err := seedPlatformPermissions(); err != nil {
 		return err
 	}
@@ -782,4 +786,20 @@ func upgradeModuleWorkloadIndex() error {
 	marker := model.SysConfig{ConfigKey: moduleClusterIndexMarker, ConfigValue: "done", ConfigName: "Upgrade Marker: Module Workload Index With Cluster",
 		Remark: "Written when the unique index of the workload of a module was made again with the cluster in it, so the same workload can be a module in two clusters. Do not delete it."}
 	return model.DB.Create(&marker).Error
+}
+
+// oldModuleNameIndex is the unique index on the name of a module alone, as it was made before the name was unique within its cluster (idx_module_cluster_name).
+const oldModuleNameIndex = "idx_forecast_module_name"
+
+// upgradeModuleNameIndex drops the unique index on the name of a module alone, so the same name can be a module in two clusters (the index of the cluster and the name is made by the
+// schema migration from the model). AutoMigrate never drops an index, and a database made before keeps refusing the name. Nothing is lost: the new index is the narrower rule.
+func upgradeModuleNameIndex() error {
+	if model.DB == nil || !model.DB.Migrator().HasTable(&model.ForecastModule{}) {
+		return nil
+	}
+	m := model.DB.Migrator()
+	if !m.HasIndex(&model.ForecastModule{}, oldModuleNameIndex) {
+		return nil
+	}
+	return m.DropIndex(&model.ForecastModule{}, oldModuleNameIndex)
 }

@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"github.com/cylonchau/kube-res-foresight/pkg/forecast"
+	"github.com/cylonchau/kube-res-foresight/pkg/model"
 )
 
 // The registry is the one list of what the assistant can do. Every tool of it has the words that tell a person (and a model) what it is for,
@@ -209,11 +210,41 @@ func (s *Service) capabilityTool(tools func() []tool) tool {
 
 // moduleByName finds a module by its name for a tool.
 func (s *Service) moduleByName(ctx context.Context, name string) (uint, error) {
-	m, err := s.Modules.ByName(ctx, strings.TrimSpace(name))
+	m, err := s.moduleOfName(ctx, name)
 	if err != nil {
-		return 0, fmt.Errorf("no module is named %q: call list_modules for the names", name)
+		return 0, err
 	}
 	return m.ID, nil
+}
+
+// moduleOfName finds the module a tool names. Two clusters may each have a module of the same name: such a name is refused with the clusters that have it, and the module is
+// then named as cluster/name (the cluster of the module, empty for a module of the default cluster, is what is before the slash).
+func (s *Service) moduleOfName(ctx context.Context, name string) (*model.ForecastModule, error) {
+	name = strings.TrimSpace(name)
+	found, err := s.Modules.NamedAs(ctx, name)
+	if err != nil {
+		return nil, err
+	}
+	if len(found) == 0 {
+		if cluster, rest, ok := strings.Cut(name, "/"); ok && rest != "" {
+			if again, err := s.Modules.NamedAs(ctx, rest); err == nil {
+				for _, m := range again {
+					if m.Cluster == cluster {
+						return m, nil
+					}
+				}
+			}
+		}
+		return nil, fmt.Errorf("no module is named %q: call list_modules for the names", name)
+	}
+	if len(found) > 1 {
+		clusters := make([]string, len(found))
+		for i, m := range found {
+			clusters[i] = m.Cluster + "/" + m.Name
+		}
+		return nil, fmt.Errorf("%d clusters have a module named %q: say which one as cluster/name (%s)", len(found), name, strings.Join(clusters, ", "))
+	}
+	return found[0], nil
 }
 
 // registryTools are the tools the registry adds to the original ones: the algorithms, the newest recommendation of a module.

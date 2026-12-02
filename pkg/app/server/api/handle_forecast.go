@@ -98,7 +98,7 @@ func (r *ForecastRouter) ListModules(c *gin.Context) {
 		query.BadRequest(c, err)
 		return
 	}
-	list, total, err := r.Modules.List(c.Request.Context(), rdb.ModuleFilter{Keyword: req.Keyword, Namespace: req.Namespace, Mode: req.Mode, Enabled: boolQuery(c, "enabled")}, int(req.Page), int(req.PageSize))
+	list, total, err := r.Modules.List(c.Request.Context(), rdb.ModuleFilter{Keyword: req.Keyword, Cluster: strings.TrimSpace(req.Cluster), Namespace: req.Namespace, Mode: req.Mode, Enabled: boolQuery(c, "enabled")}, int(req.Page), int(req.PageSize))
 	if err != nil {
 		query.InternalError(c, err)
 		return
@@ -831,7 +831,7 @@ func (r *ForecastRouter) ModuleCapacity(c *gin.Context) {
 func recommendationFilter(c *gin.Context) rdb.RecommendationFilter {
 	moduleID, _ := strconv.ParseUint(c.Query("module_id"), 10, 64)
 	version, _ := strconv.Atoi(c.Query("version"))
-	return rdb.RecommendationFilter{ModuleID: uint(moduleID), Mode: c.Query("mode"), Version: version, Source: c.Query("source"),
+	return rdb.RecommendationFilter{ModuleID: uint(moduleID), Cluster: c.Query("cluster"), Mode: c.Query("mode"), Version: version, Source: c.Query("source"),
 		Degraded: boolQuery(c, "degraded"), OOMFloor: boolQuery(c, "oom_floor"), LatestOnly: c.Query("latest") == "true" || c.Query("latest") == "1",
 		Since: timeQuery(c, "from"), Until: timeQuery(c, "to"), Sort: c.Query("sort_by"), Dir: c.Query("sort_order")}
 }

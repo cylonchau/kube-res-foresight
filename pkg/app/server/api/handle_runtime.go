@@ -3,6 +3,7 @@ package api
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"math"
 	"sort"
@@ -20,6 +21,7 @@ import (
 	"github.com/cylonchau/kube-res-foresight/pkg/model"
 	"github.com/cylonchau/kube-res-foresight/pkg/timing"
 	"github.com/gin-gonic/gin"
+	"gorm.io/gorm"
 )
 
 // RuntimeRouter serves the two machine consumers of recommendations: kube-res-foresight-operator (replicas) and the
@@ -55,6 +57,24 @@ func (r *RuntimeRouter) moduleOfCaller(c *gin.Context, m *model.ForecastModule, 
 	}
 	query.Forbidden(c, fmt.Errorf("module %q belongs to another cluster than the one this operator is for", m.Name))
 	return false
+}
+
+// moduleNamedForCaller is the module of the name in the cluster of the caller: another cluster may have a module of the same name, and that is not the one an operator asks for. A name
+// that only another cluster has is refused as it always was; one nobody has is not found.
+func (r *RuntimeRouter) moduleNamedForCaller(c *gin.Context, name string, cl *model.Cluster) (*model.ForecastModule, bool) {
+	ctx := c.Request.Context()
+	m, err := r.Modules.ByNameIn(ctx, name, inventorysvc.ClusterNames(cl))
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		if other, otherErr := r.Modules.ByName(ctx, name); otherErr == nil {
+			r.moduleOfCaller(c, other, cl)
+			return nil, false
+		}
+	}
+	if err != nil {
+		query.HandleDBError(c, err)
+		return nil, false
+	}
+	return m, true
 }
 
 func (r *RuntimeRouter) now() time.Time {
@@ -232,12 +252,8 @@ func (r *RuntimeRouter) Decision(c *gin.Context) {
 	if !ok {
 		return
 	}
-	m, err := r.Modules.ByName(c.Request.Context(), name)
-	if err != nil {
-		query.HandleDBError(c, err)
-		return
-	}
-	if !r.moduleOfCaller(c, m, cl) {
+	m, ok := r.moduleNamedForCaller(c, name, cl)
+	if !ok {
 		return
 	}
 	out := OperatorDecision{Module: m.Name}
@@ -446,12 +462,8 @@ func (r *RuntimeRouter) Report(c *gin.Context) {
 	if !ok {
 		return
 	}
-	m, err := r.Modules.ByName(c.Request.Context(), req.Module)
-	if err != nil {
-		query.HandleDBError(c, err)
-		return
-	}
-	if !r.moduleOfCaller(c, m, cl) {
+	m, ok := r.moduleNamedForCaller(c, req.Module, cl)
+	if !ok {
 		return
 	}
 	row := &model.ScalingExecution{
@@ -461,6 +473,7 @@ func (r *RuntimeRouter) Report(c *gin.Context) {
 		DecisionSource: clip(req.DecisionSource, 16), DegradeState: clip(req.State, 16), Operator: clip(req.Operator, 253), Source: model.ScalingSourceOperator,
 	}
 	if req.DecisionVersion > 0 {
+		var err error
 		if row.DecisionLabel, err = r.Predictions.VersionLabel(c.Request.Context(), m.ID, int(req.DecisionVersion)); err != nil {
 			query.InternalError(c, err)
 			return
@@ -774,6 +787,6 @@ func (r *RuntimeRouter) Admission(c *gin.Context) {
 
 func executionFilter(c *gin.Context) rdb.ExecutionFilter {
 	moduleID, _ := strconv.ParseUint(c.Query("module_id"), 10, 64)
-	return rdb.ExecutionFilter{ModuleID: uint(moduleID), Result: c.Query("result"), Action: c.Query("action"), Keyword: c.Query("keyword"), Source: c.Query("source"),
+	return rdb.ExecutionFilter{ModuleID: uint(moduleID), Cluster: c.Query("cluster"), Result: c.Query("result"), Action: c.Query("action"), Keyword: c.Query("keyword"), Source: c.Query("source"),
 		Since: timeQuery(c, "from"), Until: timeQuery(c, "to"), Sort: c.Query("sort_by"), Dir: c.Query("sort_order")}
 }

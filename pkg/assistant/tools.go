@@ -142,9 +142,9 @@ func (s *Service) readTools() []tool {
 				if err := parse(args, &a); err != nil {
 					return toolResult{}, err
 				}
-				m, err := s.Modules.ByName(ctx, strings.TrimSpace(a.Module))
+				m, err := s.moduleOfName(ctx, a.Module)
 				if err != nil {
-					return toolResult{}, fmt.Errorf("no module is named %q: call list_modules for the names", a.Module)
+					return toolResult{}, err
 				}
 				r, err := s.Forecast.EffectReport(ctx, m.ID, clamp(a.Hours, 1, forecastsvc.MaxEffectHours, 24))
 				return toolResult{Data: r}, err

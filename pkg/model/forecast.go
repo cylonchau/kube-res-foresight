@@ -121,11 +121,12 @@ type ForecastModule struct {
 	CreatedAt time.Time `json:"created_at" column_setting:"true"`
 	UpdatedAt time.Time `json:"updated_at" column_setting:"true"`
 
-	Name        string `gorm:"type:varchar(100);uniqueIndex;not null" json:"name" column_setting:"true"`
+	// Name is unique within its cluster: two clusters may each have a module of the same name (the cluster and the name together identify a module).
+	Name        string `gorm:"type:varchar(100);not null;uniqueIndex:idx_module_cluster_name,priority:2" json:"name" column_setting:"true"`
 	Description string `gorm:"type:varchar(255)" json:"description" column_setting:"true"`
 	Enabled     bool   `gorm:"not null" json:"enabled" column_setting:"true"`
 	// Cluster is the cluster the workload is in (P12 E1); empty = the default cluster. An operator only reads and scales the modules of its own cluster.
-	Cluster string `gorm:"type:varchar(64);not null;default:'';uniqueIndex:idx_module_workload,priority:1" json:"cluster" column_setting:"true"`
+	Cluster string `gorm:"type:varchar(64);not null;default:'';uniqueIndex:idx_module_workload,priority:1;uniqueIndex:idx_module_cluster_name,priority:1" json:"cluster" column_setting:"true"`
 	Mode    string `gorm:"type:varchar(16);not null;default:'observe'" json:"mode" column_setting:"true"`
 
 	// The workload: namespace, kind and name. Nothing else identifies it (a container or a Service plays no part).

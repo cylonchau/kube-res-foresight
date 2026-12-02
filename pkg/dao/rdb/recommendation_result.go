@@ -137,6 +137,7 @@ func (dao *RecommendationResultDAO) SaveEvaluations(ctx context.Context, rows []
 // RecEvaluationFilter narrows the actual evaluations; Covered "" is both, "yes" those that fitted, "no" those that did not.
 type RecEvaluationFilter struct {
 	ModuleID    uint
+	Cluster     string
 	Caliber     string
 	Covered     string
 	AdoptedOnly bool
@@ -148,6 +149,7 @@ func (f RecEvaluationFilter) apply(q *gorm.DB) *gorm.DB {
 	if f.ModuleID != 0 {
 		q = q.Where("module_id = ?", f.ModuleID)
 	}
+	q = onlyCluster(q, f.Cluster)
 	if f.Caliber != "" {
 		q = q.Where("caliber = ?", f.Caliber)
 	}
@@ -220,6 +222,7 @@ func (dao *RecommendationResultDAO) Scores(ctx context.Context, f RecEvaluationF
 // RunFilter narrows the records of the cycles.
 type RunFilter struct {
 	ModuleID uint
+	Cluster  string
 	Status   string
 	Since    *time.Time
 	Until    *time.Time
@@ -229,6 +232,7 @@ func (f RunFilter) apply(q *gorm.DB) *gorm.DB {
 	if f.ModuleID != 0 {
 		q = q.Where("module_id = ?", f.ModuleID)
 	}
+	q = onlyCluster(q, f.Cluster)
 	if f.Status != "" {
 		q = q.Where("status = ?", f.Status)
 	}

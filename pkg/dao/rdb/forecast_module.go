@@ -60,9 +60,10 @@ func (dao *ModuleDAO) loadSources(ctx context.Context, modules ...*model.Forecas
 	return nil
 }
 
-func (dao *ModuleDAO) nameTaken(ctx context.Context, name string, exceptID uint) (bool, error) {
+// nameTaken reports whether another module of the cluster has the name: a name is unique within its cluster, and the same name in another cluster is another module.
+func (dao *ModuleDAO) nameTaken(ctx context.Context, cluster, name string, exceptID uint) (bool, error) {
 	var count int64
-	q := dao.db.WithContext(ctx).Model(&model.ForecastModule{}).Where("name = ?", name)
+	q := dao.db.WithContext(ctx).Model(&model.ForecastModule{}).Where("name = ? AND cluster IN ?", name, dao.clusterNames(ctx, cluster))
 	if exceptID != 0 {
 		q = q.Where("id <> ?", exceptID)
 	}
@@ -87,9 +88,24 @@ func (dao *ModuleDAO) workloadTaken(ctx context.Context, m *model.ForecastModule
 // clusterNames are the names a module of the cluster may carry in its cluster column: the default cluster is "" as well as its own name (a module written before
 // clusters were registered names none); another cluster is its name only. Before the table of clusters exists (a database not migrated yet) the name stands alone.
 func (dao *ModuleDAO) clusterNames(ctx context.Context, name string) []string {
+	return clusterNamesOf(dao.db.WithContext(ctx), name)
+}
+
+// onlyCluster narrows a query of rows that carry a module_id to the modules of one cluster (the name of the cluster; "" is every cluster), so what is listed of a module is
+// listed of the module of that cluster: two clusters may each have a module of the same name.
+func onlyCluster(q *gorm.DB, cluster string) *gorm.DB {
+	cluster = strings.TrimSpace(cluster)
+	if cluster == "" {
+		return q
+	}
+	fresh := q.Session(&gorm.Session{NewDB: true})
+	return q.Where("module_id IN (?)", fresh.Model(&model.ForecastModule{}).Select("id").Where("cluster IN ?", clusterNamesOf(fresh, cluster)))
+}
+
+func clusterNamesOf(db *gorm.DB, name string) []string {
 	var def []string
-	if dao.db.Migrator().HasTable(&model.Cluster{}) {
-		_ = dao.db.WithContext(ctx).Model(&model.Cluster{}).Where("is_default = ?", true).Limit(1).Pluck("name", &def).Error
+	if db.Migrator().HasTable(&model.Cluster{}) {
+		_ = db.Session(&gorm.Session{NewDB: true}).Model(&model.Cluster{}).Where("is_default = ?", true).Limit(1).Pluck("name", &def).Error
 	}
 	if name == "" || (len(def) > 0 && name == def[0]) {
 		if len(def) > 0 {
@@ -101,7 +117,7 @@ func (dao *ModuleDAO) clusterNames(ctx context.Context, name string) []string {
 }
 
 func (dao *ModuleDAO) Create(ctx context.Context, m *model.ForecastModule) error {
-	if taken, err := dao.nameTaken(ctx, m.Name, 0); err != nil {
+	if taken, err := dao.nameTaken(ctx, m.Cluster, m.Name, 0); err != nil {
 		return err
 	} else if taken {
 		return ErrNameTaken
@@ -125,7 +141,7 @@ func (dao *ModuleDAO) Create(ctx context.Context, m *model.ForecastModule) error
 }
 
 func (dao *ModuleDAO) Update(ctx context.Context, m *model.ForecastModule) error {
-	if taken, err := dao.nameTaken(ctx, m.Name, m.ID); err != nil {
+	if taken, err := dao.nameTaken(ctx, m.Cluster, m.Name, m.ID); err != nil {
 		return err
 	} else if taken {
 		return ErrNameTaken
@@ -140,7 +156,9 @@ func (dao *ModuleDAO) Update(ctx context.Context, m *model.ForecastModule) error
 
 // ModuleFilter narrows List.
 type ModuleFilter struct {
-	Keyword   string
+	Keyword string
+	// Cluster narrows to one cluster (its name; the default cluster also holds the modules that name none); "" = every cluster.
+	Cluster   string
 	Namespace string
 	Mode      string
 	Enabled   *bool
@@ -150,6 +168,9 @@ func (dao *ModuleDAO) List(ctx context.Context, f ModuleFilter, page, pageSize i
 	q := dao.db.WithContext(ctx).Model(&model.ForecastModule{})
 	if f.Keyword != "" {
 		q = q.Where("name LIKE ? OR workload LIKE ?", like(f.Keyword), like(f.Keyword))
+	}
+	if f.Cluster != "" {
+		q = q.Where("cluster IN ?", dao.clusterNames(ctx, f.Cluster))
 	}
 	if f.Namespace != "" {
 		q = q.Where("namespace = ?", f.Namespace)
@@ -170,6 +191,19 @@ func (dao *ModuleDAO) List(ctx context.Context, f ModuleFilter, page, pageSize i
 		return nil, 0, err
 	}
 	return list, total, dao.loadSources(ctx, list...)
+}
+
+// IDsInCluster are the ids of the modules of one cluster (the name of the cluster; the default cluster also holds the modules that name none).
+func (dao *ModuleDAO) IDsInCluster(ctx context.Context, cluster string) (map[uint]bool, error) {
+	var ids []uint
+	if err := dao.db.WithContext(ctx).Model(&model.ForecastModule{}).Where("cluster IN ?", dao.clusterNames(ctx, cluster)).Pluck("id", &ids).Error; err != nil {
+		return nil, err
+	}
+	out := make(map[uint]bool, len(ids))
+	for _, id := range ids {
+		out[id] = true
+	}
+	return out, nil
 }
 
 // ListEnabled returns every enabled module.

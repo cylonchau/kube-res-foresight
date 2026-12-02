@@ -40,7 +40,7 @@ func (s *Service) OverprovisionParams(ctx context.Context) overprovision.Params 
 	p := overprovision.Params{
 		P90: band(timing.OPP90Target, timing.OPP90Low, timing.OPP90High), P95: band(timing.OPP95Target, timing.OPP95Low, timing.OPP95High), P99: band(timing.OPP99Target, timing.OPP99Low, timing.OPP99High),
 		LimitFactor: pc(timing.OPLimitFactor), OOMUplift: pc(timing.OPOOMUplift), ThrottleLimit: pc(timing.OPThrottle), Severe: pc(timing.OPGradeSevere), Moderate: pc(timing.OPGradeModerate),
-		CoverageHigh: pc(timing.OPCoverageHigh), CoverageMid: pc(timing.OPCoverageMid), PeakNearLimit: pc(timing.OPLimitGuard), SustainMinutes: s.targetPercent(ctx, timing.OPSustain),
+		CoverageHigh: pc(timing.OPCoverageHigh), CoverageMid: pc(timing.OPCoverageMid), PeakNearLimit: pc(timing.OPLimitGuard), ScaleInTolerance: pc(timing.OPScaleInTolerance), SustainMinutes: s.targetPercent(ctx, timing.OPSustain),
 	}
 	p.BaselineMinutes = s.OverprovisionBaseline(ctx)
 	// the limits must be in order, or a share would be graded twice: a limit above the one over it is brought down to it
@@ -477,7 +477,9 @@ type ResourceChart struct {
 
 // ModuleOverprovision is the analysis of one module over the windows asked for.
 type ModuleOverprovision struct {
-	ModuleID     uint      `json:"module_id"`
+	ModuleID uint `json:"module_id"`
+	// Cluster is the cluster of the module (empty: the default cluster): the same name may be a module in two clusters, and what is read is of this one.
+	Cluster      string    `json:"cluster"`
 	Name         string    `json:"name"`
 	Namespace    string    `json:"namespace"`
 	WorkloadKind string    `json:"workload_kind"`
@@ -954,7 +956,7 @@ func (l *opLoader) replicaFacts(replicas int, since int64) replicaFacts {
 const replicaHeldSeconds = 30 * 60
 
 func (s *Service) moduleHeader(m *model.ForecastModule, replicas int, at time.Time) *ModuleOverprovision {
-	return &ModuleOverprovision{ModuleID: m.ID, Name: m.Name, Namespace: m.Namespace, WorkloadKind: m.WorkloadKind, Workload: m.Workload, Replicas: replicas, At: at}
+	return &ModuleOverprovision{ModuleID: m.ID, Cluster: m.Cluster, Name: m.Name, Namespace: m.Namespace, WorkloadKind: m.WorkloadKind, Workload: m.Workload, Replicas: replicas, At: at}
 }
 
 // AnalyzeOverprovision analyses a module over every window and stores the results (one row for each window and resource that has a result). It is what the

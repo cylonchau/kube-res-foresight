@@ -119,6 +119,7 @@ func (dao *PredictionDAO) LatestAdmission(ctx context.Context, moduleID uint) (*
 
 type AdmissionFilter struct {
 	ModuleID uint
+	Cluster  string
 	Applied  *bool
 	Origin   string
 	Keyword  string
@@ -136,6 +137,7 @@ func (dao *PredictionDAO) SearchAdmissions(ctx context.Context, f AdmissionFilte
 	if f.ModuleID != 0 {
 		q = q.Where("module_id = ?", f.ModuleID)
 	}
+	q = onlyCluster(q, f.Cluster)
 	if f.Applied != nil {
 		q = q.Where("applied = ?", *f.Applied)
 	}

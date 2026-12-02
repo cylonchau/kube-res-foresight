@@ -30,6 +30,9 @@ type RuleDecision struct {
 	Binding             string `gorm:"type:varchar(8);not null;default:''" json:"binding"`
 	ThisRound           int    `gorm:"not null;default:0" json:"this_round"`
 	ReplicasFormula     string `gorm:"type:varchar(600);not null;default:''" json:"replicas_formula"`
+	// ReplicasPlan is the calculation of the replicas as it was made, as JSON (see forecastsvc.ReplicaCalc): the percentile it rests on, each resource's use, Requests and share, the
+	// count each asks for before it is rounded, and the bounds, the step, the cooldown and the tolerance that held it. The explanation of a decision writes it out.
+	ReplicasPlan string `gorm:"type:text" json:"replicas_plan"`
 
 	// the Pod spec (Requests): CPU in millicores, memory in bytes; the Limits the formula recommends beside them
 	CPUSet                 bool  `gorm:"not null;default:false" json:"cpu_set"`

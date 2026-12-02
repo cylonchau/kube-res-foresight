@@ -188,7 +188,7 @@ func (s *Service) IngestFor(ctx context.Context, c *model.Cluster, snap inventor
 
 	var snapshots []model.WorkloadSnapshot
 	for _, w := range snap.Workloads {
-		m, err := s.Modules.ByName(ctx, w.Module)
+		m, err := s.Modules.ByNameIn(ctx, w.Module, ClusterNames(c))
 		if err != nil {
 			if errors.Is(err, gorm.ErrRecordNotFound) {
 				out.Unknown = append(out.Unknown, w.Module)

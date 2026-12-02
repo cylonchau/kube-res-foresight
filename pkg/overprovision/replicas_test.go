@@ -128,6 +128,7 @@ func nilPlanResources(plan *ReplicaPlan) []ReplicaNeed {
 // one is held to the same bounds.
 func TestEveryCaliberHasAPlanOfItsOwn(t *testing.T) {
 	p := DefaultParams()
+	p.ScaleInTolerance = 0 // the band is tried apart (TestAReplicaIsNotTakenAwayWithinTheBand)
 	use := Usage{Points: 100, P90: 6, P95: 8, P99: 9}
 	plan := PlanReplicas(12, p, ReplicaLimits{Min: 2}, result(CPU, 4, 0, use, StatusOver))
 	// P90 6 / (4 x 80%) = 1.88 -> 2; P95 8 / (4 x 85%) = 2.35 -> 3; P99 9 / (4 x 110%) = 2.05 -> 3
@@ -162,4 +163,62 @@ func TestEveryPercentileHasItsOwnRequest(t *testing.T) {
 	assert.InDelta(t, 4.5/0.8, r.Candidates[0].Needed, 1e-9)
 	assert.InDelta(t, 4.95/1.1, r.Candidates[2].Needed, 1e-9)
 	assert.GreaterOrEqual(t, r.Candidates[0].SuggestedLimit, r.Candidates[0].Suggested)
+}
+
+// A plan of one percentile is that percentile alone: the formula does not carry the others, and the Limits guard is held to the same percentile.
+func TestAPlanOfOneCaliberIsDecidedByThatCaliberAlone(t *testing.T) {
+	p := DefaultParams()
+	p.ScaleInTolerance = 0
+	use := Usage{Points: 100, P90: 6, P95: 8, P99: 9}
+	r := result(CPU, 4, 5, use, StatusOver)
+	r.Total = &Usage{Points: 100, P90: 6, P95: 8, P99: 40}
+	plan := PlanReplicas(12, p, ReplicaLimits{}, r)
+	one := plan.ByCaliber["P90"]
+	assert.Equal(t, 2, one.Needed, "a P99 that is far above does not decide a plan of P90 (3 for the guard of the P99, 9 under it)")
+	assert.Contains(t, one.Formula, "(P90)")
+	assert.NotContains(t, one.Formula, "P95")
+	assert.NotContains(t, one.Formula, "P99")
+	assert.Contains(t, plan.Formula, "max(", "the three together say that the largest decides")
+	assert.Contains(t, plan.Formula, "P99")
+	assert.Greater(t, plan.Needed, one.Needed)
+}
+
+// The replicas are not lowered while the use is within the band of the count they would be lowered to: a use that moves a little around the edge of a count does not take a
+// replica away and add it back.
+func TestAReplicaIsNotTakenAwayWithinTheBand(t *testing.T) {
+	p := DefaultParams()
+	total := func(v float64) *Result {
+		r := result(CPU, 4, 0, Usage{Points: 100, P90: v, P95: v, P99: v}, StatusOver)
+		r.Total = &Usage{Points: 100, P90: v, P95: v, P99: v}
+		return r
+	}
+	// P90 3.1 / (4 x 80%) = 0.97 replicas: one would do, but not clear of it (it asks for more than 90% of it)
+	plan := PlanReplicas(2, p, ReplicaLimits{}, total(3.1))
+	assert.Equal(t, 2, plan.ByCaliber["P90"].Needed)
+	assert.Equal(t, ScaleSame, plan.ByCaliber["P90"].Direction)
+	assert.Contains(t, plan.ByCaliber["P90"].Reasons, ReasonReplicasBand)
+	// 2.5 / 3.2 = 0.78 replicas: clear of the count, lowered to it
+	plan = PlanReplicas(2, p, ReplicaLimits{}, total(2.5))
+	assert.Equal(t, 1, plan.ByCaliber["P90"].Needed)
+	assert.NotContains(t, plan.ByCaliber["P90"].Reasons, ReasonReplicasBand)
+	// the way up has no band: 3.3 / 3.2 = 1.03 replicas is two at once
+	plan = PlanReplicas(1, p, ReplicaLimits{}, total(3.3))
+	assert.Equal(t, 2, plan.ByCaliber["P90"].Needed)
+	assert.Equal(t, ScaleOut, plan.ByCaliber["P90"].Direction)
+	// a larger step down is brought to the count that is clear of the need: 5 replicas, a need of 2.95 is 3 and 3 is not clear (2.95 > 2.7), 4 is
+	plan = PlanReplicas(5, p, ReplicaLimits{}, total(2.95*3.2))
+	assert.Equal(t, 4, plan.ByCaliber["P90"].Needed)
+	// the same use again and again gives the same answer, whichever count it starts from: no flapping
+	for _, start := range []int{1, 2} {
+		plan = PlanReplicas(start, p, ReplicaLimits{}, total(3.1))
+		if start == 1 {
+			assert.Equal(t, 1, plan.ByCaliber["P90"].Needed, "the count that runs holds the use: 0.97 of one replica")
+		} else {
+			assert.Equal(t, 2, plan.ByCaliber["P90"].Needed, "two replicas stay while the use is not clear of one")
+		}
+	}
+	// no tolerance: lowered as soon as the use asks for fewer
+	p.ScaleInTolerance = 0
+	plan = PlanReplicas(2, p, ReplicaLimits{}, total(3.1))
+	assert.Equal(t, 1, plan.ByCaliber["P90"].Needed)
 }

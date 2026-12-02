@@ -2,6 +2,7 @@ package forecastsvc
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"math"
@@ -144,6 +145,7 @@ func ruleRowOf(m *model.ForecastModule, d *DetailOverprovision, at time.Time) *m
 			row.RecommendedReplicas, row.ReplicasDelta, row.Direction, row.ThisRound = plan.Current, 0, overprovision.ScaleSame, plan.Current
 		}
 		row.ReplicasFormula = clip(plan.Formula, 600)
+		row.ReplicasPlan = replicaCalcOf(m, d.Params, plan, provisional)
 		reasons = append(reasons, plan.Reasons...)
 	}
 	if !read {
@@ -165,6 +167,31 @@ func ruleRowOf(m *model.ForecastModule, d *DetailOverprovision, at time.Time) *m
 	row.Reasons = clip(overprovision.JoinReasons(reasons), 400)
 	row.Formula = clip(strings.Join(formulas, "\n"), 1200)
 	return row
+}
+
+// ReplicaCalc is the calculation of the replicas of a result of the fixed formula as the explanation of a decision shows it: the plan of the percentile the module is set to (the three together
+// for MAX), and what else held the count (the tolerance of a scale-in, the cooldowns of the module). Nothing in it is decided here; it is what was used.
+type ReplicaCalc struct {
+	Plan *overprovision.ReplicaPlan `json:"plan"`
+	// Caliber is the percentile the count rests on: P90, P95, P99, or MAX (the largest of the three).
+	Caliber             string  `json:"caliber"`
+	Tolerance           float64 `json:"tolerance"`
+	CooldownUpSeconds   int     `json:"cooldown_up_seconds"`
+	CooldownDownSeconds int     `json:"cooldown_down_seconds"`
+	// Provisional says the count was held at the one that runs because the history is shorter than the platform asks for.
+	Provisional bool `json:"provisional,omitempty"`
+}
+
+// replicaCalcOf is the JSON of the calculation of the replicas (see ReplicaCalc).
+func replicaCalcOf(m *model.ForecastModule, p overprovision.Params, plan *overprovision.ReplicaPlan, provisional bool) string {
+	own := *plan
+	own.ByCaliber = nil
+	out, err := json.Marshal(ReplicaCalc{Plan: &own, Caliber: basisName(m.RecCaliber), Tolerance: p.ScaleInTolerance,
+		CooldownUpSeconds: m.ScaleUpCooldownSeconds, CooldownDownSeconds: m.ScaleDownCooldownSeconds, Provisional: provisional && plan.Needed < plan.Current})
+	if err != nil {
+		return ""
+	}
+	return string(out)
 }
 
 // boundedFigure holds a recommended Requests (millicores of CPU, bytes of memory) to the effective floor and the cap of the module (see model.ForecastModule.BoundCPUMilli) and says what

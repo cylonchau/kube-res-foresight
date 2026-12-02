@@ -119,3 +119,22 @@ func TestTheSameWorkloadCanBeAModuleInTwoClustersAfterAnUpgradeOfAnOlderDatabase
 	require.NoError(t, db.Model(&model.ForecastModule{}).Count(&modules).Error)
 	assert.EqualValues(t, 2, modules)
 }
+
+func TestTheSameNameCanBeAModuleInTwoClustersAfterAnUpgradeOfAnOlderDatabase(t *testing.T) {
+	db := setupPlatformDB(t)
+	require.NoError(t, EnsureDefaultConfigs())
+	// the database as it was: the name alone unique
+	require.NoError(t, db.Migrator().DropIndex(&model.ForecastModule{}, "idx_module_cluster_name"))
+	require.NoError(t, db.Exec("CREATE UNIQUE INDEX "+oldModuleNameIndex+" ON forecast_module (name)").Error)
+	mk := func(cluster, workload string) error {
+		return db.Create(&model.ForecastModule{Name: "h86-web", Cluster: cluster, Enabled: true, Mode: model.ModeObserve, Namespace: "prod", Workload: workload,
+			WorkloadKind: "Deployment", Timezone: "UTC"}).Error
+	}
+	require.NoError(t, mk("east", "web"))
+	assert.Error(t, mk("west", "web"), "the old index refuses the name in a second cluster")
+	require.NoError(t, db.Migrator().CreateIndex(&model.ForecastModule{}, "idx_module_cluster_name"))
+	require.NoError(t, upgradeModuleNameIndex())
+	require.NoError(t, mk("west", "web"), "after the upgrade the name is unique within its cluster")
+	assert.Error(t, mk("west", "web2"), "but not twice in one cluster")
+	require.NoError(t, upgradeModuleNameIndex(), "and it is done again without harm")
+}
