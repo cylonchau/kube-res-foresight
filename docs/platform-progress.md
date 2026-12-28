@@ -1587,3 +1587,5 @@ all ten management pages and the shared product title. Screenshots were inspecte
 - 新增每分钟任务 forecast.replica_guard。长期统计口径和采样预算不变，短期与紧急计算共用高精度序列。合成比较副本需求，保留原控制边界和唯一执行端。资源大盘、规则详情和推荐快照分开展示长期依据、短期需求及保护状态。
 - 运行前需显式 --upgrade 并同步升级 Operator 与 Web。默认关闭，允许模块覆盖与旁路试算。参数、失效回退和上线条件见[三路副本计算](recommendation-replica-protection.md)。
 - 本地通过 Go 全量测试、前端 187 项测试、vue-tsc 和生产构建。SQLite 与模拟数据覆盖试算不改变目标、长期 4 与短期 6 合成后长期复算仍为 6、证据过期、缺点、回落、配置切换和 Operator 缓存期限。未进行真实 Prometheus 负载回放、真实集群扩缩容或 MySQL/PostgreSQL 迁移验证。
+- 模块编辑的副本保护标题和各字段已补中英文问号提示，以长期建议 4 个、保护需求 6 个说明旁路试算与参与推荐的区别。通过 vue-tsc 与组件 ESLint，未做浏览器验收。
+- 副本保护表单改用扩容后单副本内存是否下降来引导选择。补齐采样、目标、紧急阈值和回落的示例，修正系统参数说明，限制采样间隔为后端支持的四个值。前端 187 项测试、类型检查、静态检查与 TestSeededWordsHaveChinese 通过，未做浏览器验收。
