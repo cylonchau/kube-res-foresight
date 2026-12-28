@@ -107,7 +107,7 @@ func (r *AlgorithmCenterRouter) moduleNames(c *gin.Context, ids ...uint) map[uin
 // @Router /api/v1/algorithm-rankings/history [get]
 func (r *AlgorithmCenterRouter) HistoryRankings(c *gin.Context) {
 	page, size := pageParams(c)
-	f := rdb.ScoreFilter{ModuleID: uintQuery(c, "module_id"), Algorithm: c.Query("algorithm"), Since: timeQuery(c, "from"), Until: timeQuery(c, "to")}
+	f := rdb.ScoreFilter{ModuleID: uintQuery(c, "module_id"), Cluster: c.Query("cluster"), Algorithm: c.Query("algorithm"), Since: timeQuery(c, "from"), Until: timeQuery(c, "to")}
 	runs, total, err := r.Predictions.ScoreRuns(c.Request.Context(), f, page, size)
 	if err != nil {
 		query.InternalError(c, err)
@@ -162,7 +162,7 @@ func (r *AlgorithmCenterRouter) HistoryRankings(c *gin.Context) {
 func (r *AlgorithmCenterRouter) CurrentRankings(c *gin.Context) {
 	page, size := pageParams(c)
 	ctx := c.Request.Context()
-	modules, total, err := r.Modules.List(ctx, rdb.ModuleFilter{Keyword: c.Query("keyword")}, page, size)
+	modules, total, err := r.Modules.List(ctx, rdb.ModuleFilter{Keyword: c.Query("keyword"), Cluster: c.Query("cluster")}, page, size)
 	if err != nil {
 		query.InternalError(c, err)
 		return

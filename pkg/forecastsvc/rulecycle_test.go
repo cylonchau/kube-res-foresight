@@ -221,3 +221,14 @@ func TestAProvisionalResultIsHeldAtOrAboveWhatRuns(t *testing.T) {
 	assert.EqualValues(t, 800, row.CPURecommendedMilli)
 	assert.Equal(t, 3, row.RecommendedReplicas)
 }
+
+func TestPeriodLabelFormatsCustomDurations(t *testing.T) {
+	assert.Equal(t, "15m", periodLabel(15))
+	assert.Equal(t, "45m", periodLabel(45))
+	assert.Equal(t, "1h", periodLabel(60))
+	assert.Equal(t, "90m", periodLabel(90))
+	assert.Equal(t, "2h", periodLabel(120))
+	assert.Equal(t, "1d", periodLabel(1440))
+	assert.Equal(t, "3d", periodLabel(4320))
+	assert.Equal(t, "30d", periodLabel(43200))
+}

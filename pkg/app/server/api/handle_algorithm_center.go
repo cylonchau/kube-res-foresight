@@ -399,7 +399,7 @@ func uintQuery(c *gin.Context, name string) uint {
 // @Router /api/v1/algorithm-scores [get]
 func (r *AlgorithmCenterRouter) ListScores(c *gin.Context) {
 	page, size := pageParams(c)
-	f := rdb.ScoreFilter{ModuleID: uintQuery(c, "module_id"), Algorithm: c.Query("algorithm"), Selected: boolQuery(c, "selected"),
+	f := rdb.ScoreFilter{ModuleID: uintQuery(c, "module_id"), Cluster: c.Query("cluster"), Algorithm: c.Query("algorithm"), Selected: boolQuery(c, "selected"),
 		Since: timeQuery(c, "from"), Until: timeQuery(c, "to"), Sort: c.Query("sort_by"), Dir: c.Query("sort_order")}
 	list, total, err := r.Predictions.SearchScores(c.Request.Context(), f, page, size)
 	if err != nil {

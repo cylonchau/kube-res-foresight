@@ -12,6 +12,7 @@ import (
 // TrainingFilter selects training records.
 type TrainingFilter struct {
 	ModuleID    uint
+	Cluster     string
 	Metric      string
 	AlgorithmID string
 	Status      string
@@ -28,6 +29,7 @@ func (f TrainingFilter) filtered(q *gorm.DB) *gorm.DB {
 	if f.ModuleID != 0 {
 		q = q.Where("module_id = ?", f.ModuleID)
 	}
+	q = onlyCluster(q, f.Cluster)
 	if f.Metric != "" {
 		q = q.Where("metric = ?", f.Metric)
 	}

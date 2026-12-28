@@ -1063,12 +1063,14 @@ func (s *Service) OverprovisionDetail(ctx context.Context, moduleID uint, window
 	} else {
 		if windowMinutes == 0 {
 			windowMinutes = s.recMinutes(ctx, m)
+			label, to = periodLabel(windowMinutes), now
+		} else {
+			w, ok := overprovision.WindowByMinutes(windowMinutes)
+			if !ok {
+				return nil, ErrOverprovisionWindow
+			}
+			label, to = w.Label, now
 		}
-		w, ok := overprovision.WindowByMinutes(windowMinutes)
-		if !ok {
-			return nil, ErrOverprovisionWindow
-		}
-		label, to = w.Label, now
 	}
 	p := moduleParams(s.OverprovisionParams(ctx), m)
 	l := s.newLiveLoader(ctx, m, to.Add(-time.Duration(windowMinutes)*time.Minute), to)
@@ -1133,10 +1135,7 @@ func (s *Service) OverprovisionDetail(ctx context.Context, moduleID uint, window
 	}
 	wr := l.analyzeWindow(label, windowMinutes, p, replicas)
 	mo.Windows = []*WindowOverprovision{wr}
-	recLabel := fmt.Sprintf("%dm", recMinutes)
-	if w, ok := overprovision.WindowByMinutes(recMinutes); ok {
-		recLabel = w.Label
-	}
+	recLabel := periodLabel(recMinutes)
 	mo.Recommend = recLoader.analyzeWindow(recLabel, recMinutes, p, replicas)
 
 	fromTS, toTS := to.Add(-time.Duration(windowMinutes)*time.Minute).Unix(), to.Unix()

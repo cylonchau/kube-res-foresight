@@ -20,10 +20,16 @@ func (s *Service) recMinutes(ctx context.Context, m *model.ForecastModule) int {
 	return s.OverprovisionBaseline(ctx)
 }
 
-// periodLabel is how a statistics window is named ("7d").
+// periodLabel is how a statistics window is named ("7d", "2h", "30m").
 func periodLabel(minutes int) string {
 	if w, ok := overprovision.WindowByMinutes(minutes); ok {
 		return w.Label
+	}
+	if minutes > 0 && minutes%(24*60) == 0 {
+		return fmt.Sprintf("%dd", minutes/(24*60))
+	}
+	if minutes > 0 && minutes%60 == 0 {
+		return fmt.Sprintf("%dh", minutes/60)
 	}
 	return fmt.Sprintf("%dm", minutes)
 }

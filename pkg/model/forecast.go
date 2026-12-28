@@ -575,10 +575,8 @@ func (m *ForecastModule) Validate() error {
 	if m.RecCoveragePercent != 0 && (m.RecCoveragePercent < 5 || m.RecCoveragePercent > 99) {
 		return fmt.Errorf("rec_coverage_percent must be 0 (the platform's share) or between 5 and 99")
 	}
-	switch m.RecWindowMinutes {
-	case 0, 1440, 10080, 21600, 43200:
-	default:
-		return fmt.Errorf("rec_window_minutes must be 0 (the platform's period) or 1440, 10080, 21600 or 43200 (1, 7, 15 or 30 days)")
+	if m.RecWindowMinutes < 0 || m.RecWindowMinutes > 30*24*60 {
+		return fmt.Errorf("rec_window_minutes must be 0 (the platform's period) or between 1 and %d", 30*24*60)
 	}
 	if m.ResourceClass != "" && !oneOf(m.ResourceClass, ResourceClasses) {
 		return fmt.Errorf("resource_class must be empty or one of %s", strings.Join(ResourceClasses, ", "))

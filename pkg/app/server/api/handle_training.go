@@ -19,7 +19,7 @@ import (
 func (r *ForecastRouter) ListTrainings(c *gin.Context) {
 	page, size := pageParams(c)
 	list, total, err := r.Predictions.ListTrainings(c.Request.Context(), rdb.TrainingFilter{
-		ModuleID: uintQuery(c, "module_id"), Metric: c.Query("metric"), AlgorithmID: c.Query("algorithm_id"), Status: c.Query("status"),
+		ModuleID: uintQuery(c, "module_id"), Cluster: c.Query("cluster"), Metric: c.Query("metric"), AlgorithmID: c.Query("algorithm_id"), Status: c.Query("status"),
 		From: timeQuery(c, "from"), To: timeQuery(c, "to"),
 	}, page, size)
 	if err != nil {
@@ -34,7 +34,7 @@ func (r *ForecastRouter) ListTrainings(c *gin.Context) {
 func (r *ForecastRouter) TrainingSummary(c *gin.Context) {
 	from, hours := summaryWindow(c.Request.Context(), r.Config, timeQuery(c, "from"))
 	summary, err := r.Predictions.SummarizeTrainings(c.Request.Context(), rdb.TrainingFilter{
-		ModuleID: uintQuery(c, "module_id"), Metric: c.Query("metric"), AlgorithmID: c.Query("algorithm_id"), Status: c.Query("status"),
+		ModuleID: uintQuery(c, "module_id"), Cluster: c.Query("cluster"), Metric: c.Query("metric"), AlgorithmID: c.Query("algorithm_id"), Status: c.Query("status"),
 		From: from, To: timeQuery(c, "to"),
 	})
 	if err != nil {

@@ -51,7 +51,7 @@ func (r *AlgorithmCenterRouter) LatestScores(c *gin.Context) {
 	wantMetric := strings.TrimSpace(c.Query("metric"))
 	wantAlgorithm := strings.TrimSpace(c.Query("algorithm"))
 
-	modules, _, err := r.Modules.List(ctx, rdb.ModuleFilter{}, 1, 1000)
+	modules, _, err := r.Modules.List(ctx, rdb.ModuleFilter{Cluster: c.Query("cluster")}, 1, 1000)
 	if err != nil {
 		query.InternalError(c, err)
 		return

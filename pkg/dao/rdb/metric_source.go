@@ -24,6 +24,7 @@ func (dao *PredictionDAO) SaveScores(ctx context.Context, rows []*model.Algorith
 // ScoreFilter narrows the score history.
 type ScoreFilter struct {
 	ModuleID  uint
+	Cluster   string
 	Algorithm string
 	Selected  *bool
 	Since     *time.Time
@@ -40,6 +41,7 @@ func (dao *PredictionDAO) SearchScores(ctx context.Context, f ScoreFilter, page,
 	if f.ModuleID != 0 {
 		q = q.Where("module_id = ?", f.ModuleID)
 	}
+	q = onlyCluster(q, f.Cluster)
 	if f.Algorithm != "" {
 		q = q.Where("algorithm = ?", f.Algorithm)
 	}
@@ -186,6 +188,7 @@ func (dao *PredictionDAO) ScoreRuns(ctx context.Context, f ScoreFilter, page, pa
 	if f.ModuleID != 0 {
 		q = q.Where("module_id = ?", f.ModuleID)
 	}
+	q = onlyCluster(q, f.Cluster)
 	if f.Algorithm != "" {
 		q = q.Where("algorithm = ?", f.Algorithm)
 	}

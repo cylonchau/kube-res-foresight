@@ -55,3 +55,16 @@ func TestTheCoefficientsOfTheRecommendationFollowTheSystemAtZeroAndKeepTheirRang
 	m.RecP95Target, m.RecCPULimitFactor = 0, 0.5
 	assert.ErrorContains(t, m.Validate(), "rec_cpu_limit_factor")
 }
+
+func TestCustomRecWindowMinutesRange(t *testing.T) {
+	for _, minutes := range []int{0, 1, 15, 30, 60, 90, 120, 1440, 4320, 43200} {
+		m := coefficientModule()
+		m.RecWindowMinutes = minutes
+		require.NoError(t, m.Validate(), "minutes=%d should be valid", minutes)
+	}
+	for _, minutes := range []int{-1, 43201} {
+		m := coefficientModule()
+		m.RecWindowMinutes = minutes
+		assert.ErrorContains(t, m.Validate(), "rec_window_minutes", "minutes=%d should be rejected", minutes)
+	}
+}
