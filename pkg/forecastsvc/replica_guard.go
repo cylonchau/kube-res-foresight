@@ -272,7 +272,7 @@ func evaluateGuard(m *model.ForecastModule, c timing.GuardSettings, at int64, w 
 }
 
 func eligibleGuard(m *model.ForecastModule) bool {
-	return m.Enabled && m.FollowsRule() && m.HasReplicas() && !m.Bypass
+	return guardEligibilityIssue(m) == ""
 }
 
 func (s *Service) guardConfig(ctx context.Context, m *model.ForecastModule) (timing.GuardSettings, error) {
@@ -283,8 +283,7 @@ func (s *Service) guardConfig(ctx context.Context, m *model.ForecastModule) (tim
 	if err != nil {
 		return nil, err
 	}
-	err = c.Override(m.RecProtection)
-	return c.Effective(), err
+	return moduleGuardSettings(c, m)
 }
 
 func (s *Service) latestGuard(ctx context.Context, m *model.ForecastModule, c timing.GuardSettings) (*ReplicaGuard, error) {
@@ -345,17 +344,13 @@ func (s *Service) SampleReplicaGuards(ctx context.Context) error {
 		if !eligibleGuard(m) {
 			continue
 		}
-		c := timing.GuardSettings{}
-		for k, v := range defaults {
-			c[k] = v
-		}
-		if err := c.Override(m.RecProtection); err != nil {
+		c, err := moduleGuardSettings(defaults, m)
+		if err != nil {
 			mu.Lock()
 			failures = append(failures, err)
 			mu.Unlock()
 			continue
 		}
-		c = c.Effective()
 		if c["mode"] == 0 {
 			continue
 		}
@@ -475,23 +470,18 @@ func (s *Service) ReplicaAnalysis(ctx context.Context, id uint, preview bool) (*
 	if err != nil {
 		return nil, err
 	}
-	out := &ReplicaAnalysis{}
-	switch {
-	case !m.FollowsRule():
-		out.Issue = "otherStrategy"
-	case !m.HasReplicas():
-		out.Issue = "noReplicas"
-	case !m.Enabled:
-		out.Issue = "disabledModule"
-	case m.Bypass:
-		out.Issue = "bypassModule"
-	}
-	if out.Issue != "" {
-		return out, nil
-	}
-	c, err := s.guardConfig(ctx, m)
+	defaults, err := s.Config.GuardSettings(ctx)
 	if err != nil {
 		return nil, err
+	}
+	c, err := moduleGuardSettings(defaults, m)
+	if err != nil {
+		return nil, err
+	}
+	out := &ReplicaAnalysis{Issue: guardEligibilityIssue(m)}
+	if out.Issue != "" {
+		out.Guard = &ReplicaGuard{Settings: c, Issue: out.Issue, Caliber: model.CaliberName(m.RecCaliber)}
+		return out, nil
 	}
 	out.Mode = c["mode"]
 	if preview && c["profile"] != timing.GuardHistory {
@@ -527,4 +517,29 @@ func (s *Service) ReplicaAnalysis(ctx context.Context, id uint, preview bool) (*
 		}
 	}
 	return out, nil
+}
+
+func guardEligibilityIssue(m *model.ForecastModule) string {
+	switch {
+	case !m.FollowsRule():
+		return "otherStrategy"
+	case !m.HasReplicas():
+		return "noReplicas"
+	case !m.Enabled:
+		return "disabledModule"
+	case m.Bypass:
+		return "bypassModule"
+	}
+	return ""
+}
+
+func moduleGuardSettings(defaults timing.GuardSettings, m *model.ForecastModule) (timing.GuardSettings, error) {
+	c := timing.GuardSettings{}
+	for k, v := range defaults {
+		c[k] = v
+	}
+	if err := c.Override(m.RecProtection); err != nil {
+		return nil, err
+	}
+	return c.Effective(), nil
 }

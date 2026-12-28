@@ -725,20 +725,7 @@ func ensureForecastTasks() error {
 	if model.DB == nil {
 		return nil
 	}
-	defaults := []model.TaskDefinition{
-		{TaskType: "ai.schedule", Description: "Queue the AI scheduled tasks that are due (the tasks are made in the chat or in AI configuration)", CronExpr: "@every 1m", Enabled: true},
-		{TaskType: "forecast.run", Description: "Collect history, predict and recommend for every enabled module", CronExpr: "@every 5m", Enabled: true},
-		{TaskType: "ldap.sync", Description: "Disable accounts the LDAP directory disabled or removed", CronExpr: "@every 1h", Enabled: true},
-		{TaskType: "forecast.score", Description: "Score and rank the algorithm instances of every module", CronExpr: "@every 6h", Enabled: true},
-		{TaskType: "forecast.evaluate", Description: "Score finished predictions against the actuals collected since", CronExpr: "@every 1h", Enabled: true},
-		{TaskType: "forecast.backtest", Description: "Backtest every enabled algorithm against the baselines", CronExpr: "@every 6h", Enabled: true},
-		{TaskType: "forecast.overprovision", Description: "Analyse what the Pods of every enabled module request against what they used, over seven windows", CronExpr: "@every 6h", Enabled: true},
-		{TaskType: "forecast.replica_guard", Description: "Recommendation mode: evaluate short-window and emergency replica protection", CronExpr: "@every 1m", Enabled: true},
-		{TaskType: "forecast.rule", Description: "Resource Assessment: calculate the fixed formula of the resource analysis (P90, P95, P99 of the real use) for the modules that follow it, and for the others when the last one is old", CronExpr: "@every 10m", Enabled: true},
-		{TaskType: "cluster.fill_usage", Description: "Ask Prometheus for the usage of a node, Pod, workload or HPA before, at and after each change the operator reported, once the time after it has passed", CronExpr: "@every 1m", Enabled: true},
-		{TaskType: "cluster.prune", Description: "Delete the cluster events that are past their retention (system parameter cluster.retention_days, 3 days unless changed)", CronExpr: "@every 1h", Enabled: true},
-		{TaskType: "inventory.prune", Description: "Delete the cluster snapshots and the workload configuration history that are past their retention", CronExpr: "@every 24h", Enabled: true},
-	}
+	defaults := model.DefaultScheduledTasks()
 	for i := range defaults {
 		if err := model.DB.Where("task_type = ?", defaults[i].TaskType).FirstOrCreate(&defaults[i]).Error; err != nil {
 			return err

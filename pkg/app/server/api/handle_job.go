@@ -73,6 +73,18 @@ func (r *JobRouter) List(c *gin.Context) {
 // already in the job table (a task registered in another process still leaves its jobs here).
 func (r *JobRouter) Types(c *gin.Context) {
 	seen := map[string]bool{}
+	// The worker can run separately. A seeded definition need not have a job yet.
+	for _, d := range model.DefaultScheduledTasks() {
+		seen[d.TaskType] = true
+	}
+	scheduled, err := r.jobDAO.ScheduledTypes(c.Request.Context())
+	if err != nil {
+		query.InternalError(c, err)
+		return
+	}
+	for _, kind := range scheduled {
+		seen[kind] = true
+	}
 	for jobType := range job.Registry {
 		seen[jobType] = true
 	}

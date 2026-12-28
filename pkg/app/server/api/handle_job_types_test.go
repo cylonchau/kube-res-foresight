@@ -16,7 +16,8 @@ import (
 func TestJobTypesListRegisteredTasksAndTypesAlreadyInTheTable(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	db := apiTestDB(t)
-	require.NoError(t, db.AutoMigrate(&model.Job{}))
+	require.NoError(t, db.AutoMigrate(&model.Job{}, &model.TaskDefinition{}))
+	require.NoError(t, db.Create(&model.TaskDefinition{TaskType: "custom.unrun", CronExpr: "@every 10m"}).Error)
 	require.NoError(t, db.Create(&model.Job{JobType: "llm_rating", IdempotencyKey: "a"}).Error)
 	require.NoError(t, db.Create(&model.Job{JobType: "llm_rating", IdempotencyKey: "b"}).Error)
 	require.NoError(t, db.Create(&model.Job{JobType: "tagging", IdempotencyKey: "c"}).Error)
@@ -31,6 +32,9 @@ func TestJobTypesListRegisteredTasksAndTypesAlreadyInTheTable(t *testing.T) {
 	}
 	decode(t, w.Body.Bytes(), &out)
 	assert.Contains(t, out.Data, "llm_rating")
+	assert.Contains(t, out.Data, "custom.unrun")
+	assert.Contains(t, out.Data, "forecast.replica_guard")
+	assert.Contains(t, out.Data, "forecast.rule")
 	assert.Contains(t, out.Data, "tagging")
 	count := 0
 	for _, kind := range out.Data {
@@ -70,4 +74,37 @@ func TestJobBatchResetRequeuesFailedJobsAndSkipsRunningOnes(t *testing.T) {
 	assert.Equal(t, "pending", gotFailed.Status)
 	require.NoError(t, db.First(&gotRunning, running.ID).Error)
 	assert.Equal(t, "running", gotRunning.Status)
+}
+
+func TestTaskCatalogDoesNotSeedMissingDefinitionsOnRead(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	db := apiTestDB(t)
+	require.NoError(t, db.AutoMigrate(&model.TaskDefinition{}))
+	require.NoError(t, db.Create(&model.TaskDefinition{TaskType: "forecast.run", CronExpr: "@every 9m"}).Error)
+	r := gin.New()
+	h := TaskRouter{DAO: rdb.NewTaskDefinitionDAO(db)}
+	r.GET("/tasks", h.List)
+	w := httptest.NewRecorder()
+	r.ServeHTTP(w, httptest.NewRequest("GET", "/tasks?page=1&page_size=10", nil))
+	require.Equal(t, 200, w.Code)
+	var out struct {
+		Data struct {
+			List, Defaults []struct {
+				TaskType string `json:"task_type"`
+				Cron     string `json:"cron_expr"`
+			}
+		}
+	}
+	decode(t, w.Body.Bytes(), &out)
+	require.Len(t, out.Data.List, 1)
+	assert.Equal(t, "@every 9m", out.Data.List[0].Cron)
+	names := map[string]string{}
+	for _, d := range out.Data.Defaults {
+		names[d.TaskType] = d.Cron
+	}
+	assert.Equal(t, "@every 1m", names["forecast.replica_guard"])
+	assert.Equal(t, "@every 10m", names["forecast.rule"])
+	var count int64
+	require.NoError(t, db.Model(&model.TaskDefinition{}).Count(&count).Error)
+	assert.EqualValues(t, 1, count)
 }

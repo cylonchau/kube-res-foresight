@@ -41,7 +41,7 @@ func (dao *TaskDefinitionDAO) List(ctx context.Context, opt *apis.ListOptions) (
 	if err := db.Count(&total).Error; err != nil {
 		return nil, 0, err
 	}
-	err := db.Offset(int(opt.Offset())).Limit(int(opt.PageSize)).Find(&tasks).Error
+	err := db.Offset(int(opt.Offset())).Limit(int(opt.PageSize)).Order("id ASC").Find(&tasks).Error
 	return tasks, total, err
 }
 

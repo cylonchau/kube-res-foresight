@@ -469,3 +469,10 @@ func (dao *JobDAO) CountsSince(ctx context.Context, since time.Time) ([]JobCount
 		Where("created_at >= ?", since).Group("job_type, status").Scan(&out).Error
 	return out, err
 }
+
+// ScheduledTypes includes disabled tasks and tasks that have not yet run.
+func (dao *JobDAO) ScheduledTypes(ctx context.Context) ([]string, error) {
+	var out []string
+	err := dao.db.WithContext(ctx).Model(&model.TaskDefinition{}).Where("task_type <> ''").Distinct().Pluck("task_type", &out).Error
+	return out, err
+}

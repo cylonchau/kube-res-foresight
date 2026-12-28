@@ -202,3 +202,31 @@ func TestGuardPreservesSelectedLongPercentile(t *testing.T) {
 	assert.Equal(t, 4, g.Baseline[0].Need)
 	assert.Equal(t, 6, g.Target)
 }
+
+func TestDashboardAndAnalysisKeepConfiguredWindowsWithoutSamples(t *testing.T) {
+	f := ruleFixture(t)
+	ctx := context.Background()
+	f.setModule(t, func(m *model.ForecastModule) {
+		m.DecisionSource = model.DecisionRule
+		m.RecCaliber = "P95"
+		m.RecProtection = `{"profile":2,"mode":0,"fast":3,"medium":12,"slow":25}`
+	})
+	m, err := f.svc.Modules.Get(ctx, f.module.ID)
+	require.NoError(t, err)
+	list := f.svc.resourceProfiles(ctx, []*model.ForecastModule{m})
+	require.NotNil(t, list[m.ID])
+	assert.Equal(t, 2, list[m.ID].Profile)
+	assert.Equal(t, "P95", list[m.ID].Caliber)
+	assert.Equal(t, []int{3, 12, 25}, list[m.ID].Windows)
+	detail, err := f.svc.ReplicaAnalysis(ctx, m.ID, false)
+	require.NoError(t, err)
+	require.NotNil(t, detail.Guard)
+	assert.Equal(t, 2, detail.Guard.Settings["profile"])
+	assert.Equal(t, 12, detail.Guard.Settings["medium"])
+	f.setModule(t, func(m *model.ForecastModule) { m.Enabled = false })
+	detail, err = f.svc.ReplicaAnalysis(ctx, m.ID, true)
+	require.NoError(t, err)
+	require.NotNil(t, detail.Guard)
+	assert.Equal(t, "disabledModule", detail.Issue)
+	assert.False(t, detail.Preview)
+}

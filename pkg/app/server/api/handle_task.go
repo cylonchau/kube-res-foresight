@@ -64,8 +64,9 @@ func (tr *TaskRouter) List(c *gin.Context) {
 		return
 	}
 	query.SuccessResponse(c, nil, map[string]interface{}{
-		"list":  taskDefinitionDTOs(tasks),
-		"total": total,
+		"list":     taskDefinitionDTOs(tasks),
+		"defaults": taskDefinitionDTOs(model.DefaultScheduledTasks()),
+		"total":    total,
 	})
 }
 

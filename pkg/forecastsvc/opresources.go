@@ -20,12 +20,13 @@ import (
 
 // ModuleResources are the figures of one module, of one Pod (CPU in cores, memory in bytes). A figure that could not be asked for is nil, and Errors says why.
 type ModuleResources struct {
-	ModuleID      uint              `json:"module_id"`
-	CPURequest    *float64          `json:"cpu_request"`
-	CPULimit      *float64          `json:"cpu_limit"`
-	MemoryRequest *float64          `json:"memory_request"`
-	MemoryLimit   *float64          `json:"memory_limit"`
-	Errors        map[string]string `json:"errors"`
+	ReplicaProfile *ReplicaProfile   `json:"replica_profile,omitempty"`
+	ModuleID       uint              `json:"module_id"`
+	CPURequest     *float64          `json:"cpu_request"`
+	CPULimit       *float64          `json:"cpu_limit"`
+	MemoryRequest  *float64          `json:"memory_request"`
+	MemoryLimit    *float64          `json:"memory_limit"`
+	Errors         map[string]string `json:"errors"`
 	// Sources says where each figure came from: "kubernetes" (the Pod template of a recent report of the operator), "kubernetes_stale" (the last report of the operator, which is old) or "prometheus".
 	Sources map[string]string `json:"sources"`
 	// Class is the resource class of the module at its own basis with what it comes from (see ModuleClass), and Classes the same at each of the four bases.
@@ -150,6 +151,7 @@ wait:
 
 	out := &ResourceList{At: s.now(), Rows: make([]*ModuleResources, len(modules))}
 	// the classes are the one evaluation of each module, read as it is now, not as it was when the module was read
+	profiles := s.resourceProfiles(ctx, modules)
 	classes, err := s.ClassTables(ctx, modules)
 	if err != nil {
 		// the figures are shown all the same; the classes are left unsaid
@@ -158,6 +160,7 @@ wait:
 	defer func() {
 		for i, m := range modules {
 			if row := out.Rows[i]; row != nil {
+				row.ReplicaProfile = profiles[m.ID]
 				row.Classes, row.Class = classes[m.ID], classes[m.ID][model.CaliberName(m.RecCaliber)]
 			}
 		}
@@ -441,4 +444,31 @@ func (l *opLoader) whyNoFigure(kind string) string {
 		}
 	}
 	return "Prometheus has no data for it in the last hour"
+}
+
+// ReplicaProfile is resolved outside the cached resource measurements. Reading
+// this list never runs a short calculation or loads per-module history.
+type ReplicaProfile struct {
+	Profile   int    `json:"profile"`
+	Mode      int    `json:"mode"`
+	Caliber   string `json:"caliber"`
+	Windows   []int  `json:"windows"`
+	Emergency bool   `json:"emergency"`
+	Issue     string `json:"issue,omitempty"`
+}
+
+func (s *Service) resourceProfiles(ctx context.Context, modules []*model.ForecastModule) map[uint]*ReplicaProfile {
+	out := make(map[uint]*ReplicaProfile, len(modules))
+	defaults, err := s.Config.GuardSettings(ctx)
+	if err != nil {
+		return out
+	}
+	for _, m := range modules {
+		c, err := moduleGuardSettings(defaults, m)
+		if err != nil {
+			continue
+		}
+		out[m.ID] = &ReplicaProfile{Profile: c["profile"], Mode: c["mode"], Caliber: model.CaliberName(m.RecCaliber), Windows: []int{c["fast"], c["medium"], c["slow"]}, Emergency: c["cpu_alarm"] > 0 || c["memory"] == 1 && c["memory_alarm"] > 0, Issue: guardEligibilityIssue(m)}
+	}
+	return out
 }
