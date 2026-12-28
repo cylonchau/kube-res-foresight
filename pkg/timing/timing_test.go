@@ -78,3 +78,22 @@ func TestReplicaGuardDefaultsAndOverrides(t *testing.T) {
 	assert.NoError(t, c.Override(`{"fast":5,"step":30}`))
 	assert.True(t, c.ValidWindows())
 }
+
+func TestGuardProfileSelection(t *testing.T) {
+	base := GuardDefaults()
+	base["mode"] = 2
+	for _, tc := range []struct{ profile, mode, short, alarm int }{
+		{GuardLegacy, 2, 1, 95}, {GuardHistory, 0, 0, 0}, {GuardDualMax, 2, 1, 0}, {GuardDualEmergency, 2, 1, 95},
+	} {
+		base["profile"] = tc.profile
+		c := base.Effective()
+		assert.Equal(t, tc.mode, c["mode"])
+		assert.Equal(t, tc.short, c["short"])
+		assert.Equal(t, tc.alarm, c["cpu_alarm"])
+		assert.Equal(t, 95, base["cpu_alarm"])
+		assert.True(t, c.ValidWindows())
+	}
+	base["cpu_alarm"] = 0
+	assert.False(t, base.ValidWindows())
+	assert.Error(t, base.Override(`{"profile":4}`))
+}

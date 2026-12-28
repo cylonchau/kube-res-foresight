@@ -1395,3 +1395,19 @@ func TestAModuleFollowsTheForecastsOrTheFixedFormulaAndTheDispatchDetailSaysWhic
 	require.Equal(t, http.StatusOK, rec.Code)
 	assert.EqualValues(t, 1, decodeData(t, rec.Body.Bytes())["total"], "changing the module calculated it right away")
 }
+
+func TestReplicaCalculationProfileRoundTrip(t *testing.T) {
+	r, _ := forecastTestRouter(t)
+	id := createModule(t, r, map[string]any{"name": "dual-mode", "namespace": "prod", "workload": "dual-mode", "decision_source": "rule", "rec_protection": `{"profile":1}`})
+	url := fmt.Sprintf("/modules/%d", id)
+	for _, raw := range []string{`{"profile":2,"mode":1}`, `{"profile":3,"mode":2}`, `{"profile":1}`} {
+		res := performJSON(t, r, http.MethodPut, url, "", map[string]any{"rec_protection": raw})
+		require.Equal(t, http.StatusOK, res.Code, res.Body.String())
+		got := performJSON(t, r, http.MethodGet, url, "", nil)
+		assert.Equal(t, raw, decodeData(t, got.Body.Bytes())["rec_protection"])
+	}
+	for _, raw := range []string{`{"profile":4}`, `{"profile":3,"mode":2,"cpu_alarm":0,"memory":0}`} {
+		res := performJSON(t, r, http.MethodPut, url, "", map[string]any{"rec_protection": raw})
+		assert.Equal(t, http.StatusBadRequest, res.Code)
+	}
+}

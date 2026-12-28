@@ -117,7 +117,21 @@ func TestGuardJobShadowApplyAndRepeatedSlot(t *testing.T) {
 	raw, err := f.svc.Rules.GuardLatest(ctx, f.module.ID)
 	require.NoError(t, err)
 	require.Empty(t, raw)
-	f.setModule(t, func(m *model.ForecastModule) { m.RecProtection = `{"mode":1}` })
+	f.setModule(t, func(m *model.ForecastModule) { m.RecProtection = `{"profile":1,"mode":2}` })
+	f.querier.queries = nil
+	require.NoError(t, f.svc.SampleReplicaGuards(ctx))
+	only, err := f.svc.ReplicaAnalysis(ctx, f.module.ID, true)
+	require.NoError(t, err)
+	require.False(t, only.Preview)
+	require.Zero(t, only.Mode)
+	require.Empty(t, f.querier.queries)
+	f.setModule(t, func(m *model.ForecastModule) { m.RecProtection = `{"profile":2,"mode":1}` })
+	dual, err := f.svc.ReplicaAnalysis(ctx, f.module.ID, true)
+	require.NoError(t, err)
+	require.Zero(t, dual.Guard.Emergency)
+	require.Len(t, dual.Guard.Windows, 3)
+	require.Equal(t, 4, dual.Guard.Target)
+	f.setModule(t, func(m *model.ForecastModule) { m.RecProtection = `{"profile":3,"mode":1}` })
 	f.querier.queries = nil
 	require.NoError(t, f.svc.SampleReplicaGuards(ctx))
 	n := len(f.querier.queries)
@@ -135,7 +149,7 @@ func TestGuardJobShadowApplyAndRepeatedSlot(t *testing.T) {
 	rec, _, err := f.svc.Recommend(ctx, m.ID)
 	require.NoError(t, err)
 	assert.Equal(t, 4, rec.Replicas)
-	f.setModule(t, func(m *model.ForecastModule) { m.RecProtection = `{"mode":2}` })
+	f.setModule(t, func(m *model.ForecastModule) { m.RecProtection = `{"profile":3,"mode":2}` })
 	*f.clock = f.clock.Add(time.Minute)
 	require.NoError(t, f.svc.SampleReplicaGuards(ctx))
 	last, err = f.svc.Predictions.LatestRecommendation(ctx, m.ID)
@@ -151,6 +165,16 @@ func TestGuardJobShadowApplyAndRepeatedSlot(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, 4, rec.Replicas)
 	assert.True(t, detail.Guard.Hold)
+	f.setModule(t, func(m *model.ForecastModule) { m.RecProtection = `{"profile":2,"mode":2}` })
+	for _, expected := range []int{4, 6} {
+		*f.clock = f.clock.Add(time.Minute)
+		require.NoError(t, f.svc.SampleReplicaGuards(ctx))
+		rec, detail, err = f.svc.Recommend(ctx, m.ID)
+		require.NoError(t, err)
+		require.NotNil(t, detail.Guard)
+		assert.Zero(t, detail.Guard.Emergency)
+		assert.Equal(t, expected, rec.Replicas)
+	}
 }
 
 func TestGuardIsRestrictedToEligibleRecommendationModules(t *testing.T) {

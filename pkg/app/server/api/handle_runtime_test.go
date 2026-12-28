@@ -591,6 +591,11 @@ func TestGuardDeadlineAndModuleVersionAtOperatorRead(t *testing.T) {
 	runtimeNow = runtimeNow.Add(61 * time.Second)
 	assert.Equal(t, true, read()["hold"])
 	runtimeNow = saved
+	// Changing the profile alone invalidates old evidence even before a module timestamp changes.
+	require.NoError(t, model.DB.Model(m).UpdateColumn("rec_protection", `{"profile":2,"mode":2}`).Error)
+	assert.Equal(t, true, read()["hold"])
+	require.NoError(t, model.DB.Model(m).UpdateColumn("rec_protection", `{"profile":1,"mode":2}`).Error)
+	assert.Equal(t, true, read()["hold"])
 	require.NoError(t, model.DB.Model(m).Update("rec_protection", `{"mode":0}`).Error)
 	assert.Equal(t, true, read()["hold"])
 }

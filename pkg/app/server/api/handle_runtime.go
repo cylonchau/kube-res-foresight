@@ -320,6 +320,7 @@ func (r *RuntimeRouter) Decision(c *gin.Context) {
 			hold("replica protection configuration unavailable")
 			return
 		}
+		cfg = cfg.Effective()
 		if cfg["mode"] == 2 || g != nil && g.Settings["mode"] == 2 {
 			if !m.FollowsRule() || g == nil || cfg["mode"] != 2 || !reflect.DeepEqual(g.Settings, cfg) || g.ModuleVersion != m.UpdatedAt.UnixNano() || g.Base < 1 || g.RuleAt <= 0 {
 				hold("waiting for a recommendation under the current replica protection settings")

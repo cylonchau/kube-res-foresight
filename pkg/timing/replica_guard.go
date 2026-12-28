@@ -9,7 +9,15 @@ import (
 
 const GuardPrefix = "analysis.guard_"
 
+const (
+	GuardLegacy = iota
+	GuardHistory
+	GuardDualMax
+	GuardDualEmergency
+)
+
 var GuardParams = []Param{
+	{Key: GuardPrefix + "profile", Default: GuardLegacy, Min: GuardLegacy, Max: GuardDualEmergency, Name: "Replica calculation (0 compatible, 1 history, 2 dual MAX, 3 dual MAX with emergency)", Remark: "0 preserves existing settings. History skips short jobs. Dual MAX compares history and short demand. Mode determines preview or publication."},
 	{Key: GuardPrefix + "mode", Default: 0, Min: 0, Max: 2, Name: "Replica guard: Mode (0 off, 1 shadow, 2 apply)", Remark: "Recommendation mode only. Mode (0 off, 1 shadow, 2 apply) (0-2)."},
 	{Key: GuardPrefix + "memory", Default: 0, Min: 0, Max: 1, Name: "Replica guard: Scalable memory (0 no, 1 yes)", Remark: "Recommendation mode only. Scalable memory (0 no, 1 yes) (0-1)."},
 	{Key: GuardPrefix + "step", Default: 60, Min: 15, Max: 60, Name: "Replica guard: Sampling interval (s)", Remark: "Recommendation mode only. Sampling interval (s) (15-60)."},
@@ -67,6 +75,34 @@ func (c GuardSettings) Set(key string, v int) error {
 	return fmt.Errorf("invalid rec_protection parameter %q", key)
 }
 
+// Effective resolves a single module after inheritance. Never mutate the shared
+// defaults or the stored thresholds when disabling a path.
+func (c GuardSettings) Effective() GuardSettings {
+	out := GuardSettings{}
+	for key, value := range c {
+		out[key] = value
+	}
+	switch out["profile"] {
+	case GuardHistory:
+		out["mode"], out["short"], out["cpu_alarm"], out["memory_alarm"] = 0, 0, 0, 0
+	case GuardDualMax:
+		out["short"], out["cpu_alarm"], out["memory_alarm"] = 1, 0, 0
+	case GuardDualEmergency:
+		out["short"] = 1
+	}
+	return out
+}
+
 func (c GuardSettings) ValidWindows() bool {
-	return (c["short"] > 0 || c["cpu_alarm"] > 0 || c["memory"] == 1 && c["memory_alarm"] > 0) && 60%c["step"] == 0 && c["fast"] < c["medium"] && c["medium"] < c["slow"] && c["fast"]*60 >= 2*c["step"] && c["slow"]*60 >= c["points"]*c["step"]
+	if c["step"] <= 0 {
+		return false
+	}
+	if c["profile"] == GuardHistory {
+		return true
+	}
+	if c["profile"] == GuardDualEmergency && c["cpu_alarm"] == 0 && (c["memory"] == 0 || c["memory_alarm"] == 0) {
+		return false
+	}
+
+	return (c["profile"] >= GuardDualMax || c["short"] > 0 || c["cpu_alarm"] > 0 || c["memory"] == 1 && c["memory_alarm"] > 0) && 60%c["step"] == 0 && c["fast"] < c["medium"] && c["medium"] < c["slow"] && c["fast"]*60 >= 2*c["step"] && (c["profile"] == GuardDualMax || c["slow"]*60 >= c["points"]*c["step"])
 }

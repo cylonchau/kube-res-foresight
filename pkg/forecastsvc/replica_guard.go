@@ -284,7 +284,7 @@ func (s *Service) guardConfig(ctx context.Context, m *model.ForecastModule) (tim
 		return nil, err
 	}
 	err = c.Override(m.RecProtection)
-	return c, err
+	return c.Effective(), err
 }
 
 func (s *Service) latestGuard(ctx context.Context, m *model.ForecastModule, c timing.GuardSettings) (*ReplicaGuard, error) {
@@ -355,6 +355,7 @@ func (s *Service) SampleReplicaGuards(ctx context.Context) error {
 			mu.Unlock()
 			continue
 		}
+		c = c.Effective()
 		if c["mode"] == 0 {
 			continue
 		}
@@ -493,7 +494,7 @@ func (s *Service) ReplicaAnalysis(ctx context.Context, id uint, preview bool) (*
 		return nil, err
 	}
 	out.Mode = c["mode"]
-	if preview {
+	if preview && c["profile"] != timing.GuardHistory {
 		// No confirmation history is advanced or borrowed by a manual preview.
 		c["mode"] = 1
 		work, cancel := context.WithTimeout(ctx, adviceModuleTimeout)
