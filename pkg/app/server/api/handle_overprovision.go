@@ -90,12 +90,22 @@ func (r *ForecastRouter) OverprovisionAdvice(c *gin.Context) {
 // ModuleOverprovision serves GET /modules/:id/overprovision?window=&from=&to=: one module analysed live over a window of the list or a custom range
 // (RFC 3339), read from Prometheus: the series of its chart, its JVM metrics and the query of each metric. Nothing stored is read.
 // @Summary Over-provisioning of a module
-// @Param view query string false "replica_guard for job evidence or preview_guard for a read-only one-round calculation"
+// @Param view query string false "recent_usage for live Prometheus means, replica_guard for job evidence or preview_guard for a read-only one-round calculation"
 // @Tags Forecast
 // @Router /api/v1/modules/{id}/overprovision [get]
 func (r *ForecastRouter) ModuleOverprovision(c *gin.Context) {
 	id, ok := parseUintParam(c, "id")
 	if !ok {
+		return
+	}
+	if c.Query("view") == "recent_usage" {
+		c.Header("Cache-Control", "no-store")
+		out, err := r.Service.RecentUsage(c.Request.Context(), id)
+		if err != nil {
+			r.writeError(c, err)
+			return
+		}
+		query.SuccessResponse(c, nil, out)
 		return
 	}
 	if view := c.Query("view"); view == "replica_guard" || view == "preview_guard" {

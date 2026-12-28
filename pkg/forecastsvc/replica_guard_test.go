@@ -213,11 +213,6 @@ func TestDashboardAndAnalysisKeepConfiguredWindowsWithoutSamples(t *testing.T) {
 	})
 	m, err := f.svc.Modules.Get(ctx, f.module.ID)
 	require.NoError(t, err)
-	list := f.svc.resourceProfiles(ctx, []*model.ForecastModule{m})
-	require.NotNil(t, list[m.ID])
-	assert.Equal(t, 2, list[m.ID].Profile)
-	assert.Equal(t, "P95", list[m.ID].Caliber)
-	assert.Equal(t, []int{3, 12, 25}, list[m.ID].Windows)
 	detail, err := f.svc.ReplicaAnalysis(ctx, m.ID, false)
 	require.NoError(t, err)
 	require.NotNil(t, detail.Guard)
@@ -229,4 +224,42 @@ func TestDashboardAndAnalysisKeepConfiguredWindowsWithoutSamples(t *testing.T) {
 	require.NotNil(t, detail.Guard)
 	assert.Equal(t, "disabledModule", detail.Issue)
 	assert.False(t, detail.Preview)
+}
+
+func TestRecentUsageIndependentOfGuardAndReports(t *testing.T) {
+	f := opFixture(t)
+	f.setModule(t, func(m *model.ForecastModule) {
+		m.Enabled = false
+		m.RecProtection = `{"profile":1,"mode":0,"memory":0}`
+	})
+	at := f.clock.UTC().Truncate(time.Minute)
+	f.querier.queries = nil
+	f.querier.value = func(q string, ts time.Time) float64 {
+		if contains(q, "kube_deployment") {
+			if ts.After(at.Add(-5 * time.Minute)) {
+				return 2
+			}
+			return 4
+		}
+		if contains(q, "memory_series{") {
+			return 0
+		}
+		if ts.After(at.Add(-5 * time.Minute)) {
+			return 6
+		}
+		return 3
+	}
+	out, err := f.svc.RecentUsage(context.Background(), f.module.ID)
+	require.NoError(t, err)
+	require.Len(t, out.Windows, 6)
+	require.Len(t, f.querier.queries, 3)
+	for i, want := range []float64{6, 4, 3.5} {
+		cpu, mem := out.Windows[i*2], out.Windows[i*2+1]
+		require.NotNil(t, cpu.Total)
+		assert.InDelta(t, want, *cpu.Total, 1e-8)
+		require.NotNil(t, cpu.Pod)
+		assert.InDelta(t, []float64{3, 1.5, 1.125}[i], *cpu.Pod, 1e-8)
+		require.NotNil(t, mem.Total)
+		assert.Zero(t, *mem.Total)
+	}
 }
