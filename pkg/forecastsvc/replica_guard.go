@@ -43,12 +43,14 @@ type ReplicaGuard struct {
 	RuleAt        int64                `json:"rule_at"`
 }
 type GuardBasis struct {
-	Resource string  `json:"resource"`
-	Name     string  `json:"name"`
-	Usage    float64 `json:"usage"`
-	Request  float64 `json:"request"`
-	Target   float64 `json:"target"`
-	Need     int     `json:"need"`
+	Raw            float64 `json:"raw"`
+	SustainMinutes int     `json:"sustain_minutes,omitempty"`
+	Resource       string  `json:"resource"`
+	Name           string  `json:"name"`
+	Usage          float64 `json:"usage"`
+	Request        float64 `json:"request"`
+	Target         float64 `json:"target"`
+	Need           int     `json:"need"`
 }
 type GuardWindow struct {
 	Resource  string  `json:"resource"`
@@ -80,7 +82,7 @@ func (g *ReplicaGuard) bind(m *model.ForecastModule, rule *model.RuleDecision) {
 		for _, resource := range calc.Plan.Resources {
 			for _, part := range resource.Parts {
 				if part.Counted {
-					g.Baseline = append(g.Baseline, GuardBasis{Resource: resource.Resource, Name: part.Name, Usage: part.Total, Request: resource.Request, Target: part.Target * 100, Need: guardNeed(part.Total, resource.Request*part.Target)})
+					g.Baseline = append(g.Baseline, GuardBasis{Resource: resource.Resource, Name: part.Name, Raw: part.Raw, SustainMinutes: calc.SustainMinutes, Usage: part.Total, Request: resource.Request, Target: part.Target * 100, Need: guardNeed(part.Total, resource.Request*part.Target)})
 				}
 			}
 		}
@@ -313,20 +315,10 @@ func (s *Service) sampleGuard(ctx context.Context, m *model.ForecastModule, c ti
 	if prev != nil && prev.At >= at.Unix() {
 		return nil
 	}
-	w := s.workloadReplicas(ctx, m, now)
-	var series map[string]*opSeries
-	if c.ValidWindows() && w.OK && w.Spec != nil && !w.Rolling && w.Desired == w.Ready {
-		l := s.newLiveLoader(ctx, m, at.Add(-time.Duration(c["slow"])*time.Minute), at)
-		l.guardStep = time.Duration(c["step"]) * time.Second
-		l.only = map[string]bool{"cpu": true, "memory": c["memory"] == 1, "replicas": true}
-		l.readLive()
-		series = l.cache
+	g, err := s.readGuard(ctx, m, c, now, prev)
+	if err != nil {
+		return err
 	}
-	if ctx.Err() != nil {
-		return ctx.Err()
-	}
-	g := evaluateGuard(m, c, at.Unix(), w, series, prev)
-	g.bind(m, s.RuleStatusOf(ctx, m).Row)
 	saved, err := s.Rules.GuardSave(ctx, &model.ReplicaGuardSample{ModuleID: m.ID, At: at, Evidence: marshal(g)})
 	if err != nil || !saved || c["mode"] != 2 || m.Mode == model.ModeObserve || g.Base == 0 {
 		return err
@@ -445,4 +437,93 @@ func (s *Service) mergeGuard(ctx context.Context, m *model.ForecastModule, rule 
 		field.Reason += fmt.Sprintf("; replica guard: baseline %d, short %d, emergency %d, target %d, hold scale-in %t", g.Base, g.Short, g.Emergency, g.Target, g.Hold)
 	}
 	return g, nil
+}
+
+// readGuard is shared by the scheduled sampler and the explicit read-only analysis.
+// It never persists a slot or publishes a recommendation.
+func (s *Service) readGuard(ctx context.Context, m *model.ForecastModule, c timing.GuardSettings, now time.Time, prev *ReplicaGuard) (*ReplicaGuard, error) {
+	at := now.UTC().Truncate(time.Minute)
+	w := s.workloadReplicas(ctx, m, now)
+	var series map[string]*opSeries
+	if c.ValidWindows() && w.OK && w.Spec != nil && !w.Rolling && w.Desired == w.Ready {
+		l := s.newLiveLoader(ctx, m, at.Add(-time.Duration(c["slow"])*time.Minute), at)
+		l.guardStep = time.Duration(c["step"]) * time.Second
+		l.only = map[string]bool{"cpu": true, "memory": c["memory"] == 1, "replicas": true}
+		l.readLive()
+		series = l.cache
+	}
+	if ctx.Err() != nil {
+		return nil, ctx.Err()
+	}
+	g := evaluateGuard(m, c, at.Unix(), w, series, prev)
+	g.bind(m, s.RuleStatusOf(ctx, m).Row)
+
+	return g, nil
+}
+
+type ReplicaAnalysis struct {
+	Guard     *ReplicaGuard           `json:"guard,omitempty"`
+	Mode      int                     `json:"mode"`
+	Issue     string                  `json:"issue,omitempty"`
+	Preview   bool                    `json:"preview"`
+	Execution *model.ScalingExecution `json:"execution,omitempty"`
+}
+
+func (s *Service) ReplicaAnalysis(ctx context.Context, id uint, preview bool) (*ReplicaAnalysis, error) {
+	m, err := s.Modules.Get(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+	out := &ReplicaAnalysis{}
+	switch {
+	case !m.FollowsRule():
+		out.Issue = "otherStrategy"
+	case !m.HasReplicas():
+		out.Issue = "noReplicas"
+	case !m.Enabled:
+		out.Issue = "disabledModule"
+	case m.Bypass:
+		out.Issue = "bypassModule"
+	}
+	if out.Issue != "" {
+		return out, nil
+	}
+	c, err := s.guardConfig(ctx, m)
+	if err != nil {
+		return nil, err
+	}
+	out.Mode = c["mode"]
+	if preview {
+		// No confirmation history is advanced or borrowed by a manual preview.
+		c["mode"] = 1
+		work, cancel := context.WithTimeout(ctx, adviceModuleTimeout)
+		defer cancel()
+		out.Guard, err = s.readGuard(work, m, c, s.now(), nil)
+		out.Preview = true
+		return out, err
+	}
+	if out.Mode == 0 {
+		out.Guard = &ReplicaGuard{Settings: c, Issue: "offState"}
+	} else {
+		out.Guard = s.guardView(ctx, m)
+		if out.Guard == nil {
+			return nil, errors.New("replica protection configuration unavailable")
+		}
+	}
+	g := out.Guard
+	if g.At == 0 || g.Issue == "expired" {
+		// Keep the current base visible, but never combine it with expired evidence.
+		g.bind(m, s.RuleStatusOf(ctx, m).Row)
+		g.Target = 0
+	}
+	if g.Version > 0 {
+		actions, err := s.Rules.ExecutionsFor(ctx, id, []int{g.Version}, 1)
+		if err != nil {
+			return nil, err
+		}
+		if len(actions) > 0 {
+			out.Execution = actions[0]
+		}
+	}
+	return out, nil
 }

@@ -183,7 +183,8 @@ func ruleRowOf(m *model.ForecastModule, d *DetailOverprovision, at time.Time) *m
 // ReplicaCalc is the calculation of the replicas of a result of the fixed formula as the explanation of a decision shows it: the plan of the percentile the module is set to (the three together
 // for MAX), and what else held the count (the tolerance of a scale-in, the cooldowns of the module). Nothing in it is decided here; it is what was used.
 type ReplicaCalc struct {
-	Plan *overprovision.ReplicaPlan `json:"plan"`
+	SustainMinutes int                        `json:"sustain_minutes,omitempty"`
+	Plan           *overprovision.ReplicaPlan `json:"plan"`
 	// Caliber is the percentile the count rests on: P90, P95, P99, or MAX (the largest of the three).
 	Caliber             string  `json:"caliber"`
 	Tolerance           float64 `json:"tolerance"`
@@ -197,7 +198,7 @@ type ReplicaCalc struct {
 func replicaCalcOf(m *model.ForecastModule, p overprovision.Params, plan *overprovision.ReplicaPlan, provisional bool) string {
 	own := *plan
 	own.ByCaliber = nil
-	out, err := json.Marshal(ReplicaCalc{Plan: &own, Caliber: basisName(m.RecCaliber), Tolerance: p.ScaleInTolerance,
+	out, err := json.Marshal(ReplicaCalc{SustainMinutes: p.SustainMinutes, Plan: &own, Caliber: basisName(m.RecCaliber), Tolerance: p.ScaleInTolerance,
 		CooldownUpSeconds: m.ScaleUpCooldownSeconds, CooldownDownSeconds: m.ScaleDownCooldownSeconds, Provisional: provisional && plan.Needed < plan.Current})
 	if err != nil {
 		return ""

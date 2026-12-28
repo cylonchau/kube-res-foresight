@@ -178,7 +178,7 @@ func (s *Service) readImpact(ctx context.Context, days int, cluster string, summ
 			out.Nodes.AvgAllocCPUMilli = out.Nodes.AllocCPUMilli / int64(out.Nodes.Total)
 			out.Nodes.AvgAllocMemoryBytes = out.Nodes.AllocMemoryBytes / int64(out.Nodes.Total)
 		}
-		if !summary && len(capacities) == 1 {
+		if len(capacities) == 1 {
 			if trend, err := s.Inventory.NodeTrend(ctx, since, nodeClusters); err == nil && len(trend) >= 2 {
 				out.Nodes.HasTrend = true
 				out.Nodes.StartTotal = trend[0].Total

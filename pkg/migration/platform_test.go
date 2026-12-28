@@ -380,6 +380,8 @@ func TestUpgradeMovesTheResourceDashboardsToTheResourceAnalysisDirectory(t *test
 
 	require.NoError(t, seedPlatformPermissions())
 	require.NoError(t, migrateMenuGrants(db))
+	require.NoError(t, grantNewPages(db))
+	require.NoError(t, grantNewPages(db))
 	require.NoError(t, cleanupRetiredModules(db))
 	require.NoError(t, seedPlatformPermissions())
 
@@ -387,6 +389,7 @@ func TestUpgradeMovesTheResourceDashboardsToTheResourceAnalysisDirectory(t *test
 	require.NoError(t, db.Table("permissions").Joins("JOIN sys_role_permissions rp ON rp.permission_id = permissions.id").
 		Where("rp.role_id = ?", role.ID).Pluck("permissions.code", &granted).Error)
 	require.Contains(t, granted, "resource-analysis_overprovision")
+	require.Contains(t, granted, "resource-analysis_resource-impact")
 	require.Contains(t, granted, "resource-analysis_cluster-dashboard")
 	require.Contains(t, granted, "resource-analysis", "the directory comes with its pages")
 	require.NotContains(t, granted, "resource-analysis_overprovision-detail", "a page the role could not open is not given")

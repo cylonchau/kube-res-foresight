@@ -25,6 +25,7 @@ rules:
     resources: ["events"]
     verbs: ["get", "list", "watch"]
   {{- end }}
+  {{- if not .Values.reportOnly }}
   - apiGroups: ["apps"]
     resources: ["deployments/scale", "statefulsets/scale"]
     verbs: ["get", "patch", "update"]
@@ -33,6 +34,7 @@ rules:
   - apiGroups: ["apps"]
     resources: ["deployments", "statefulsets"]
     verbs: ["patch"]
+  {{- end }}
   {{- end }}
   # read only: to refuse a workload that an HPA or a KEDA ScaledObject already controls
   - apiGroups: ["autoscaling"]

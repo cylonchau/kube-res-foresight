@@ -6,6 +6,14 @@ operator creates no resource of its own in the cluster, and there is no custom r
 an HPA or KEDA for the workloads it manages; it must not share a workload with one (it then does nothing for that module and says
 so in its report).
 
+### Reporting while HPA owns replicas
+
+Use `reportOnly: true` in values, or `--set reportOnly=true` when upgrading this chart. The equivalent command-line flag for a standalone deployment is `--report-only=true`. The default is false. Use a binary that supports the flag.
+
+Reporting keeps inventory, Kubernetes events, object changes and registration subject to their existing switches. The scaling loop is never registered. Cached targets, fallback decisions and Pod template changes cannot run. The chart omits scale and workload patch privileges in this mode even when `adjustPodSpec.enabled` is true. Election leases and leader events still use their normal permissions. Custom or standalone RBAC must be managed separately.
+
+Before handing a workload to HPA, wait until all old writing replicas of the Operator have stopped. This setting does not install or configure HPA. To switch back, release HPA ownership first. Admission is configured separately. HPA changes are not counted as successful Operator writes.
+
 **Status: written, not installed in a real cluster.** The operator logic is tested against a fake Kubernetes client only; this
 chart has not been rendered with `helm template` since the custom resource was removed.
 

@@ -45,6 +45,9 @@ serviceAccount:
   name: ""
   annotations: {}
 
+# Leave workload writes to HPA or another controller. Inventory, events and changes keep their individual switches.
+reportOnly: false
+
 # Besides the replicas, let the operator write the CPU and memory Requests, the Limits a module manages and the Node Selector of the node pool the platform recommends on the Pod template
 # of a module in auto mode. A change of the template rolls the Pods of the workload. Off, the operator writes the replicas and nothing else, and its role has no write on the workloads.
 adjustPodSpec:

@@ -101,6 +101,23 @@ func TestGuardJobShadowApplyAndRepeatedSlot(t *testing.T) {
 	f.withReplicas()
 	before, err := f.svc.Predictions.LatestRecommendation(ctx, f.module.ID)
 	require.NoError(t, err)
+	f.setModule(t, func(m *model.ForecastModule) { m.RecProtection = `{"mode":0}` })
+	info, err := f.svc.ReplicaAnalysis(ctx, f.module.ID, false)
+	require.NoError(t, err)
+	require.Equal(t, "offState", info.Guard.Issue)
+	require.Equal(t, 4, info.Guard.Base)
+	for i := 0; i < 2; i++ {
+		preview, err := f.svc.ReplicaAnalysis(ctx, f.module.ID, true)
+		require.NoError(t, err)
+		require.True(t, preview.Preview)
+		require.Equal(t, 0, preview.Guard.Short)
+		require.Equal(t, 6, preview.Guard.Emergency)
+		require.Equal(t, 6, preview.Guard.Target)
+	}
+	raw, err := f.svc.Rules.GuardLatest(ctx, f.module.ID)
+	require.NoError(t, err)
+	require.Empty(t, raw)
+	f.setModule(t, func(m *model.ForecastModule) { m.RecProtection = `{"mode":1}` })
 	f.querier.queries = nil
 	require.NoError(t, f.svc.SampleReplicaGuards(ctx))
 	n := len(f.querier.queries)
@@ -151,11 +168,13 @@ func TestGuardIsRestrictedToEligibleRecommendationModules(t *testing.T) {
 
 func TestGuardPreservesSelectedLongPercentile(t *testing.T) {
 	g := ReplicaGuard{Short: 6}
-	r := &model.RuleDecision{Certain: true, ReplicasSet: true, RecommendedReplicas: 4, Period: "7d", ReplicasPlan: `{"plan":{"resources":[{"resource":"cpu","request":1,"parts":[{"name":"P90","total":2.8,"target":0.8,"counted":false},{"name":"P95","total":3.2,"target":0.85,"counted":true}]}]}}`}
+	r := &model.RuleDecision{Certain: true, ReplicasSet: true, RecommendedReplicas: 4, Period: "7d", ReplicasPlan: `{"sustain_minutes":30,"plan":{"resources":[{"resource":"cpu","request":1,"parts":[{"name":"P90","total":2.8,"target":0.8,"counted":false},{"name":"P95","raw":3.8,"total":3.2,"target":0.85,"counted":true}]}]}}`}
 	g.bind(&model.ForecastModule{RecCaliber: "P95"}, r)
 	require.Len(t, g.Baseline, 1)
 	assert.Equal(t, "P95", g.Baseline[0].Name)
 	assert.Equal(t, 3.2, g.Baseline[0].Usage)
+	assert.Equal(t, 3.8, g.Baseline[0].Raw)
+	assert.Equal(t, 30, g.Baseline[0].SustainMinutes)
 	assert.Equal(t, 4, g.Baseline[0].Need)
 	assert.Equal(t, 6, g.Target)
 }

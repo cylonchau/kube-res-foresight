@@ -69,11 +69,14 @@ spec:
             {{- else }}
             - --inventory-interval=0
             {{- end }}
-            {{- if .Values.adjustPodSpec.enabled }}
+            {{- if and .Values.adjustPodSpec.enabled (not .Values.reportOnly) }}
             - --adjust-pod-spec=true
             {{- end }}
             {{- range .Values.operator.extraArgs }}
             - {{ . | quote }}
+            {{- end }}
+            {{- if .Values.reportOnly }}
+            - --report-only=true
             {{- end }}
           ports:
             - name: metrics

@@ -62,6 +62,8 @@ spec:
             - --health-probe-bind-address=:8081
             # The platform whose auto modules are scaled (required) and the Secret key holding its credential
             # ("<access key>:<access secret>", only the permission "Operator Decisions (read, report)").
+            # Set true to leave replicas to HPA and skip all workload writes.
+            - --report-only=false
             - --platform-url=PLATFORM_URL
             - --platform-credential-file=/etc/kube-res-foresight/platform/credential
             # These two are the values the operator starts with; the platform's system parameters operator.sync_interval_seconds and

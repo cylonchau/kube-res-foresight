@@ -113,7 +113,13 @@ var pagesOfMenus = map[string][]string{
 // grantNewPages gives a role that held the recommendation mode or the node pools, when each was one page, the pages it is made of now. It runs once: a page an administrator takes
 // from a role afterwards stays taken.
 func grantNewPages(db *gorm.DB) error {
-	first, err := firstRun(db, newPagesMark)
+	if err := grantSplitPages(db, newPagesMark, pagesOfMenus); err != nil {
+		return err
+	}
+	return grantSplitPages(db, "migration.resource_impact_page", map[string][]string{"resource-analysis_overprovision": {"resource-analysis_resource-impact"}})
+}
+func grantSplitPages(db *gorm.DB, mark string, pagesOfMenus map[string][]string) error {
+	first, err := firstRun(db, mark)
 	if err != nil || !first {
 		return err
 	}

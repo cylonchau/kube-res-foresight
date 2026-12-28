@@ -105,7 +105,8 @@ var menuAPIs = map[string][]string{
 		both("/api/v1/algorithms", readMethods...)),
 	"forecast-results_leaderboard": apiList2(moduleReads(), both("/api/v1/algorithm-scores", readMethods...), both("/api/v1/algorithm-rankings", readMethods...),
 		both("/api/v1/algorithms", readMethods...)),
-	"resource-analysis_overprovision": apiList2(moduleReads(), get("/api/v1/overprovision/resources", "/api/v1/overprovision/impact", "/api/v1/overprovision/ai-advice", "/api/v1/grafana/settings", "/api/v1/grafana/dashboard")),
+	"resource-analysis_resource-impact": get("/api/v1/clusters", "/api/v1/overprovision/impact"),
+	"resource-analysis_overprovision":   apiList2(moduleReads(), get("/api/v1/overprovision/resources", "/api/v1/overprovision/impact", "/api/v1/overprovision/ai-advice", "/api/v1/grafana/settings", "/api/v1/grafana/dashboard")),
 	// the page of one module (the second level of the resource dashboard) and the cluster dashboard (its own page, with its own clusters)
 	"resource-analysis_overprovision-detail": apiList2(moduleReads(), get("/api/v1/grafana/settings", "/api/v1/grafana/dashboard"), []string{"POST /api/v1/modules/:id/rule-decisions/run"},
 		moduleSettingReads()),
@@ -153,7 +154,7 @@ const BusinessRoleCode = "BIZ"
 // (the directory it sits in, the page, and the button that lets it ask). Nothing of the system, the authorization, the data sources, the node pools, the algorithms, the task
 // center, the AI configuration (models, skills, tasks, audit) or the diagnostics.
 var businessPermissions = []string{
-	"resource-analysis", "resource-analysis_overprovision", "resource-analysis_overprovision-detail", "resource-analysis_cluster-dashboard",
+	"resource-analysis", "resource-analysis_resource-impact", "resource-analysis_overprovision", "resource-analysis_overprovision-detail", "resource-analysis_cluster-dashboard",
 	"forecast-modules", "forecast-modules_modules",
 	"forecast-results", "forecast-results_effect", "forecast-results_evaluations", "forecast-results_leaderboard", "forecast-results_algorithm-runs",
 	"recommendation-mode", "recommendation-mode_effect", "recommendation-mode_evaluations", "recommendation-mode_runs",

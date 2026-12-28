@@ -46,3 +46,16 @@ func TestTheLeaseIsTheOneEarlierReleasesUsed(t *testing.T) {
 	assert.Equal(t, "kube-resource-fcst-operator.autoscaling.kube-resource-fcst.io", id)
 	assert.Equal(t, DefaultLeaderElectionID, id)
 }
+
+func TestReportOnlySkipsWorkloadController(t *testing.T) {
+	cmd := NewCommand()
+	enabled, err := cmd.Flags().GetBool("report-only")
+	require.NoError(t, err)
+	require.False(t, enabled)
+	require.NoError(t, cmd.ParseFlags([]string{"--report-only", "--adjust-pod-spec"}))
+	enabled, err = cmd.Flags().GetBool("report-only")
+	require.NoError(t, err)
+	require.True(t, enabled)
+	// No manager, state file or client should be accessed, even if pod writes were requested.
+	require.NoError(t, registerScaling(nil, &Options{ReportOnly: enabled, AdjustPodSpec: true}, nil, nil, nil))
+}

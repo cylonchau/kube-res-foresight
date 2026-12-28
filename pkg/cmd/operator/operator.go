@@ -64,6 +64,7 @@ type Options struct {
 	// AdjustPodSpec lets the operator write the CPU and memory Requests, the Limits the module manages and the Node Selector of the recommended node pool on the Pod template of a
 	// module in auto mode, besides the replicas. Off, the operator writes the replicas only. It needs the write on Deployments and StatefulSets that the default role does not give.
 	AdjustPodSpec bool
+	ReportOnly    bool
 	// Cluster is the cluster this operator is for (P12): the name it is registered under on the platform, which must match the cluster the access key is bound to. Empty is
 	// the default cluster, which is what an operator that was started before clusters were registered is for.
 	Cluster string
@@ -111,6 +112,7 @@ func NewCommand() *cobra.Command {
 	f.StringVar(&opts.StateFile, "state-file", "", "File that keeps what the platform last gave (the modules and their decisions) and what the operator changed lately, so a restart while the platform is away goes on from it instead of starting empty (put it beside the report spool file); without a file it is kept in memory only.")
 	f.StringVar(&opts.ReportSpoolFile, "report-spool-file", "", "File that keeps the reports of scaling actions the platform has not acknowledged yet (put it in a volume that outlives the container, an emptyDir for instance). They are sent again, oldest first, when the platform answers; without a file they are kept in memory only.")
 	f.DurationVar(&opts.InventoryInterval, "inventory-interval", controller.DefaultInventoryInterval, "How often the nodes, and the workloads of the platform modules with their Pods and the requests and limits of their containers, are read (read-only) for the resource pages of the platform. A report is made when something that is configuration changed, and at least once an hour. Needs read access to nodes and pods. 0 turns it off.")
+	f.BoolVar(&opts.ReportOnly, "report-only", false, "Keep reporting inventory, events and changes without running the scaling controller or writing Pod templates. Overrides --adjust-pod-spec.")
 	f.BoolVar(&opts.AdjustPodSpec, "adjust-pod-spec", false, "Besides the replicas, write the CPU and memory Requests, the Limits the module manages and the Node Selector of the recommended node pool on the Pod template of a module in auto mode (a change of the template rolls the Pods of the workload). Needs patch on Deployments and StatefulSets: the default role does not give it (deploy/operator/rbac/role-pod-spec.yaml does, the Helm chart gives it with adjustPodSpec.enabled). Off, the operator writes the replicas and nothing else.")
 	f.StringVar(&opts.Cluster, "cluster", "", "The name of the cluster this operator is for, as registered on the platform (lower-case letters, digits and -). The access key must be bound to it on the clusters page. Empty is the platform's default cluster. The KUBE_RES_FORESIGHT_CLUSTER environment variable is used when the flag is not given.")
 	f.BoolVar(&opts.CollectEvents, "collect-events", true, "Read the events of the cluster, read-only, and report them to the platform (the platform can switch it off too). Turn it off here to leave the operator doing nothing but scaling.")
@@ -196,14 +198,11 @@ func Run(ctx context.Context, opts *Options) error {
 		return fmt.Errorf("--cluster %q is not a cluster name: lower-case letters, digits and -, starting and ending with a letter or digit", cluster)
 	}
 	platform := &controller.PlatformDecider{Metrics: opMetrics, Settings: settings, Cluster: cluster}
-	cachePolicy := settings.CachePolicy()
-	cachedPlatform := &controller.CachingDecider{Inner: platform, Policy: cachePolicy, Source: settings.CachePolicy, Metrics: opMetrics}
 	// what the operator does is reported through an outbox: a report the platform cannot take now is kept and sent when it can
 	outbox := &controller.Outbox{Sink: platform, InventorySink: platform, File: opts.ReportSpoolFile, Metrics: opMetrics}
 	if err := outbox.Load(); err != nil {
 		return err
 	}
-	applier := &controller.Applier{Client: mgr.GetClient(), Decider: cachedPlatform, Reporter: outbox, Metrics: opMetrics, AdjustPodSpec: opts.AdjustPodSpec}
 	endpoint, err := platformEndpoint(opts)
 	if err != nil {
 		return err
@@ -215,14 +214,8 @@ func Run(ctx context.Context, opts *Options) error {
 	if err := mgr.Add(&controller.SettingsRefresher{Store: settings, Platform: platform}); err != nil {
 		return fmt.Errorf("register the platform settings refresh: %w", err)
 	}
-	moduleSync := &controller.ModuleSync{Applier: applier, Platform: platform, Interval: opts.PlatformInterval, Settings: settings, Namespace: opts.Namespace,
-		Cache: controller.ModuleCache{Policy: cachePolicy, Source: settings.CachePolicy}, Decisions: cachedPlatform, State: &controller.StateFile{Path: opts.StateFile}}
-	if err := moduleSync.Restore(); err != nil {
-		// a state that cannot be read is not a reason to stop: the operator starts empty and holds the replicas until the platform answers
-		ctrl.Log.Info("could not restore the state of the operator, starting without it", "error", err.Error())
-	}
-	if err := mgr.Add(moduleSync); err != nil {
-		return fmt.Errorf("register the platform module sync: %w", err)
+	if err := registerScaling(mgr, opts, platform, settings, outbox); err != nil {
+		return err
 	}
 	if opts.InventoryInterval > 0 {
 		// read through the API reader, not the cache: no informer over every Pod of the cluster for a read every few minutes
@@ -264,4 +257,26 @@ func Run(ctx context.Context, opts *Options) error {
 		return err
 	}
 	return mgr.Start(ctx)
+}
+
+// Only this runnable owns workload writes, including cached decisions and fallback.
+func registerScaling(mgr ctrl.Manager, opts *Options, platform *controller.PlatformDecider, settings *controller.SettingsStore, outbox *controller.Outbox) error {
+	if opts.ReportOnly {
+		ctrl.Log.Info("report-only mode: workload scaling and Pod template writes disabled")
+		return nil
+	}
+	opMetrics := platform.Metrics
+	cachePolicy := settings.CachePolicy()
+	cachedPlatform := &controller.CachingDecider{Inner: platform, Policy: cachePolicy, Source: settings.CachePolicy, Metrics: opMetrics}
+	applier := &controller.Applier{Client: mgr.GetClient(), Decider: cachedPlatform, Reporter: outbox, Metrics: opMetrics, AdjustPodSpec: opts.AdjustPodSpec}
+	moduleSync := &controller.ModuleSync{Applier: applier, Platform: platform, Interval: opts.PlatformInterval, Settings: settings, Namespace: opts.Namespace,
+		Cache: controller.ModuleCache{Policy: cachePolicy, Source: settings.CachePolicy}, Decisions: cachedPlatform, State: &controller.StateFile{Path: opts.StateFile}}
+	if err := moduleSync.Restore(); err != nil {
+		// a state that cannot be read is not a reason to stop: the operator starts empty and holds the replicas until the platform answers
+		ctrl.Log.Info("could not restore the state of the operator, starting without it", "error", err.Error())
+	}
+	if err := mgr.Add(moduleSync); err != nil {
+		return fmt.Errorf("register the platform module sync: %w", err)
+	}
+	return nil
 }
