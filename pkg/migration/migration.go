@@ -352,6 +352,18 @@ func EnsureDefaultConfigs() error {
 	if model.DB == nil {
 		return nil
 	}
+	// Only migrate the untouched seed during explicit upgrade.
+	for _, p := range timing.GuardParams {
+		if p.Key != timing.GuardPrefix+"stable" {
+			continue
+		}
+		if err := model.DB.Model(&model.SysConfig{}).
+			Where("config_key = ? AND config_value = ? AND config_name = ? AND remark = ? AND created_at = updated_at",
+				p.Key, "30", "Replica guard: Recovery hold (min)", "Recommendation mode only. Recovery hold (min) (1-240).").
+			Updates(map[string]any{"config_value": strconv.Itoa(p.Default), "config_name": p.Name, "remark": p.Remark}).Error; err != nil {
+			return err
+		}
+	}
 	configs := []model.SysConfig{
 		{ConfigKey: "sys.auth.access_token_minutes", ConfigValue: "30", ConfigName: "Access Token Lifetime Minutes", Remark: "How long an access token lasts after sign-in; the web console renews it with the refresh token before it runs out."},
 		{ConfigKey: "sys.auth.refresh_token_days", ConfigValue: "30", ConfigName: "Refresh Token Lifetime Days", Remark: "A sign-in whose token was not renewed for this many days ends and has to be made again."},

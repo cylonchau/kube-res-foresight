@@ -31,7 +31,7 @@ var GuardParams = []Param{
 	{Key: GuardPrefix + "memory_alarm", Default: 90, Min: 0, Max: 100, Name: "Replica guard: Memory emergency (% of limit, 0 off)", Remark: "Recommendation mode only. Memory emergency (% of limit, 0 off) (0-100)."},
 	{Key: GuardPrefix + "confirm", Default: 2, Min: 1, Max: 10, Name: "Replica guard: Confirmation cycles", Remark: "Recommendation mode only. Confirmation cycles (1-10)."},
 	{Key: GuardPrefix + "points", Default: 2, Min: 2, Max: 10, Name: "Replica guard: Consecutive emergency points", Remark: "Recommendation mode only. Consecutive emergency points (2-10)."},
-	{Key: GuardPrefix + "stable", Default: 30, Min: 1, Max: 240, Name: "Replica guard: Recovery hold (min)", Remark: "Recommendation mode only. Recovery hold (min) (1-240)."},
+	{Key: GuardPrefix + "stable", Default: 0, Min: 0, Max: 240, Name: "Replica guard: Extra scale-in delay (min)", Remark: "Recommendation mode only. Extra delay after recovery (0-240 minutes, 0 disables the delay)."},
 	{Key: GuardPrefix + "short", Default: 1, Min: 0, Max: 1, Name: "Replica guard: Short means (0 off, 1 on)", Remark: "Recommendation mode only. Short means (0 off, 1 on) (0-1)."},
 }
 

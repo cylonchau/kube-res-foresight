@@ -174,6 +174,9 @@ func (g *ReplicaGuard) measure(resource string, minutes int, series *opSeries, p
 		return w
 	}
 	if w.Need <= g.Current {
+		// A valid window is an immediate scale-in floor. Only raising the
+		// replica count needs consecutive observations.
+		w.Confirmed = w.Need
 		return w
 	}
 	if prev != nil {
@@ -244,6 +247,10 @@ func evaluateGuard(m *model.ForecastModule, c timing.GuardSettings, at int64, w 
 	if len(g.Windows) == 0 {
 		g.Issue = "config"
 		g.Hold = true
+	}
+	if c["stable"] == 0 {
+		g.Recovering = false
+		return g
 	}
 	if max(g.Short, g.Emergency) > g.Current {
 		g.Recovering = true

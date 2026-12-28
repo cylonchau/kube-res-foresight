@@ -319,3 +319,72 @@ func TestCoarseMappingRemainsVisibleBetweenGuardTicks(t *testing.T) {
 	require.NotNil(t, mean)
 	require.Equal(t, 3.0, *mean)
 }
+
+func TestSlidingWindowsSetScaleInFloorWithoutExtraDelay(t *testing.T) {
+	c := timing.GuardDefaults()
+	require.Zero(t, c["stable"])
+	require.NoError(t, c.Override(`{"stable":240}`))
+	require.Error(t, c.Override(`{"stable":241}`))
+	require.Error(t, c.Override(`{"stable":-1}`))
+	require.NoError(t, c.Override(`{"stable":0,"profile":2,"mode":2,"cpu_target":100}`))
+	c = c.Effective()
+	m := &model.ForecastModule{}
+	rule := &model.RuleDecision{Certain: true, ReplicasSet: true, RecommendedReplicas: 4}
+	w := WorkloadReplicas{OK: true, Desired: 8, Ready: 8, Spec: &PodSpec{CPURequest: 1, MemoryRequest: 100}}
+	var prev *ReplicaGuard
+	for _, tc := range []struct{ minutes, target int }{{0, 8}, {5, 8}, {10, 7}, {15, 6}, {20, 6}, {25, 5}, {30, 4}} {
+		at := int64(3600 + tc.minutes*60)
+		s := guardSeries(at, 8)
+		for i := 30 - tc.minutes; i < 30; i++ {
+			s.total[i].V = 4
+		}
+		g := evaluateGuard(m, c, at, w, map[string]*opSeries{"cpu": s}, prev)
+		g.bind(m, rule)
+		require.Equal(t, tc.target, g.Target, "minute %d", tc.minutes)
+		require.Equal(t, tc.target, g.Short)
+		require.Equal(t, tc.target == 8, g.Hold)
+		require.False(t, g.Recovering)
+		require.Zero(t, g.StableSince)
+		prev = g
+	}
+	c["memory"] = 1
+	g := evaluateGuard(m, c, 6000, w, map[string]*opSeries{"cpu": guardSeries(6000, 2), "memory": guardSeries(6000, 500)}, nil)
+	g.bind(m, rule)
+	require.Equal(t, 6, g.Target)
+	require.False(t, g.Hold)
+}
+
+func TestScaleInFloorPublishedByJob(t *testing.T) {
+	f := ruleFixture(t)
+	ctx := context.Background()
+	require.NoError(t, f.db.AutoMigrate(&model.WorkloadConfig{}, &model.ReplicaGuardSample{}))
+	f.setModule(t, func(m *model.ForecastModule) {
+		m.Mode = model.ModeRecommend
+		m.DecisionSource = model.DecisionRule
+		m.PredictEnabled = false
+		m.MinReplicas, m.MaxReplicas = 1, 20
+		m.RecProtection = `{"profile":2,"mode":2,"stable":0}`
+	})
+	id := f.module.ID
+	require.NoError(t, f.svc.Rules.Create(ctx, &model.RuleDecision{ModuleID: id, CheckedAt: *f.clock, Period: periodLabel(f.svc.recMinutes(ctx, f.module)), Certain: true, ReplicasSet: true, RecommendedReplicas: 4, CurrentReplicas: 8}))
+	for _, tc := range []struct {
+		current int
+		usage   float64
+		target  int
+	}{{8, 5.6, 7}, {7, 3, 4}} {
+		*f.clock = f.clock.Add(time.Minute)
+		require.NoError(t, f.svc.Inventory.SaveWorkload(ctx, &model.WorkloadConfig{ModuleID: id, ObservedAt: *f.clock, Desired: tc.current, Ready: tc.current, Containers: `[{"requests":{"cpu_milli":1000}}]`}))
+		f.querier.value = func(query string, _ time.Time) float64 {
+			if contains(query, "kube_deployment") {
+				return float64(tc.current)
+			}
+			return tc.usage
+		}
+		require.NoError(t, f.svc.SampleReplicaGuards(ctx))
+		view, err := f.svc.ReplicaAnalysis(ctx, id, false)
+		require.NoError(t, err)
+		require.Equal(t, tc.target, view.Guard.Target)
+		require.Equal(t, tc.target, view.Guard.Published)
+		require.False(t, view.Guard.Hold)
+	}
+}

@@ -138,3 +138,20 @@ func TestTheSameNameCanBeAModuleInTwoClustersAfterAnUpgradeOfAnOlderDatabase(t *
 	assert.Error(t, mk("west", "web2"), "but not twice in one cluster")
 	require.NoError(t, upgradeModuleNameIndex(), "and it is done again without harm")
 }
+
+func TestExtraScaleInDelayUpgrade(t *testing.T) {
+	db := setupPlatformDB(t)
+	old := model.SysConfig{ConfigKey: timing.GuardPrefix + "stable", ConfigValue: "30", ConfigName: "Replica guard: Recovery hold (min)", Remark: "Recommendation mode only. Recovery hold (min) (1-240)."}
+	require.NoError(t, db.Create(&old).Error)
+	check := func(want string) {
+		require.NoError(t, EnsureDefaultConfigs())
+		var row model.SysConfig
+		require.NoError(t, db.First(&row, old.ID).Error)
+		require.Equal(t, want, row.ConfigValue)
+	}
+	check("0")
+	for _, v := range []string{"20", "30"} {
+		require.NoError(t, db.Model(&old).Update("config_value", v).Error)
+		check(v)
+	}
+}
