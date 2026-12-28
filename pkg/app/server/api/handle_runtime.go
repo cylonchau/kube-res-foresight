@@ -5,8 +5,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"math"
-	"reflect"
 	"sort"
 	"strconv"
 	"strings"
@@ -186,18 +184,9 @@ type OperatorPodSpec struct {
 // the module manages, and the Node Selector of the pool. nil when there is nothing to write.
 func (r *RuntimeRouter) podSpecOf(ctx context.Context, m *model.ForecastModule, rec *model.Recommendation) *OperatorPodSpec {
 	spec := &OperatorPodSpec{Version: rec.Version, Container: m.Container}
-	if rec.CPUSet && rec.CPUMilli >= 1 && (m.FloorCPUMilli() == 0 || rec.CPUMilli >= m.FloorCPUMilli()) && (m.MaxCPUMilli == 0 || rec.CPUMilli <= m.MaxCPUMilli) {
-		spec.CPUMilli = rec.CPUMilli
-		if m.LimitCPURatio > 0 {
-			spec.LimitCPUMilli = int64(math.Ceil(float64(rec.CPUMilli) * m.LimitCPURatio))
-		}
-	}
-	if rec.MemorySet && rec.MemoryBytes >= 1 && (m.FloorMemoryBytes() == 0 || rec.MemoryBytes >= m.FloorMemoryBytes()) && (m.MaxMemoryBytes == 0 || rec.MemoryBytes <= m.MaxMemoryBytes) {
-		spec.MemoryBytes = rec.MemoryBytes
-		if m.LimitMemoryRatio > 0 {
-			spec.LimitMemoryBytes = int64(math.Ceil(float64(rec.MemoryBytes) * m.LimitMemoryRatio))
-		}
-	}
+	resources := forecastsvc.SnapshotSpec(m, rec)
+	spec.CPUMilli, spec.LimitCPUMilli = resources.CPU, resources.CPULimit
+	spec.MemoryBytes, spec.LimitMemoryBytes = resources.Memory, resources.MemoryLimit
 	if m.NodePoolEnabled && rec.NodePoolID > 0 && r.NodePools != nil {
 		if pool, err := r.NodePools.Get(ctx, rec.NodePoolID); err == nil && pool.Enabled && len(pool.NodeSelector) > 0 {
 			spec.NodePool, spec.NodeSelector = pool.Name, pool.NodeSelector
@@ -322,22 +311,12 @@ func (r *RuntimeRouter) Decision(c *gin.Context) {
 		}
 		cfg = cfg.Effective()
 		if cfg["mode"] == 2 || g != nil && g.Settings["mode"] == 2 {
-			if !m.FollowsRule() || g == nil || cfg["mode"] != 2 || !reflect.DeepEqual(g.Settings, cfg) || g.ModuleVersion != m.UpdatedAt.UnixNano() || g.Base < 1 || g.RuleAt <= 0 {
-				hold("waiting for a recommendation under the current replica protection settings")
+			deadline, why := forecastsvc.GuardDeadline(m, cfg, g, r.now(), validUntil)
+			if why != "" {
+				hold(why)
 				return
 			}
-			deadline := time.Unix(g.Until, 0).UTC()
-			ruleEnd := time.Unix(g.RuleAt, 0).UTC().Add(forecastsvc.RuleMaxAge)
-			if ruleEnd.Before(deadline) {
-				deadline = ruleEnd
-			}
-			if !r.now().Before(deadline) {
-				hold("replica protection evidence expired")
-				return
-			}
-			if deadline.Before(validUntil) {
-				validUntil = deadline
-			}
+			validUntil = deadline
 			out.Guarded, out.NoScaleIn = true, g.Hold
 		}
 	}
@@ -782,10 +761,10 @@ func (r *RuntimeRouter) Admission(c *gin.Context) {
 	}
 	// the limits the module manages follow the requests that are applied
 	if m.LimitCPURatio > 0 && out.Resources.CPUMilli > 0 {
-		out.Limits.CPUMilli = int64(math.Ceil(float64(out.Resources.CPUMilli) * m.LimitCPURatio))
+		out.Limits.CPUMilli = forecastsvc.ManagedLimit(out.Resources.CPUMilli, m.LimitCPURatio)
 	}
 	if m.LimitMemoryRatio > 0 && out.Resources.MemoryBytes > 0 {
-		out.Limits.MemoryBytes = int64(math.Ceil(float64(out.Resources.MemoryBytes) * m.LimitMemoryRatio))
+		out.Limits.MemoryBytes = forecastsvc.ManagedLimit(out.Resources.MemoryBytes, m.LimitMemoryRatio)
 	}
 	out.Algorithm, out.Score = rec.Algorithm, rec.Score
 	if m.NodePoolEnabled && rec.NodePoolID > 0 && r.NodePools != nil {

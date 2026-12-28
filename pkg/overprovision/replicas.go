@@ -4,6 +4,8 @@ import (
 	"fmt"
 	"math"
 	"strings"
+
+	"github.com/cylonchau/kube-res-foresight/pkg/utils"
 )
 
 // The recommendation has two ways to reach a use that fits the Requests, and they are worked out apart:
@@ -198,18 +200,9 @@ func planReplicas(current int, p Params, lim ReplicaLimits, only string, results
 		plan.Reasons = append(plan.Reasons, ReasonReplicasLimited)
 	}
 	// the recommendation is the count the use asks for within the bounds and the protections; the pace of the module only says how many actions it takes to get there
-	plan.ThisRound = plan.Needed
-	switch {
-	case plan.Needed < plan.Current:
-		if lim.ScaleDownStep > 0 && plan.Current-plan.Needed > lim.ScaleDownStep {
-			plan.ThisRound = plan.Current - lim.ScaleDownStep
-			plan.Reasons = append(plan.Reasons, ReasonReplicasStep)
-		}
-	case plan.Needed > plan.Current:
-		if lim.ScaleUpStep > 0 && plan.Needed-plan.Current > lim.ScaleUpStep {
-			plan.ThisRound = plan.Current + lim.ScaleUpStep
-			plan.Reasons = append(plan.Reasons, ReasonReplicasStep)
-		}
+	plan.ThisRound = utils.NextReplicaCount(plan.Current, plan.Needed, lim.ScaleUpStep, lim.ScaleDownStep)
+	if plan.ThisRound != plan.Needed {
+		plan.Reasons = append(plan.Reasons, ReasonReplicasStep)
 	}
 	for _, need := range plan.Resources {
 		if need.LimitNeeded > 0 && int(math.Ceil(need.LimitNeeded-1e-9)) == plan.Raw && need.Needed == plan.Raw && plan.Raw > 0 && plan.Needed == plan.Raw && !containsReason(plan.Reasons, ReasonReplicasLimit) {

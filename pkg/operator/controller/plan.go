@@ -5,6 +5,8 @@ package controller
 import (
 	"fmt"
 	"time"
+
+	"github.com/cylonchau/kube-res-foresight/pkg/utils"
 )
 
 // Decision is the desired replica count read from a decision source.
@@ -240,18 +242,10 @@ func MakePlan(in PlanInput) Plan {
 		}
 	}
 
-	diff := target - in.Current
-	if diff < 0 {
-		diff = -diff
-	}
-	if rule.MaxStep > 0 && diff > rule.MaxStep {
-		diff = rule.MaxStep
+	p.Desired = utils.NextReplicaCount(in.Current, target, spec.Behavior.ScaleUp.MaxStep, spec.Behavior.ScaleDown.MaxStep)
+	if p.Desired != target {
 		p.Reason += fmt.Sprintf("; limited to %d replicas per action", rule.MaxStep)
 	}
-	if p.Action == ActionDown {
-		diff = -diff
-	}
-	p.Desired = in.Current + diff
 	return p
 }
 

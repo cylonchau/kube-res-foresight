@@ -198,6 +198,9 @@ type ReplicaCalc struct {
 func replicaCalcOf(m *model.ForecastModule, p overprovision.Params, plan *overprovision.ReplicaPlan, provisional bool) string {
 	own := *plan
 	own.ByCaliber = nil
+	if provisional && plan.Needed < plan.Current {
+		holdReplicaPlan(&own)
+	}
 	out, err := json.Marshal(ReplicaCalc{SustainMinutes: p.SustainMinutes, Plan: &own, Caliber: basisName(m.RecCaliber), Tolerance: p.ScaleInTolerance,
 		CooldownUpSeconds: m.ScaleUpCooldownSeconds, CooldownDownSeconds: m.ScaleDownCooldownSeconds, Provisional: provisional && plan.Needed < plan.Current})
 	if err != nil {
@@ -401,7 +404,9 @@ func (s *Service) RefreshRule(ctx context.Context, moduleID uint) error {
 
 // sameRule says a calculation came out as the one before it: nothing a decision is made of changed.
 func sameRule(a, b *model.RuleDecision) bool {
-	return a.CPULimitMilli == b.CPULimitMilli && a.MemoryLimitBytes == b.MemoryLimitBytes && a.ReplicasSet == b.ReplicasSet && a.CurrentReplicas == b.CurrentReplicas && a.RecommendedReplicas == b.RecommendedReplicas &&
+	return a.ThisRound == b.ThisRound && a.Binding == b.Binding && a.Direction == b.Direction && a.Reasons == b.Reasons && a.Partial == b.Partial &&
+		a.CPUStatus == b.CPUStatus && a.MemoryStatus == b.MemoryStatus &&
+		a.CPULimitMilli == b.CPULimitMilli && a.MemoryLimitBytes == b.MemoryLimitBytes && a.ReplicasSet == b.ReplicasSet && a.CurrentReplicas == b.CurrentReplicas && a.RecommendedReplicas == b.RecommendedReplicas &&
 		a.CPUSet == b.CPUSet && a.CPURecommendedMilli == b.CPURecommendedMilli && a.CPUCurrentMilli == b.CPUCurrentMilli &&
 		a.MemorySet == b.MemorySet && a.MemoryRecommendedBytes == b.MemoryRecommendedBytes && a.MemoryCurrentBytes == b.MemoryCurrentBytes &&
 		a.Certain == b.Certain && a.NoData == b.NoData && a.Mode == b.Mode && a.Caliber == b.Caliber && a.Period == b.Period
@@ -438,7 +443,7 @@ func (s *Service) calculateRule(ctx context.Context, moduleID uint) (*model.Rule
 		return nil, err
 	}
 	started, minutes := s.now(), s.recMinutes(ctx, m)
-	d, err := s.OverprovisionDetail(ctx, moduleID, 0, time.Time{}, time.Time{})
+	d, err := s.analysisFor(ctx, m, 0, time.Time{}, time.Time{})
 	if err != nil {
 		s.failedCycle(ctx, m, minutes, started, err)
 		return nil, err
@@ -552,4 +557,71 @@ func (s *Service) RuleFollowed(ctx context.Context, m *model.ForecastModule) (*m
 		return nil, "the newest calculation of the fixed formula is not certain: " + last.Caution
 	}
 	return last, ""
+}
+
+// applyRuleFigures projects the job's four results onto a fresh dashboard response.
+// Compute all rows before replacing any raw candidate. Never feed display values
+// back into a decision or mutate a cached response.
+func applyRuleFigures(m *model.ForecastModule, d *DetailOverprovision) {
+	r := d.Recommend
+	if r == nil {
+		return
+	}
+	rows := map[string]*model.RuleDecision{}
+	for _, name := range model.ResultCalibers {
+		basis := *m
+		basis.RecCaliber = name
+		if name == model.CaliberMax {
+			basis.RecCaliber = ""
+		}
+		rows[basis.RecCaliber] = ruleRowOf(&basis, d, d.At)
+	}
+	for _, resource := range []*overprovision.Result{r.CPU, r.Memory} {
+		if resource == nil {
+			continue
+		}
+		figure := func(row *model.RuleDecision) (float64, float64) {
+			if resource.Resource == overprovision.CPU {
+				return float64(row.CPURecommendedMilli) / 1000, float64(row.CPULimitMilli) / 1000
+			}
+			return float64(row.MemoryRecommendedBytes), float64(row.MemoryLimitBytes)
+		}
+		resource.Suggested, resource.SuggestedLimit = figure(rows[""])
+		for i := range resource.Candidates {
+			c := &resource.Candidates[i]
+			if row := rows[c.Name]; row != nil {
+				c.Suggested, c.SuggestedLimit = figure(row)
+			}
+		}
+		for _, chart := range d.Charts {
+			if row := rows[m.RecCaliber]; chart.Resource == resource.Resource && row != nil {
+				chart.Suggest, _ = figure(row)
+			}
+		}
+	}
+	if r.ReplicaPlan == nil {
+		return
+	}
+	for name, row := range rows {
+		plan := r.ReplicaPlan
+		if name != "" {
+			plan = plan.ByCaliber[name]
+		}
+		if plan != nil && row.ReplicasSet && row.RecommendedReplicas == plan.Current && plan.Needed < plan.Current {
+			holdReplicaPlan(plan)
+		}
+	}
+}
+
+func holdReplicaPlan(plan *overprovision.ReplicaPlan) {
+	plan.Needed, plan.ThisRound = plan.Current, plan.Current
+	plan.Direction, plan.Delta, plan.Share = overprovision.ScaleSame, 0, 0
+	plan.Primary = overprovision.PrimaryNone
+	reasons := make([]string, 0, len(plan.Reasons))
+	for _, reason := range plan.Reasons {
+		if reason != overprovision.ReasonReplicasStep {
+			reasons = append(reasons, reason)
+		}
+	}
+	plan.Reasons = reasons
 }

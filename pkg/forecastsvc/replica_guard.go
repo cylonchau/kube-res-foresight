@@ -138,16 +138,8 @@ func (g *ReplicaGuard) measure(resource string, minutes int, series *opSeries, p
 	}
 	// Count only distinct, aligned, finite observations in (start,end]. No filling.
 	start := g.At - int64(size*w.Step)
-	lowest := math.Inf(1)
-	for _, p := range series.total {
-		if p.TS <= start || p.TS > g.At || p.TS <= w.Last || (g.At-p.TS)%int64(w.Step) != 0 || p.V < 0 || math.IsNaN(p.V) || math.IsInf(p.V, 0) {
-			continue
-		}
-		w.Points++
-		w.Last = p.TS
-		w.Usage += (p.V - w.Usage) / float64(w.Points)
-		lowest = math.Min(lowest, p.V)
-	}
+	var lowest float64
+	w.Usage, lowest, w.Points, w.Last = windowStats(series.total, start, g.At, w.Step)
 	if w.Last != g.At || w.Points*100 < size*c["coverage"] || minutes == 0 && w.Points != size {
 		w.Issue = "coverage"
 		return w
@@ -383,31 +375,95 @@ func (s *Service) guardView(ctx context.Context, m *model.ForecastModule) *Repli
 	if err != nil || c["mode"] == 0 {
 		return nil
 	}
-	g, _ := s.latestGuard(ctx, m, c)
-	if g == nil {
-		return &ReplicaGuard{Settings: c, Issue: "waiting"}
+	g, _ := s.guardEvidence(ctx, m, c)
+	return g
+}
+
+// GuardDeadline is shared with the operator API. A changed profile, an old
+// module revision or an expired cycle must not appear as an actionable target.
+func GuardDeadline(m *model.ForecastModule, c timing.GuardSettings, g *ReplicaGuard, now, until time.Time) (time.Time, string) {
+	if c["mode"] != 2 && (g == nil || g.Settings["mode"] != 2) {
+		return until, ""
 	}
-	if s.now().Unix() >= g.Until {
+	if !m.FollowsRule() || g == nil || c["mode"] != 2 || !reflect.DeepEqual(g.Settings, c) || g.ModuleVersion != m.UpdatedAt.UnixNano() || g.Base < 1 || g.RuleAt <= 0 {
+		return time.Time{}, "waiting for a recommendation under the current replica protection settings"
+	}
+	deadline := time.Unix(g.Until, 0).UTC()
+	if end := time.Unix(g.RuleAt, 0).UTC().Add(RuleMaxAge); end.Before(deadline) {
+		deadline = end
+	}
+	if !now.Before(deadline) || g.At > now.Unix() {
+		return time.Time{}, "replica protection evidence expired"
+	}
+	if deadline.Before(until) {
+		until = deadline
+	}
+	return until, ""
+}
+
+// PublishedSpec is what the platform snapshot permits the operator to request.
+// An unset field means preserve the workload. It is not an execution receipt.
+type PublishedSpec struct {
+	CPU         int64 `json:"cpu_milli,omitempty"`
+	Memory      int64 `json:"memory_bytes,omitempty"`
+	CPULimit    int64 `json:"cpu_limit_milli,omitempty"`
+	MemoryLimit int64 `json:"memory_limit_bytes,omitempty"`
+}
+
+// ManagedLimit computes only limits explicitly managed by module policy.
+func ManagedLimit(request int64, ratio float64) int64 {
+	if request <= 0 || ratio <= 0 {
+		return 0
+	}
+	return int64(math.Ceil(float64(request) * ratio))
+}
+
+// SnapshotSpec projects only fields which satisfy the current module bounds.
+func SnapshotSpec(m *model.ForecastModule, rec *model.Recommendation) PublishedSpec {
+	var spec PublishedSpec
+	if rec.CPUSet && rec.CPUMilli >= 1 && m.BoundCPUMilli(rec.CPUMilli) == rec.CPUMilli {
+		spec.CPU = rec.CPUMilli
+		spec.CPULimit = ManagedLimit(spec.CPU, m.LimitCPURatio)
+	}
+	if rec.MemorySet && rec.MemoryBytes >= 1 && m.BoundMemoryBytes(rec.MemoryBytes) == rec.MemoryBytes {
+		spec.Memory = rec.MemoryBytes
+		spec.MemoryLimit = ManagedLimit(spec.Memory, m.LimitMemoryRatio)
+	}
+	return spec
+}
+
+func (s *Service) guardEvidence(ctx context.Context, m *model.ForecastModule, c timing.GuardSettings) (*ReplicaGuard, *PublishedSpec) {
+	now := s.now()
+	g, _ := s.latestGuard(ctx, m, c)
+	switch {
+	case c["mode"] == 0:
+		g = &ReplicaGuard{Settings: c, Issue: "offState"}
+	case g == nil || g.At > now.Unix():
+		g = &ReplicaGuard{Settings: c, Issue: "waiting"}
+	case now.Unix() >= g.Until:
 		g.Issue = "expired"
-		g.Target = 0
-		return g
 	}
 	g.bind(m, s.RuleStatusOf(ctx, m).Row)
-	if last, err := s.Predictions.LatestRecommendation(ctx, m.ID); err == nil && last != nil && last.ReplicasSet && !last.Advisory && s.now().Before(last.ValidUntil) && last.DecisionMode == model.DecisionModeRule {
-		var detail RecommendDetail
-		if json.Unmarshal([]byte(last.Detail), &detail) == nil {
-			if c["mode"] == 2 {
-				p := detail.Guard
-				if p != nil && p.Until > s.now().Unix() && p.ModuleVersion == g.ModuleVersion && reflect.DeepEqual(c, p.Settings) && p.RuleAt+int64(RuleMaxAge/time.Second) > s.now().Unix() {
-					p.Published, p.Version = last.Replicas, last.Version
-					return p
-				}
-			} else if detail.Guard == nil || detail.Guard.Settings["mode"] != 2 {
-				g.Published, g.Version = last.Replicas, last.Version
-			}
-		}
+	if g.At == 0 || g.Issue == "expired" {
+		g.Target = 0
 	}
-	return g
+	last, err := s.Predictions.LatestRecommendation(ctx, m.ID)
+	if err != nil || last == nil || last.Advisory || !last.ReplicasSet || last.Replicas < 1 || last.Replicas < m.MinReplicas || (m.MaxReplicas > 0 && last.Replicas > m.MaxReplicas) || !now.Before(last.ValidUntil) || last.DecisionMode != model.DecisionModeRule {
+		return g, nil
+	}
+	var detail RecommendDetail
+	if json.Unmarshal([]byte(last.Detail), &detail) != nil {
+		return g, nil
+	}
+	if _, why := GuardDeadline(m, c, detail.Guard, now, last.ValidUntil); why != "" {
+		return g, nil
+	}
+	if c["mode"] == 2 {
+		g = detail.Guard
+	}
+	g.Published, g.Version = last.Replicas, last.Version
+	spec := SnapshotSpec(m, last)
+	return g, &spec
 }
 
 // mergeGuard runs before period bounds and oneWayAtATime. No new evidence can authorize an uncertain rule.
@@ -458,11 +514,12 @@ func (s *Service) readGuard(ctx context.Context, m *model.ForecastModule, c timi
 }
 
 type ReplicaAnalysis struct {
-	Guard     *ReplicaGuard           `json:"guard,omitempty"`
-	Mode      int                     `json:"mode"`
-	Issue     string                  `json:"issue,omitempty"`
-	Preview   bool                    `json:"preview"`
-	Execution *model.ScalingExecution `json:"execution,omitempty"`
+	PublishedSpec *PublishedSpec          `json:"published_spec,omitempty"`
+	Guard         *ReplicaGuard           `json:"guard,omitempty"`
+	Mode          int                     `json:"mode"`
+	Issue         string                  `json:"issue,omitempty"`
+	Preview       bool                    `json:"preview"`
+	Execution     *model.ScalingExecution `json:"execution,omitempty"`
 }
 
 func (s *Service) ReplicaAnalysis(ctx context.Context, id uint, preview bool) (*ReplicaAnalysis, error) {
@@ -493,20 +550,8 @@ func (s *Service) ReplicaAnalysis(ctx context.Context, id uint, preview bool) (*
 		out.Preview = true
 		return out, err
 	}
-	if out.Mode == 0 {
-		out.Guard = &ReplicaGuard{Settings: c, Issue: "offState"}
-	} else {
-		out.Guard = s.guardView(ctx, m)
-		if out.Guard == nil {
-			return nil, errors.New("replica protection configuration unavailable")
-		}
-	}
+	out.Guard, out.PublishedSpec = s.guardEvidence(ctx, m, c)
 	g := out.Guard
-	if g.At == 0 || g.Issue == "expired" {
-		// Keep the current base visible, but never combine it with expired evidence.
-		g.bind(m, s.RuleStatusOf(ctx, m).Row)
-		g.Target = 0
-	}
 	if g.Version > 0 {
 		actions, err := s.Rules.ExecutionsFor(ctx, id, []int{g.Version}, 1)
 		if err != nil {

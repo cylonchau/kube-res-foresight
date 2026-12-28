@@ -29,18 +29,32 @@ type UsageWindow struct {
 	Step        int      `json:"step"`
 }
 
-func usageMean(points []overprovision.Point, start, end int64) (*float64, int) {
-	var mean float64
-	n := 0
-	last := start
+// windowStats counts each finite, aligned observation once in (start,end].
+// Only the job applies coverage, threshold and confirmation gates.
+func windowStats(points []overprovision.Point, start, end int64, step int) (mean, lowest float64, n int, last int64) {
+	lowest = math.Inf(1)
+	if step <= 0 {
+		return
+	}
 	for _, p := range points {
-		if p.TS <= last || p.TS > end || p.V < 0 || math.IsNaN(p.V) || math.IsInf(p.V, 0) {
+		if p.TS <= start || p.TS <= last || p.TS > end || (end-p.TS)%int64(step) != 0 || p.V < 0 || math.IsNaN(p.V) || math.IsInf(p.V, 0) {
 			continue
 		}
 		last = p.TS
 		n++
 		mean += (p.V - mean) / float64(n)
+		lowest = math.Min(lowest, p.V)
 	}
+	return
+}
+
+func usageMean(points []overprovision.Point, start, end int64, step int) (*float64, int) {
+	// Coarse mappings can start off the guard grid. They are display-only:
+	// keep distinct timestamps without pretending the last sample is at end.
+	if step > 0 && 60%step != 0 {
+		step = 1
+	}
+	mean, _, n, _ := windowStats(points, start, end, step)
 	if n == 0 {
 		return nil, 0
 	}
@@ -88,12 +102,12 @@ func (s *Service) RecentUsage(ctx context.Context, id uint) (*RecentUsage, error
 			w := UsageWindow{Minutes: minutes, Resource: kind}
 			if series := l.cache[kind]; series != nil {
 				w.Step = series.step
-				w.Total, w.TotalPoints = usageMean(series.total, start, out.At)
-				w.Pod, w.PodPoints = usageMean(series.pod, start, out.At)
+				w.Total, w.TotalPoints = usageMean(series.total, start, out.At, series.step)
+				w.Pod, w.PodPoints = usageMean(series.pod, start, out.At, series.step)
 			}
 			if limit := limits[kind]; limit != nil {
-				w.LimitTotal, _ = usageMean(limit.total, start, out.At)
-				w.LimitPod, _ = usageMean(limit.pod, start, out.At)
+				w.LimitTotal, _ = usageMean(limit.total, start, out.At, limit.step)
+				w.LimitPod, _ = usageMean(limit.pod, start, out.At, limit.step)
 			}
 			out.Windows = append(out.Windows, w)
 		}

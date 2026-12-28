@@ -1046,6 +1046,15 @@ func (s *Service) OverprovisionDetail(ctx context.Context, moduleID uint, window
 	if err != nil {
 		return nil, err
 	}
+	d, err := s.analysisFor(ctx, m, windowMinutes, from, to)
+	if err == nil && m.FollowsRule() {
+		applyRuleFigures(m, d)
+	}
+	return d, err
+}
+
+// Keep the input to the job unmodified so the audit still records each constraint.
+func (s *Service) analysisFor(ctx context.Context, m *model.ForecastModule, windowMinutes int, from, to time.Time) (*DetailOverprovision, error) {
 	now := s.now()
 	label := ""
 	custom := !from.IsZero() || !to.IsZero()
@@ -1081,13 +1090,13 @@ func (s *Service) OverprovisionDetail(ctx context.Context, moduleID uint, window
 		l.podsHint = w.PodsCounted()
 		l.podSpec, l.desired = w.Spec, w.Desired
 	}
-	// the recommendation has a period of its own: when it is longer than the window of the page it is read apart (the window would be read in a coarser step to
-	// reach it), and when it is not the window's own series is cut to it
+	// Match the job's resolution and end time even for a longer or historical chart.
+	// Cutting the tail of a downsampled range changes percentiles and replica counts.
 	recMinutes := s.recMinutes(ctx, m)
 	recLoader := l
 	var wg sync.WaitGroup
-	if recMinutes > windowMinutes {
-		recLoader = s.newLiveLoader(ctx, m, to.Add(-time.Duration(recMinutes)*time.Minute), to)
+	if recMinutes != windowMinutes || !to.Equal(now) || custom && !from.Equal(now.Add(-time.Duration(recMinutes)*time.Minute)) {
+		recLoader = s.newLiveLoader(ctx, m, now.Add(-time.Duration(recMinutes)*time.Minute), now)
 		recLoader.podsHint, recLoader.podSpec, recLoader.desired = l.podsHint, l.podSpec, l.desired
 		recLoader.only = recommendKinds
 		wg.Add(1)
@@ -1098,14 +1107,14 @@ func (s *Service) OverprovisionDetail(ctx context.Context, moduleID uint, window
 	}
 	l.readLive()
 	wg.Wait()
-	replicas, repFrom := l.liveReplicas(), "prometheus"
+	replicas, repFrom := recLoader.liveReplicas(), "prometheus"
 	latest := 0
 	if w.OK {
 		replicas, repFrom = w.Desired, "kubernetes"
 	} else if replicas > 0 {
 		// Prometheus counts the Pods that exist, and during a rollout that is the old ones and the new ones: a figure far above what the period usually had is not the replicas
 		// of the workload, and a recommendation made from it would take replicas away that are needed
-		if stable, ok := l.stableReplicas(to.Add(-time.Duration(recMinutes) * time.Minute).Unix()); ok && replicas >= stable+2 && float64(replicas) > 1.25*float64(stable) {
+		if stable, ok := recLoader.stableReplicas(now.Add(-time.Duration(recMinutes) * time.Minute).Unix()); ok && replicas >= stable+2 && float64(replicas) > 1.25*float64(stable) {
 			latest, replicas, repFrom = replicas, stable, "estimated"
 		}
 	}
@@ -1128,7 +1137,7 @@ func (s *Service) OverprovisionDetail(ctx context.Context, moduleID uint, window
 	case l.configEstimated || recLoader.configEstimated:
 		mo.PodSpecFrom = "estimated"
 	}
-	facts := l.replicaFacts(replicas, to.Add(-time.Duration(recMinutes)*time.Minute).Unix())
+	facts := recLoader.replicaFacts(replicas, now.Add(-time.Duration(recMinutes)*time.Minute).Unix())
 	mo.ReplicasFrom, mo.ReplicasAt, mo.ReplicasMin, mo.ReplicasMax = repFrom, facts.At, facts.Min, facts.Max
 	if repFrom == "stored" {
 		mo.ReplicasAt = storedAt

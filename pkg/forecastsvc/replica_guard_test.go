@@ -155,6 +155,23 @@ func TestGuardJobShadowApplyAndRepeatedSlot(t *testing.T) {
 	last, err = f.svc.Predictions.LatestRecommendation(ctx, m.ID)
 	require.NoError(t, err)
 	require.Equal(t, 6, last.Replicas)
+	view, err := f.svc.ReplicaAnalysis(ctx, m.ID, false)
+	require.NoError(t, err)
+	require.Equal(t, last.Replicas, view.Guard.Published)
+	require.Equal(t, last.Replicas, view.Guard.Target)
+	recent, err := f.svc.RecentUsage(ctx, m.ID)
+	require.NoError(t, err)
+	matched := 0
+	for _, w := range view.Guard.Windows {
+		for _, r := range recent.Windows {
+			if r.Resource == "cpu" && r.Resource == w.Resource && r.Minutes == w.Minutes && w.Issue == "" {
+				require.NotNil(t, r.Total)
+				require.Equal(t, w.Usage, *r.Total)
+				matched++
+			}
+		}
+	}
+	require.GreaterOrEqual(t, matched, 3)
 	rec, detail, err := f.svc.Recommend(ctx, m.ID)
 	require.NoError(t, err)
 	assert.Equal(t, 6, rec.Replicas)
@@ -294,4 +311,11 @@ func TestRecentLimitsTrackPerSampleReplicas(t *testing.T) {
 		require.Equal(t, float64(12), *w.LimitTotal)
 		require.InDelta(t, want, *w.LimitPod, 1e-7)
 	}
+}
+
+func TestCoarseMappingRemainsVisibleBetweenGuardTicks(t *testing.T) {
+	mean, n := usageMean([]overprovision.Point{{TS: 120, V: 2}, {TS: 240, V: 4}, {TS: 240, V: 9}}, 0, 300, 120)
+	require.Equal(t, 2, n)
+	require.NotNil(t, mean)
+	require.Equal(t, 3.0, *mean)
 }

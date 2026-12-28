@@ -227,6 +227,10 @@ func (s *Service) OverprovisionDetailCached(ctx context.Context, moduleID uint, 
 	key := fmt.Sprintf("opdetail|%d|%d|%d|%d", moduleID, windowMinutes, from.Unix()/60, to.Unix()/60)
 	// the rules of the recommendation (the bands and the period) are in the version: a changed system parameter is not answered from the old figures
 	version := fmt.Sprintf("m%d@%d|b%d|%v|%d", m.ID, m.UpdatedAt.UnixNano(), s.now().Unix()/int64(statsBucket/time.Second), moduleParams(s.OverprovisionParams(ctx), m), s.OverprovisionBaseline(ctx))
+	if m.FollowsRule() {
+		w := s.workloadReplicas(ctx, m, s.now())
+		version += fmt.Sprintf("|rule2:%d:%d:%d:%d:%t:%s", s.recMinutes(ctx, m), w.At.UnixNano(), w.Desired, w.Ready, w.OK, w.Why)
+	}
 	partial := func(out *DetailOverprovision) time.Duration {
 		if out != nil && out.Partial {
 			return partialKept
