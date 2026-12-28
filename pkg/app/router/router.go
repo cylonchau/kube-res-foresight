@@ -236,6 +236,7 @@ func RegisteredRouter(e *gin.Engine) {
 	v1Group.GET("/overprovision/cluster", forecastHandler.OverprovisionCluster)
 	v1Group.GET("/overprovision/clusters", forecastHandler.OverprovisionClusters)
 	v1Group.GET("/overprovision/resources", forecastHandler.OverprovisionResources)
+	v1Group.GET("/overprovision/impact", forecastHandler.OverprovisionImpact)
 	v1Group.GET("/overprovision/advice", forecastHandler.OverprovisionAdvice)
 	v1Group.POST("/overprovision/run", forecastHandler.OverprovisionRun)
 	v1Group.GET("/snapshots", forecastHandler.ListSnapshots)
