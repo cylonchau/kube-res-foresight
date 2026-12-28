@@ -34,8 +34,19 @@ func (r *NodePoolRouter) Recommendations(c *gin.Context) {
 		return
 	}
 	keyword := strings.ToLower(strings.TrimSpace(c.Query("keyword")))
+	var inCluster map[uint]bool
+	if cluster := strings.TrimSpace(c.Query("cluster")); cluster != "" {
+		inCluster, err = r.Modules.IDsInCluster(c.Request.Context(), cluster)
+		if err != nil {
+			query.InternalError(c, err)
+			return
+		}
+	}
 	modules := make([]*model.ForecastModule, 0, len(all))
 	for _, m := range all {
+		if inCluster != nil && !inCluster[m.ID] {
+			continue
+		}
 		if keyword == "" || strings.Contains(strings.ToLower(m.Name+"\n"+m.Namespace+"\n"+m.Workload), keyword) {
 			modules = append(modules, m)
 		}
