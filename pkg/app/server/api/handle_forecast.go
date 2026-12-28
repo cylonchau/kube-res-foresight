@@ -186,7 +186,7 @@ func (r *ForecastRouter) CreateModule(c *gin.Context) {
 		PodCPURequestMilli: req.PodCPURequestMilli, PodMemoryRequestBytes: req.PodMemoryRequestBytes, TargetUtilization: req.TargetUtilization,
 		OOMCalcWorkingSetRatio: req.OOMCalcWorkingSetRatio, OOMCalcLimitRatio: req.OOMCalcLimitRatio, OOMCalcHistoryRatio: req.OOMCalcHistoryRatio,
 		FloorRatio: req.FloorRatio, FloorCPUFactor: req.FloorCPUFactor, FloorMemoryFactor: req.FloorMemoryFactor, MaxShortfall: req.MaxShortfall,
-		RecP90Target: req.RecP90Target, RecP95Target: req.RecP95Target, RecP99Target: req.RecP99Target, RecLimitGuard: req.RecLimitGuard, RecSustainMinutes: req.RecSustainMinutes,
+		RecP90Target: req.RecP90Target, RecP95Target: req.RecP95Target, RecP99Target: req.RecP99Target, RecLimitGuard: req.RecLimitGuard, RecSustainMinutes: req.RecSustainMinutes, RecProtection: req.RecProtection,
 		RecCPURequestHeadroom: req.RecCPURequestHeadroom, RecMemoryRequestHeadroom: req.RecMemoryRequestHeadroom, RecCPULimitFactor: req.RecCPULimitFactor, RecMemoryLimitFactor: req.RecMemoryLimitFactor,
 		OOMLookbackDays: req.OOMLookbackDays, OOMMemoryUplift: req.OOMMemoryUplift, JVMHeapPressure: 0.85, RecoverCycles: req.RecoverCycles,
 	}
@@ -196,7 +196,7 @@ func (r *ForecastRouter) CreateModule(c *gin.Context) {
 	if req.OOMWeight != nil {
 		m.OOMWeight = *req.OOMWeight
 	}
-	if err := m.Validate(); err != nil {
+	if err := r.validateModule(c.Request.Context(), m); err != nil {
 		query.BadRequest(c, err)
 		return
 	}
@@ -246,6 +246,9 @@ func (r *ForecastRouter) CreateModule(c *gin.Context) {
 }
 
 func applyModuleUpdate(m *model.ForecastModule, req *apis.ModuleUpdateReq) {
+	if req.RecProtection != nil {
+		m.RecProtection = *req.RecProtection
+	}
 	set := func(dst *string, src *string) {
 		if src != nil {
 			*dst = strings.TrimSpace(*src)
@@ -363,7 +366,7 @@ func (r *ForecastRouter) UpdateModule(c *gin.Context) {
 	}
 	wasEnabled := m.Enabled
 	applyModuleUpdate(m, &req)
-	if err := m.Validate(); err != nil {
+	if err := r.validateModule(c.Request.Context(), m); err != nil {
 		query.BadRequest(c, err)
 		return
 	}
@@ -882,4 +885,24 @@ func decisionSourceOf(s string) string {
 		return model.DecisionAlgorithm
 	}
 	return s
+}
+
+func (r *ForecastRouter) validateModule(ctx context.Context, m *model.ForecastModule) error {
+	if err := m.Validate(); err != nil {
+		return err
+	}
+	if !m.FollowsRule() || m.RecProtection == "" {
+		return nil
+	}
+	cfg, err := r.Config.GuardSettings(ctx)
+	if err != nil {
+		return err
+	}
+	if err := cfg.Override(m.RecProtection); err != nil {
+		return err
+	}
+	if cfg["mode"] != 0 && !cfg.ValidWindows() {
+		return errors.New("invalid replica protection windows, step or switches")
+	}
+	return nil
 }

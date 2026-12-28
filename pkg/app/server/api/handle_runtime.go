@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"math"
+	"reflect"
 	"sort"
 	"strconv"
 	"strings"
@@ -123,6 +124,8 @@ func (r *RuntimeRouter) OperatorSettings(c *gin.Context) {
 
 // OperatorDecision is the answer to the operator.
 type OperatorDecision struct {
+	Guarded    bool       `json:"guarded,omitempty"`
+	NoScaleIn  bool       `json:"no_scale_in,omitempty"`
 	Available  bool       `json:"available"`
 	Module     string     `json:"module"`
 	Version    int        `json:"version,omitempty"`
@@ -309,10 +312,38 @@ func (r *RuntimeRouter) Decision(c *gin.Context) {
 		return
 	}
 	validUntil := rec.ValidUntil.UTC()
+	detail := storedDetail(rec)
+	g := detail.Guard
+	if m.FollowsRule() || g != nil && g.Settings["mode"] == 2 {
+		cfg, err := r.Config.GuardSettings(c.Request.Context())
+		if err != nil || cfg.Override(m.RecProtection) != nil {
+			hold("replica protection configuration unavailable")
+			return
+		}
+		if cfg["mode"] == 2 || g != nil && g.Settings["mode"] == 2 {
+			if !m.FollowsRule() || g == nil || cfg["mode"] != 2 || !reflect.DeepEqual(g.Settings, cfg) || g.ModuleVersion != m.UpdatedAt.UnixNano() || g.Base < 1 || g.RuleAt <= 0 {
+				hold("waiting for a recommendation under the current replica protection settings")
+				return
+			}
+			deadline := time.Unix(g.Until, 0).UTC()
+			ruleEnd := time.Unix(g.RuleAt, 0).UTC().Add(forecastsvc.RuleMaxAge)
+			if ruleEnd.Before(deadline) {
+				deadline = ruleEnd
+			}
+			if !r.now().Before(deadline) {
+				hold("replica protection evidence expired")
+				return
+			}
+			if deadline.Before(validUntil) {
+				validUntil = deadline
+			}
+			out.Guarded, out.NoScaleIn = true, g.Hold
+		}
+	}
 	out.Available, out.Version, out.Replicas, out.ValidUntil, out.Source = true, rec.Version, rec.Replicas, &validUntil, rec.ReplicasSource
 	createdAt := rec.CreatedAt.UTC()
 	out.CreatedAt = &createdAt
-	out.Reason = storedDetail(rec).Replicas.Reason
+	out.Reason = detail.Replicas.Reason
 	out.Algorithm, out.Score = rec.Algorithm, rec.Score
 	out.Urgent = rec.Urgent
 	if rec.RuleCycleAt != nil {

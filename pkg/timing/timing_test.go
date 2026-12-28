@@ -33,7 +33,7 @@ func TestEveryLimitHasAKeyADefaultInsideItsRangeAndText(t *testing.T) {
 		assert.NotEmpty(t, p.Name, p.Key)
 		assert.NotEmpty(t, p.Remark, p.Key)
 	}
-	assert.Len(t, seen, 77)
+	assert.Len(t, seen, 77+len(GuardParams))
 }
 
 func TestOperatorSettingsAreReadFromTheStoredTextAndNormalized(t *testing.T) {
@@ -63,4 +63,18 @@ func TestABudgetStaysInsideTheGatewayTimeout(t *testing.T) {
 	assert.Equal(t, s(295), Under(s(300), s(300)), "a raised gateway timeout gives more room")
 	assert.Equal(t, s(5), Under(s(10), s(60)), "a very small gateway timeout still leaves the margin")
 	assert.Equal(t, s(5), Under(s(3), s(60)))
+}
+
+func TestReplicaGuardDefaultsAndOverrides(t *testing.T) {
+	c := GuardDefaults()
+	assert.Zero(t, c["mode"])
+	assert.Zero(t, c["memory"])
+	assert.True(t, c.ValidWindows())
+	assert.Error(t, c.Override(`{"mode":3}`))
+	assert.Error(t, c.Override(`{"cpu_target":null}`))
+	assert.Error(t, c.Override(`{"typo":1}`))
+	assert.NoError(t, c.Override(`{"mode":1,"fast":15}`))
+	assert.False(t, c.ValidWindows())
+	assert.NoError(t, c.Override(`{"fast":5,"step":30}`))
+	assert.True(t, c.ValidWindows())
 }

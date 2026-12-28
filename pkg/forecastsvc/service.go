@@ -35,6 +35,7 @@ type QuerierFactory func(ds *model.Datasource) (collector.RangeQuerier, error)
 
 // Service wires the DAOs of the pipeline.
 type Service struct {
+	guardLocks  [64]sync.Mutex
 	Modules     *rdb.ModuleDAO
 	Algorithms  *rdb.AlgorithmDAO
 	Mappings    *rdb.MetricMappingDAO

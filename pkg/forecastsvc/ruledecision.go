@@ -385,7 +385,7 @@ func (s *Service) refreshRule(ctx context.Context, m *model.ForecastModule) erro
 	}
 	readCtx, cancel := context.WithTimeout(ctx, adviceModuleTimeout)
 	defer cancel()
-	_, err = s.RuleDecide(readCtx, m.ID)
+	_, err = s.calculateRule(readCtx, m.ID)
 	return err
 }
 
@@ -410,6 +410,28 @@ func sameRule(a, b *model.RuleDecision) bool {
 // that came out as the newest stored one is not stored again: the newest one is marked as checked now. For a module of the recommendation mode every call is also a cycle of its history:
 // the results at every basis and the record of how it went are kept (see storeCycle).
 func (s *Service) RuleDecide(ctx context.Context, moduleID uint) (*model.RuleDecision, error) {
+	row, err := s.calculateRule(ctx, moduleID)
+	if err != nil || row == nil || !row.Certain {
+		return row, err
+	}
+	m, err := s.Modules.Get(ctx, moduleID)
+	if err != nil {
+		return row, err
+	}
+	if eligibleGuard(m) && m.Mode != model.ModeObserve {
+		c, err := s.guardConfig(ctx, m)
+		if err != nil {
+			return row, err
+		}
+		if c["mode"] == 2 {
+			_, _, err = s.Recommend(ctx, moduleID)
+			return row, err
+		}
+	}
+	return row, nil
+}
+
+func (s *Service) calculateRule(ctx context.Context, moduleID uint) (*model.RuleDecision, error) {
 	m, err := s.Modules.Get(ctx, moduleID)
 	if err != nil {
 		return nil, err

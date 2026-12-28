@@ -87,6 +87,7 @@ type SourceDetail struct {
 
 // RecommendDetail is stored with every recommendation so it can be explained and replayed.
 type RecommendDetail struct {
+	Guard *ReplicaGuard `json:"replica_guard,omitempty"`
 	// NodePool is the node pool recommended for the Pod (nil when the module does not use pools): the pool, why, and the pools that fitted less well.
 	NodePool *nodepool.Choice `json:"node_pool,omitempty"`
 	// DecisionMode is what decided the module: "strategy:<name>", "algorithm", "recommend" or "none" (see model.ForecastModule.DecisionMode).
@@ -759,6 +760,9 @@ func (s *Service) decide(ctx context.Context, moduleID uint, failed map[string]s
 	ruleWhy := ""
 	var ruleStatus RuleStatus
 	if m.FollowsRule() {
+		lock := &s.guardLocks[m.ID%uint(len(s.guardLocks))]
+		lock.Lock()
+		defer lock.Unlock()
 		// a calculation that is not certain is shown as it is, and nothing acts on it; with none that is recent there are no figures
 		ruleStatus = s.RuleStatusOf(ctx, m)
 		ruleRow, ruleWhy = ruleStatus.Row, ruleStatus.Why
@@ -766,6 +770,15 @@ func (s *Service) decide(ctx context.Context, moduleID uint, failed map[string]s
 			ruleDetail.DecisionID, ruleDetail.Calculation = ruleRow.ID, ruleRow
 			if m.HasReplicas() {
 				ruleDetail.Replicas = takeRule(&rec, ruleRow, ruleDetail)
+				if ruleDetail.Replicas && ruleWhy == "" {
+					detail.Guard, err = s.mergeGuard(ctx, m, ruleRow, &rec.Replicas, now)
+					if g := detail.Guard; g != nil && g.Settings["mode"] == 2 && g.Current > 0 {
+						current = g.Current
+					}
+					if err != nil {
+						return nil, nil, err
+					}
+				}
 			}
 		}
 		ruleDetail.Unavailable = ruleWhy
@@ -1004,6 +1017,15 @@ func (s *Service) decide(ctx context.Context, moduleID uint, failed map[string]s
 	last, err := s.Predictions.LastSnapshotAt(ctx, m.ID)
 	if err != nil {
 		return nil, nil, err
+	}
+	if g := detail.Guard; g != nil && g.Settings["mode"] == 2 {
+		latest, err := s.Modules.Get(ctx, m.ID)
+		if err != nil {
+			return nil, nil, err
+		}
+		if !latest.UpdatedAt.Equal(m.UpdatedAt) || s.now().Unix() >= g.Until {
+			return nil, nil, errors.New("replica guard inputs changed during calculation")
+		}
 	}
 	row.Snapshot, row.SnapshotReason = snapshotWorthKeeping(row, prev, last, now)
 	if err := s.Predictions.SaveRecommendation(ctx, row); err != nil {

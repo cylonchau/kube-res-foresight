@@ -732,6 +732,7 @@ func ensureForecastTasks() error {
 		{TaskType: "forecast.evaluate", Description: "Score finished predictions against the actuals collected since", CronExpr: "@every 1h", Enabled: true},
 		{TaskType: "forecast.backtest", Description: "Backtest every enabled algorithm against the baselines", CronExpr: "@every 6h", Enabled: true},
 		{TaskType: "forecast.overprovision", Description: "Analyse what the Pods of every enabled module request against what they used, over seven windows", CronExpr: "@every 6h", Enabled: true},
+		{TaskType: "forecast.replica_guard", Description: "Recommendation mode: evaluate short-window and emergency replica protection", CronExpr: "@every 1m", Enabled: true},
 		{TaskType: "forecast.rule", Description: "Resource Assessment: calculate the fixed formula of the resource analysis (P90, P95, P99 of the real use) for the modules that follow it, and for the others when the last one is old", CronExpr: "@every 10m", Enabled: true},
 		{TaskType: "cluster.fill_usage", Description: "Ask Prometheus for the usage of a node, Pod, workload or HPA before, at and after each change the operator reported, once the time after it has passed", CronExpr: "@every 1m", Enabled: true},
 		{TaskType: "cluster.prune", Description: "Delete the cluster events that are past their retention (system parameter cluster.retention_days, 3 days unless changed)", CronExpr: "@every 1h", Enabled: true},

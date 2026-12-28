@@ -233,9 +233,16 @@ func (s *Service) OverprovisionDetailCached(ctx context.Context, moduleID uint, 
 		}
 		return ttl
 	}
-	return resultcache.Within(ctx, s.cache(), key, version, ttl, s.waitFor(ctx), s.backgroundBudget(ctx), partial, func(ctx context.Context) (*DetailOverprovision, error) {
+	out, cache, err := resultcache.Within(ctx, s.cache(), key, version, ttl, s.waitFor(ctx), s.backgroundBudget(ctx), partial, func(ctx context.Context) (*DetailOverprovision, error) {
 		return s.OverprovisionDetail(ctx, moduleID, windowMinutes, from, to)
 	})
+	// Live protection and the published version expire independently of a cached chart.
+	if err != nil || out == nil {
+		return out, cache, err
+	}
+	view := *out
+	view.Guard = s.guardView(ctx, m)
+	return &view, cache, nil
 }
 
 // ClusterCapacityCached is ClusterCapacityOf with its answer kept for a few minutes and worked out on its own when it takes longer than a request may (the cluster is

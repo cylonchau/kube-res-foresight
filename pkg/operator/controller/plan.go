@@ -9,6 +9,8 @@ import (
 
 // Decision is the desired replica count read from a decision source.
 type Decision struct {
+	Guarded   bool // temporary evidence cannot outlive the platform deadline
+	NoScaleIn bool
 	// Hold is the platform's answer that there is nothing to apply and nothing wrong: the replicas stay, without the fallback (Replicas is not read).
 	Hold       bool
 	Replicas   int32
@@ -113,7 +115,7 @@ func MakePlan(in PlanInput) Plan {
 	spec := in.Spec
 
 	target := in.Current
-	held := in.Decision != nil && in.Decision.Hold
+	held := in.Decision != nil && (in.Decision.Hold || in.Decision.Guarded && (in.Decision.ValidUntil == nil || !in.Now.Before(*in.Decision.ValidUntil)))
 	switch {
 	case held:
 		p.UsedSource = "hold"
@@ -155,6 +157,10 @@ func MakePlan(in PlanInput) Plan {
 		}
 	}
 
+	if p.DecisionValid && in.Decision.NoScaleIn && target < in.Current {
+		target = in.Current
+		p.Reason += "; replica protection holds scale-in"
+	}
 	// a remembered decision, or the first answers of a platform that is just back, can raise the replicas but never lower them
 	if p.DecisionValid && (in.Decision.Cached || in.Decision.Recovering) && target < in.Current {
 		target = in.Current

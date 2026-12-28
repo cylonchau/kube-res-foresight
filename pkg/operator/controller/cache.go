@@ -250,6 +250,14 @@ func (c *CachingDecider) Decide(ctx context.Context, s *Scaler) (*Decision, erro
 			out.Cached, out.CacheAge = true, age
 			out.Urgent = false // "the load is above the forecast now" is not true of a stale answer
 			until := e.at.Add(policy.TTL)
+			if out.Guarded {
+				if out.ValidUntil == nil || !now.Before(*out.ValidUntil) {
+					out.Hold = true
+				}
+				if out.ValidUntil != nil && out.ValidUntil.Before(until) {
+					until = *out.ValidUntil
+				}
+			}
 			out.ValidUntil = &until
 			out.Source = "cache:" + out.Source
 			out.Reason = fmt.Sprintf("platform unreachable (%v); the decision of %s ago stands in until %s after the last answer: %s",

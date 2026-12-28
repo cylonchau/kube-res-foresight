@@ -88,12 +88,13 @@ type DispatchEffective struct {
 
 // Dispatch is the answer.
 type Dispatch struct {
-	ModuleID       uint   `json:"module_id"`
-	Name           string `json:"name"`
-	Mode           string `json:"mode"`
-	Enabled        bool   `json:"enabled"`
-	DecisionSource string `json:"decision_source"`
-	State          string `json:"state"`
+	Guard          *ReplicaGuard `json:"replica_guard,omitempty"`
+	ModuleID       uint          `json:"module_id"`
+	Name           string        `json:"name"`
+	Mode           string        `json:"mode"`
+	Enabled        bool          `json:"enabled"`
+	DecisionSource string        `json:"decision_source"`
+	State          string        `json:"state"`
 	// Why says why a module that follows the formula has no calculation to take.
 	Why string `json:"why,omitempty"`
 	// Rule is the newest calculation of the fixed formula; Algorithm what the forecasts said in the newest recommendation (nil when none); Effective the newest recommendation.
@@ -110,7 +111,7 @@ func (s *Service) Dispatch(ctx context.Context, moduleID uint) (*Dispatch, error
 	if err != nil {
 		return nil, err
 	}
-	out := &Dispatch{ModuleID: m.ID, Name: m.Name, Mode: m.Mode, Enabled: m.Enabled, DecisionSource: m.DecisionSource, Executions: []*model.ScalingExecution{}}
+	out := &Dispatch{Guard: s.guardView(ctx, m), ModuleID: m.ID, Name: m.Name, Mode: m.Mode, Enabled: m.Enabled, DecisionSource: m.DecisionSource, Executions: []*model.ScalingExecution{}}
 	if out.DecisionSource == "" {
 		out.DecisionSource = model.DecisionAlgorithm
 	}

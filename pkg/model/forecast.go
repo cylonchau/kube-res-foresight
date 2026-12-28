@@ -2,6 +2,7 @@ package model
 
 import (
 	"fmt"
+	"github.com/cylonchau/kube-res-foresight/pkg/timing"
 	"math"
 	"strings"
 	"time"
@@ -284,6 +285,7 @@ type ForecastModule struct {
 	RecMemoryLimitFactor     float64 `gorm:"not null;default:0" json:"rec_memory_limit_factor" column_setting:"false"`
 	// RecLimitGuard is the share of the Limits the P99 use of all the Pods together may take at the recommended replicas (0 follows the system setting).
 	RecLimitGuard float64 `gorm:"not null;default:0" json:"rec_limit_guard" column_setting:"false"`
+	RecProtection string  `gorm:"type:text" json:"rec_protection" column_setting:"false"`
 	// RecSustainMinutes is how long the use is held before a percentile is taken for the recommended Requests and replicas (0 follows the system setting; see overprovision.Sustained).
 	RecSustainMinutes int     `gorm:"not null;default:0" json:"rec_sustain_minutes" column_setting:"false"`
 	MaxShortfall      float64 `gorm:"not null;default:0.5" json:"max_shortfall" column_setting:"false"`
@@ -677,6 +679,9 @@ func (m *ForecastModule) Validate() error {
 		m.RecCaliber = ""
 	default:
 		return fmt.Errorf("rec_caliber must be empty (MAX, the largest of P90, P95 and P99), %s, %s or %s", CaliberP90, CaliberP95, CaliberP99)
+	}
+	if err := timing.GuardDefaults().Override(m.RecProtection); err != nil {
+		return err
 	}
 	if m.RecSustainMinutes < 0 || m.RecSustainMinutes > 720 {
 		return fmt.Errorf("rec_sustain_minutes must be between 0 (follow the system setting) and 720")

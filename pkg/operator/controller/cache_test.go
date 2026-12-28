@@ -242,3 +242,19 @@ func TestAnOutageOfThePlatformDoesNotThrowTheWorkloadToTheFallbackAndBack(t *tes
 	assert.EqualValues(t, 5, round(time.Minute), "second answer: the platform decides again")
 
 }
+
+func TestProtectionCannotOutliveEvidenceOrShrink(t *testing.T) {
+	clock := now
+	until := now.Add(time.Minute)
+	inner := &scriptedDecider{decision: &Decision{Replicas: 6, Guarded: true, NoScaleIn: true, ValidUntil: &until}}
+	c := &CachingDecider{Inner: inner, Policy: CachePolicy{TTL: 10 * time.Minute}, Now: func() time.Time { return clock }}
+	d, err := c.Decide(context.Background(), cachedScaler())
+	require.NoError(t, err)
+	assert.EqualValues(t, 8, MakePlan(in(8, 8, d)).Desired)
+	inner.err = errDown
+	clock = until
+	d, err = c.Decide(context.Background(), cachedScaler())
+	require.NoError(t, err)
+	assert.True(t, d.Hold)
+	assert.EqualValues(t, 4, MakePlan(in(4, 4, d)).Desired)
+}

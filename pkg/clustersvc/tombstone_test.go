@@ -15,7 +15,7 @@ import (
 func (f *fixture) withDeletable(t *testing.T) {
 	t.Helper()
 	require.NoError(t, f.db.AutoMigrate(&model.MetricSeries{}, &model.MetricSample{}, &model.ModuleTrigger{}, &model.ModuleRunState{}, &model.AlgorithmScore{}, &model.Recommendation{},
-		&model.Prediction{}, &model.PredictionEvaluation{}, &model.BacktestRun{}, &model.TrainingRun{}, &model.ScaleOutcome{}, &model.RuleDecision{}, &model.RecommendationResult{}, &model.RecommendationRun{}))
+		&model.Prediction{}, &model.PredictionEvaluation{}, &model.BacktestRun{}, &model.TrainingRun{}, &model.ScaleOutcome{}, &model.RuleDecision{}, &model.ReplicaGuardSample{}, &model.RecommendationResult{}, &model.RecommendationRun{}))
 }
 
 // remembered are the deleted self-registered modules the registration declines.

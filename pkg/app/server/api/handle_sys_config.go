@@ -12,8 +12,10 @@ import (
 	"github.com/cylonchau/kube-res-foresight/pkg/model"
 	"github.com/cylonchau/kube-res-foresight/pkg/notify"
 	"github.com/cylonchau/kube-res-foresight/pkg/notify/email"
+	"github.com/cylonchau/kube-res-foresight/pkg/timing"
 	cryptoutils "github.com/cylonchau/kube-res-foresight/pkg/utils"
 	"github.com/gin-gonic/gin"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -186,6 +188,19 @@ func (h *ConfigRouter) Update(c *gin.Context) {
 		return
 	}
 
+	if strings.HasPrefix(key, timing.GuardPrefix) {
+		cfg, err := h.DAO.GuardSettings(c.Request.Context())
+		if err != nil {
+			query.InternalError(c, err)
+			return
+		}
+		n, err := strconv.Atoi(strings.TrimSpace(req.ConfigValue))
+		name := strings.TrimPrefix(key, timing.GuardPrefix)
+		if err != nil || cfg.Set(name, n) != nil || !cfg.ValidWindows() {
+			query.BadRequest(c, errors.New("invalid replica protection setting: check ranges, step, windows and enabled paths"))
+			return
+		}
+	}
 	if err := h.DAO.UpdateValue(context.Background(), key, req.ConfigValue); err != nil {
 		query.InternalError(c, err)
 		return

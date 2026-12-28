@@ -153,7 +153,8 @@ type opLoader struct {
 	desired         int
 	configEstimated bool
 	// only, when set, limits a live reading to the kinds in it (the reading of the recommendation period needs only what the verdict is made of).
-	only map[string]bool
+	guardStep time.Duration
+	only      map[string]bool
 }
 
 func (s *Service) newOPLoader(ctx context.Context, m *model.ForecastModule, from, to time.Time) *opLoader {
@@ -1179,6 +1180,7 @@ func (s *Service) OverprovisionDetail(ctx context.Context, moduleID uint, window
 
 // DetailOverprovision is the answer of the detail: the analysis and the numbers it was made with.
 type DetailOverprovision struct {
+	Guard *ReplicaGuard `json:"replica_guard,omitempty"`
 	*ModuleOverprovision
 	Params overprovision.Params `json:"params"`
 	// Caliber is the basis of the recommendation mode of the module ("" = MAX); Node its resource class and the node pool recommended for it.

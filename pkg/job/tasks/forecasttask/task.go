@@ -283,3 +283,10 @@ func (t *Evaluate) Execute(ctx context.Context, _ *model.Job) error {
 	}
 	return joinFailures(failed)
 }
+
+type ReplicaGuard struct{ Service *forecastsvc.Service }
+
+func (*ReplicaGuard) Type() string { return "forecast.replica_guard" }
+func (t *ReplicaGuard) Execute(ctx context.Context, _ *model.Job) error {
+	return t.Service.SampleReplicaGuards(ctx)
+}

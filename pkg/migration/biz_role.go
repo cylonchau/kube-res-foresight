@@ -72,6 +72,7 @@ func moduleSettingReads() []string {
 	keys := []string{"analysis.baseline_window_days", "analysis.grade_moderate_percent", "analysis.grade_severe_percent", "analysis.rec_limit_factor_percent", "analysis.rec_limit_guard_percent", "analysis.replica_scale_in_tolerance_percent",
 		"analysis.rec_p90_high_percent", "analysis.rec_p90_low_percent", "analysis.rec_p90_target_percent", "analysis.rec_p95_high_percent", "analysis.rec_p95_low_percent",
 		"analysis.rec_p95_target_percent", "analysis.rec_p99_high_percent", "analysis.rec_p99_low_percent", "analysis.rec_p99_target_percent", "analysis.rec_sustain_minutes",
+		"analysis.guard_mode", "analysis.guard_memory", "analysis.guard_step", "analysis.guard_fast", "analysis.guard_medium", "analysis.guard_slow", "analysis.guard_coverage", "analysis.guard_cpu_target", "analysis.guard_memory_target", "analysis.guard_cpu_alarm", "analysis.guard_memory_alarm", "analysis.guard_confirm", "analysis.guard_points", "analysis.guard_stable", "analysis.guard_short",
 		"analysis.throttle_percent", "operator.decision_cache_ttl_seconds", "operator.degrade_cooldown_seconds", "operator.degrade_hold_seconds", "operator.recover_answers",
 		"operator.recover_stable_seconds"}
 	out := make([]string, len(keys))

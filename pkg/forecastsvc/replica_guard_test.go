@@ -1,0 +1,161 @@
+package forecastsvc
+
+import (
+	"context"
+	"github.com/cylonchau/kube-res-foresight/pkg/model"
+	"github.com/cylonchau/kube-res-foresight/pkg/overprovision"
+	"github.com/cylonchau/kube-res-foresight/pkg/timing"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+	"testing"
+	"time"
+)
+
+func guardSeries(at int64, v float64) *opSeries {
+	s := &opSeries{step: 60}
+	for i := 29; i >= 0; i-- {
+		s.total = append(s.total, overprovision.Point{TS: at - int64(i*60), V: v})
+	}
+	return s
+}
+
+func TestGuardConfirmationCooldownAndMemory(t *testing.T) {
+	m := &model.ForecastModule{MaxReplicas: 8}
+	c := timing.GuardDefaults()
+	c["mode"] = 2
+	c["stable"] = 2
+	w := WorkloadReplicas{OK: true, Desired: 4, Ready: 4, Spec: &PodSpec{CPURequest: 1, MemoryRequest: 100, MemoryLimit: 200}}
+	at := int64(3600)
+	run := func(value float64, prev *ReplicaGuard) *ReplicaGuard {
+		return evaluateGuard(m, c, at, w, map[string]*opSeries{"cpu": guardSeries(at, value), "memory": guardSeries(at, 760)}, prev)
+	}
+	a := run(3.6, nil)
+	assert.Zero(t, a.Short)
+	assert.Zero(t, a.Emergency)
+	assert.Zero(t, run(3.6, a).Short, "same observation must not count twice")
+	at += 60
+	b := run(3.6, a)
+	assert.Equal(t, 5, b.Short)
+	assert.True(t, b.Hold)
+	assert.True(t, b.Recovering)
+	assert.Equal(t, 6, run(4.4, nil).Emergency)
+	rule := &model.RuleDecision{Certain: true, ReplicasSet: true, RecommendedReplicas: 4}
+	b.bind(m, rule)
+	assert.Equal(t, 5, b.Target)
+	assert.Equal(t, 4, rule.RecommendedReplicas)
+	w.Desired, w.Ready = 5, 5
+	for i := 0; i < 3; i++ {
+		at += 60
+		b = run(1, b)
+		b.bind(m, rule)
+		assert.Equal(t, i < 2, b.Hold)
+		if i < 2 {
+			assert.Equal(t, 5, b.Target)
+		} else {
+			assert.Equal(t, 4, b.Target)
+		}
+	}
+	c["memory"] = 1
+	w.Desired, w.Ready = 4, 4
+	b = run(1, nil)
+	assert.Equal(t, 9, b.Emergency)
+	b.bind(m, rule)
+	assert.Equal(t, 8, b.Target)
+	rule.Certain = false
+	b.bind(m, rule)
+	assert.Zero(t, b.Target)
+}
+
+func TestGuardNoSpikesMissingAndCoarse(t *testing.T) {
+	c := timing.GuardDefaults()
+	m := &model.ForecastModule{}
+	w := WorkloadReplicas{OK: true, Desired: 4, Ready: 4, Spec: &PodSpec{CPURequest: 1}}
+	s := guardSeries(3600, 1)
+	run := func() *ReplicaGuard { return evaluateGuard(m, c, 3600, w, map[string]*opSeries{"cpu": s}, nil) }
+	s.total[29].V = 8
+	assert.Zero(t, run().Emergency)
+	s.total = s.total[:29]
+	assert.True(t, run().Hold)
+	s.step = 300
+	assert.Equal(t, "coarse", run().Windows[0].Issue)
+	w.Rolling = true
+	assert.Equal(t, "rolling", run().Issue)
+}
+
+func TestGuardJobShadowApplyAndRepeatedSlot(t *testing.T) {
+	f := ruleFixture(t)
+	ctx := context.Background()
+	require.NoError(t, f.db.AutoMigrate(&model.WorkloadConfig{}, &model.ReplicaGuardSample{}))
+	f.setModule(t, func(m *model.ForecastModule) {
+		m.Mode = model.ModeRecommend
+		m.DecisionSource = model.DecisionRule
+		m.PredictEnabled = false
+		m.MinReplicas, m.MaxReplicas = 1, 20
+		m.RecCaliber = "P95"
+		m.RecProtection = `{"mode":1}`
+	})
+	require.NoError(t, f.svc.Inventory.SaveWorkload(ctx, &model.WorkloadConfig{ModuleID: f.module.ID, ObservedAt: *f.clock, Desired: 4, Ready: 4, Containers: `[{"requests":{"cpu_milli":1000}}]`}))
+	rule := &model.RuleDecision{ModuleID: f.module.ID, CheckedAt: *f.clock, Period: periodLabel(f.svc.recMinutes(ctx, f.module)), Caliber: "P95", Certain: true, ReplicasSet: true, RecommendedReplicas: 4, CurrentReplicas: 4}
+	require.NoError(t, f.svc.Rules.Create(ctx, rule))
+	f.querier.value = func(string, time.Time) float64 { return 4.4 }
+	f.withReplicas()
+	before, err := f.svc.Predictions.LatestRecommendation(ctx, f.module.ID)
+	require.NoError(t, err)
+	f.querier.queries = nil
+	require.NoError(t, f.svc.SampleReplicaGuards(ctx))
+	n := len(f.querier.queries)
+	assert.LessOrEqual(t, n, 2)
+	require.NoError(t, f.svc.SampleReplicaGuards(ctx))
+	assert.Len(t, f.querier.queries, n)
+	last, err := f.svc.Predictions.LatestRecommendation(ctx, f.module.ID)
+	require.NoError(t, err)
+	require.Equal(t, before, last, "shadow sampling must not publish a recommendation")
+	m, err := f.svc.Modules.Get(ctx, f.module.ID)
+	require.NoError(t, err)
+	g := f.svc.guardView(ctx, m)
+	require.NotNil(t, g)
+	require.Equal(t, 6, g.Target, "%+v", g)
+	rec, _, err := f.svc.Recommend(ctx, m.ID)
+	require.NoError(t, err)
+	assert.Equal(t, 4, rec.Replicas)
+	f.setModule(t, func(m *model.ForecastModule) { m.RecProtection = `{"mode":2}` })
+	*f.clock = f.clock.Add(time.Minute)
+	require.NoError(t, f.svc.SampleReplicaGuards(ctx))
+	last, err = f.svc.Predictions.LatestRecommendation(ctx, m.ID)
+	require.NoError(t, err)
+	require.Equal(t, 6, last.Replicas)
+	rec, detail, err := f.svc.Recommend(ctx, m.ID)
+	require.NoError(t, err)
+	assert.Equal(t, 6, rec.Replicas)
+	require.NotNil(t, detail.Guard)
+	assert.Equal(t, 4, detail.Guard.Base)
+	*f.clock = f.clock.Add(3 * time.Minute)
+	rec, detail, err = f.svc.Recommend(ctx, m.ID)
+	require.NoError(t, err)
+	assert.Equal(t, 4, rec.Replicas)
+	assert.True(t, detail.Guard.Hold)
+}
+
+func TestGuardIsRestrictedToEligibleRecommendationModules(t *testing.T) {
+	m := &model.ForecastModule{Enabled: true, DecisionSource: model.DecisionRule, WorkloadKind: model.KindDeployment}
+	assert.True(t, eligibleGuard(m))
+	m.Bypass = true
+	assert.False(t, eligibleGuard(m))
+	m.Bypass = false
+	m.WorkloadKind = "DaemonSet"
+	assert.False(t, eligibleGuard(m))
+	m.WorkloadKind = model.KindDeployment
+	m.DecisionSource = model.DecisionAlgorithm
+	assert.False(t, eligibleGuard(m))
+}
+
+func TestGuardPreservesSelectedLongPercentile(t *testing.T) {
+	g := ReplicaGuard{Short: 6}
+	r := &model.RuleDecision{Certain: true, ReplicasSet: true, RecommendedReplicas: 4, Period: "7d", ReplicasPlan: `{"plan":{"resources":[{"resource":"cpu","request":1,"parts":[{"name":"P90","total":2.8,"target":0.8,"counted":false},{"name":"P95","total":3.2,"target":0.85,"counted":true}]}]}}`}
+	g.bind(&model.ForecastModule{RecCaliber: "P95"}, r)
+	require.Len(t, g.Baseline, 1)
+	assert.Equal(t, "P95", g.Baseline[0].Name)
+	assert.Equal(t, 3.2, g.Baseline[0].Usage)
+	assert.Equal(t, 4, g.Baseline[0].Need)
+	assert.Equal(t, 6, g.Target)
+}

@@ -2,7 +2,10 @@ package api
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
+	"github.com/cylonchau/kube-res-foresight/pkg/forecastsvc"
+	"github.com/cylonchau/kube-res-foresight/pkg/timing"
 	"math"
 	"net/http"
 	"strconv"
@@ -557,4 +560,37 @@ func TestThePodSpecIsHeldToTheEffectiveFloorAndTheCap(t *testing.T) {
 
 	assert.Nil(t, r.podSpecOf(context.Background(), m, &model.Recommendation{Version: 1, CPUSet: true, CPUMilli: 400, MemorySet: true, MemoryBytes: 1 << 30}), "under the effective floor nothing is written")
 	assert.Nil(t, r.podSpecOf(context.Background(), m, &model.Recommendation{Version: 1, CPUSet: true, CPUMilli: 3000}), "over the cap nothing is written")
+}
+
+func TestGuardDeadlineAndModuleVersionAtOperatorRead(t *testing.T) {
+	r, cpu := forecastTestRouter(t)
+	m := seedModule(t, cpu.ID, model.ModeAuto, func(m *model.ForecastModule) {
+		m.DecisionSource = model.DecisionRule
+		m.PredictEnabled = false
+		m.RecProtection = `{"mode":2}`
+	})
+	cfg := timing.GuardDefaults()
+	cfg["mode"] = 2
+	g := &forecastsvc.ReplicaGuard{Settings: cfg, Base: 4, Target: 7, Hold: true, ModuleVersion: m.UpdatedAt.UnixNano(), At: runtimeNow.Unix(), Until: runtimeNow.Add(time.Minute).Unix(), RuleAt: runtimeNow.Unix()}
+	encoded, err := json.Marshal(forecastsvc.RecommendDetail{Guard: g})
+	require.NoError(t, err)
+	seedRecommendation(t, m, func(rec *model.Recommendation) {
+		rec.Detail = string(encoded)
+		rec.ReplicasSource = "rule"
+		rec.DecisionMode = model.DecisionModeRule
+	})
+	read := func() map[string]any {
+		return answer(t, performJSON(t, r, http.MethodGet, "/operator/decisions?module="+m.Name, "", nil).Body.Bytes())
+	}
+	result := read()
+	require.Equal(t, true, result["available"], result)
+	assert.Equal(t, true, result["no_scale_in"])
+	assert.Equal(t, true, result["guarded"])
+	saved := runtimeNow
+	t.Cleanup(func() { runtimeNow = saved })
+	runtimeNow = runtimeNow.Add(61 * time.Second)
+	assert.Equal(t, true, read()["hold"])
+	runtimeNow = saved
+	require.NoError(t, model.DB.Model(m).Update("rec_protection", `{"mode":0}`).Error)
+	assert.Equal(t, true, read()["hold"])
 }

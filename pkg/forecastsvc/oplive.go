@@ -113,6 +113,9 @@ func (l *opLoader) liveSources() []*model.MetricSource {
 		if src != nil && l.only != nil && !l.only[src.Kind] {
 			return
 		}
+		if l.guardStep > 0 && src != nil && l.run.FirstOfKind(src.Kind) != src {
+			return
+		}
 		if src != nil && !seen[src.Key] {
 			seen[src.Key] = true
 			out = append(out, src)
@@ -176,7 +179,16 @@ func (l *opLoader) readLive() {
 		if q.Error != "" {
 			continue
 		}
-		step := subqueryStep(time.Duration(setup.mapping.StepSeconds)*time.Second, window, l.s.targetPercent(l.ctx, timing.PrometheusSubqueryPoints))
+		mappingStep := time.Duration(setup.mapping.StepSeconds) * time.Second
+		step := l.guardStep
+		if step > 0 {
+			if mappingStep <= 0 {
+				mappingStep = time.Minute
+			}
+			step = max(mappingStep, step)
+		} else {
+			step = subqueryStep(mappingStep, window, l.s.targetPercent(l.ctx, timing.PrometheusSubqueryPoints))
+		}
 		// {{range}} is the step of this query, so each point looks back over the stretch up to the one before it and no stretch is counted twice
 		expr, err := collectorRender(setup.mapping, target(l.run), step)
 		if err != nil {
