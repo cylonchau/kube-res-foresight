@@ -1109,10 +1109,12 @@ func (s *Service) OverprovisionDetail(ctx context.Context, moduleID uint, window
 			latest, replicas, repFrom = replicas, stable, "estimated"
 		}
 	}
+	var storedAt int64
 	if replicas == 0 {
 		// Prometheus did not answer the replicas: the newest sample the platform stored of the same metric (a measured figure of the cluster, with an age limit) stands in
 		// for it; a recommendation or a forecast never does
-		replicas, repFrom = s.costReplicas(ctx, m, l.run, nil, now), "stored"
+		replicas, storedAt = s.storedReplicaSample(ctx, m, l.run, now)
+		repFrom = "stored"
 	}
 	if replicas == 0 {
 		repFrom = ""
@@ -1128,6 +1130,9 @@ func (s *Service) OverprovisionDetail(ctx context.Context, moduleID uint, window
 	}
 	facts := l.replicaFacts(replicas, to.Add(-time.Duration(recMinutes)*time.Minute).Unix())
 	mo.ReplicasFrom, mo.ReplicasAt, mo.ReplicasMin, mo.ReplicasMax = repFrom, facts.At, facts.Min, facts.Max
+	if repFrom == "stored" {
+		mo.ReplicasAt = storedAt
+	}
 	if w.OK {
 		mo.ReplicasAt, mo.ReplicasReady = w.At.Unix(), w.Ready
 		mo.ReplicasAbnormal, mo.ReplicasPods, mo.ReplicasUpdating = w.Abnormal, w.Pods, w.Rolling

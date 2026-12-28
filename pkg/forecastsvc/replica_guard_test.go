@@ -253,6 +253,9 @@ func TestRecentUsageIndependentOfGuardAndReports(t *testing.T) {
 	require.NoError(t, err)
 	require.Len(t, out.Windows, 6)
 	require.Len(t, f.querier.queries, 3)
+	require.NotNil(t, out.Replicas)
+	require.Equal(t, 2, *out.Replicas)
+	require.Equal(t, at.Unix(), out.ReplicasAt)
 	for i, want := range []float64{6, 4, 3.5} {
 		cpu, mem := out.Windows[i*2], out.Windows[i*2+1]
 		require.NotNil(t, cpu.Total)
@@ -261,5 +264,34 @@ func TestRecentUsageIndependentOfGuardAndReports(t *testing.T) {
 		assert.InDelta(t, []float64{3, 1.5, 1.125}[i], *cpu.Pod, 1e-8)
 		require.NotNil(t, mem.Total)
 		assert.Zero(t, *mem.Total)
+	}
+}
+
+func TestRecentLimitsTrackPerSampleReplicas(t *testing.T) {
+	f := opFixture(t)
+	f.withRequests(t, 1.5)
+	f.querier.queries = nil
+	at := f.clock.UTC().Truncate(time.Minute)
+	f.querier.value = func(query string, ts time.Time) float64 {
+		if contains(query, "kube_deployment") {
+			if ts.After(at.Add(-5 * time.Minute)) {
+				return 2
+			}
+			return 4
+		}
+		if contains(query, "k8s_cpu_limits_series") {
+			return 12
+		}
+		return 8
+	}
+	out, err := f.svc.RecentUsage(context.Background(), f.module.ID)
+	require.NoError(t, err)
+	require.Len(t, f.querier.queries, 5)
+	for i, want := range []float64{6, 4, 3.5} {
+		w := out.Windows[2*i]
+		require.NotNil(t, w.LimitTotal)
+		require.NotNil(t, w.LimitPod)
+		require.Equal(t, float64(12), *w.LimitTotal)
+		require.InDelta(t, want, *w.LimitPod, 1e-7)
 	}
 }

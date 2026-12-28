@@ -297,7 +297,8 @@ func (l *opLoader) readLive() {
 			level = "workload"
 		}
 		series := l.build(points, level, int(step/time.Second))
-		if (src.IsDisplay() || model.IsDisplayKind(src.Kind)) && l.live.queries[i].Per == model.PerTotal {
+		// Short-window means keep each timestamp's replica count, without the long-period spec estimate.
+		if l.guardStep == 0 && (src.IsDisplay() || model.IsDisplayKind(src.Kind)) && l.live.queries[i].Per == model.PerTotal {
 			// the Requests and the Limits of a Pod are the same on every Pod of the workload: the total is divided by the Pods it was summed over
 			series = l.buildConfig(points, int(step/time.Second), l.live.queries[i].Unit)
 		}

@@ -328,19 +328,26 @@ func (s *Service) costReplicas(ctx context.Context, m *model.ForecastModule, run
 	if w := s.workloadReplicas(ctx, m, now); w.OK {
 		return w.Desired
 	}
-	if src := run.FirstOfKind("replicas"); src != nil {
-		if series, err := s.Samples.Series(ctx, m.ID, src.Key); err == nil {
-			if rows, err := s.Samples.Range(ctx, series.ID, now.Add(-costReplicaMaxAge), now); err == nil && len(rows) > 0 {
-				if v := rows[len(rows)-1].Value; v >= 1 && !math.IsNaN(v) {
-					return int(math.Round(v))
-				}
-			}
-		}
+	if n, _ := s.storedReplicaSample(ctx, m, run, now); n > 0 {
+		return n
 	}
 	if rec != nil && rec.ReplicasSet && rec.Replicas > 0 {
 		return rec.Replicas
 	}
 	return 0
+}
+
+func (s *Service) storedReplicaSample(ctx context.Context, m *model.ForecastModule, run *model.AlgorithmRun, now time.Time) (int, int64) {
+	if src := run.FirstOfKind("replicas"); src != nil {
+		if series, err := s.Samples.Series(ctx, m.ID, src.Key); err == nil {
+			if rows, err := s.Samples.Range(ctx, series.ID, now.Add(-costReplicaMaxAge), now); err == nil && len(rows) > 0 {
+				if v := rows[len(rows)-1].Value; v >= 1 && !math.IsNaN(v) {
+					return int(math.Round(v)), rows[len(rows)-1].TS
+				}
+			}
+		}
+	}
+	return 0, 0
 }
 
 // podUsage reads the use of one Pod over the window: a workload-total series is divided by the ready replicas of the same moment, a
