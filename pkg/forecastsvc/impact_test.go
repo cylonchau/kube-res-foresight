@@ -64,6 +64,35 @@ func TestResourceImpactSummarisesHostsPodsAndEstimatedNodes(t *testing.T) {
 	assert.InDelta(t, 1.0, got.Totals.EstimatedNodesReduced, 1e-6)
 
 	require.Len(t, got.Modules, 1)
+	assert.Equal(t, 0.25, got.Modules[0].NodeSharePerPod)
+	summary, err := f.svc.ClusterImpact(ctx, 7, "")
+	require.NoError(t, err)
+	assert.Empty(t, summary.Modules)
+	assert.Equal(t, 1, summary.Totals.ScaleUpCount)
+	assert.Equal(t, 1, summary.Totals.ScaleDownCount)
+	assert.Equal(t, 4, summary.Nodes.Total)
 	assert.Equal(t, 4, got.Modules[0].NetPodsReduced)
 	assert.InDelta(t, 1.0, got.Modules[0].EstimatedNodesReduced, 1e-6)
+}
+
+func TestImpactUsesEachClustersNewestNodeCapacity(t *testing.T) {
+	f := newFixture(t)
+	require.NoError(t, f.db.AutoMigrate(&model.ClusterNodeSnapshot{}, &model.WorkloadConfig{}))
+	ctx := context.Background()
+	now := f.svc.now()
+	f.setModule(t, func(m *model.ForecastModule) { m.Cluster = "west"; m.PodCPURequestMilli = 1000 })
+	require.NoError(t, f.svc.Inventory.AddNodes(ctx, []model.ClusterNodeSnapshot{
+		{Cluster: "west", Node: "one", ObservedAt: now.Add(-time.Hour), AllocCPUMilli: 2000},
+		{Cluster: "west", Node: "one", ObservedAt: now.Add(-time.Minute), AllocCPUMilli: 4000},
+		{Cluster: "east", Node: "two", ObservedAt: now, AllocCPUMilli: 16000},
+	}))
+	data, err := f.svc.ResourceImpact(ctx, 1, "")
+	require.NoError(t, err)
+	assert.Equal(t, 2, data.Nodes.Total)
+	require.Len(t, data.Modules, 1)
+	assert.Equal(t, 0.25, data.Modules[0].NodeSharePerPod)
+	east, err := f.svc.ClusterImpact(ctx, 1, "east")
+	require.NoError(t, err)
+	assert.Equal(t, 1, east.Nodes.Total)
+	assert.Zero(t, east.Totals.Modules)
 }

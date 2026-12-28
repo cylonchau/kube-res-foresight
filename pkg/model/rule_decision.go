@@ -30,6 +30,8 @@ type RuleDecision struct {
 	Binding             string `gorm:"type:varchar(8);not null;default:''" json:"binding"`
 	ThisRound           int    `gorm:"not null;default:0" json:"this_round"`
 	ReplicasFormula     string `gorm:"type:varchar(600);not null;default:''" json:"replicas_formula"`
+	// ResourceSteps stores the actual per-Pod inputs and needs at the selected percentiles.
+	ResourceSteps string `gorm:"type:text" json:"resource_steps,omitempty"`
 	// ReplicasPlan is the calculation of the replicas as it was made, as JSON (see forecastsvc.ReplicaCalc): the percentile it rests on, each resource's use, Requests and share, the
 	// count each asks for before it is rounded, and the bounds, the step, the cooldown and the tolerance that held it. The explanation of a decision writes it out.
 	ReplicasPlan string `gorm:"type:text" json:"replicas_plan"`

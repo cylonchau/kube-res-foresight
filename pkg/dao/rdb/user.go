@@ -4,6 +4,7 @@ import (
 	"context"
 	"github.com/cylonchau/kube-res-foresight/pkg/model"
 	"gorm.io/gorm"
+	"strings"
 )
 
 type UserDAO struct {
@@ -17,10 +18,7 @@ func NewUserDAO(db *gorm.DB) *UserDAO {
 // GetByUsername queries user by username preloading roles and permissions
 func (dao *UserDAO) GetByUsername(ctx context.Context, username string) (*model.User, error) {
 	var user model.User
-	err := dao.db.WithContext(ctx).
-		Preload("Roles.Permissions").
-		Where("username = ?", username).
-		First(&user).Error
+	err := model.FindLoginUser(dao.db.WithContext(ctx).Preload("Roles.Permissions"), username, &user)
 	if err != nil {
 		return nil, err
 	}
@@ -29,6 +27,14 @@ func (dao *UserDAO) GetByUsername(ctx context.Context, username string) (*model.
 
 // Create creates a new user
 func (dao *UserDAO) Create(ctx context.Context, user *model.User) error {
+	user.Username = strings.ToLower(strings.TrimSpace(user.Username))
+	var existing model.User
+	if err := model.FindLoginUser(dao.db.WithContext(ctx), user.Username, &existing); err != gorm.ErrRecordNotFound {
+		if err != nil {
+			return err
+		}
+		return gorm.ErrDuplicatedKey
+	}
 	return dao.db.WithContext(ctx).Create(user).Error
 }
 

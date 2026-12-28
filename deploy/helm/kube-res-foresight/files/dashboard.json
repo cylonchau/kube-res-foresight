@@ -1973,8 +1973,8 @@
             "type": "prometheus",
             "uid": "${datasource}"
           },
-          "expr": "sum by (module, action, result) (kube_res_foresight_scaling_actions_24h{module=~\"$module\"})",
-          "legendFormat": "{{module}} · {{action}} · {{result}}",
+          "expr": "sum by (cluster, module, action, result) (kube_res_foresight_scaling_actions_24h{module=~\"$module\"})",
+          "legendFormat": "{{cluster}} / {{module}} · {{action}} · {{result}}",
           "refId": "A",
           "format": "time_series",
           "instant": true,
@@ -2050,7 +2050,7 @@
             "type": "prometheus",
             "uid": "${datasource}"
           },
-          "expr": "sum by (module, state) (kube_res_foresight_scaling_degrade_state{module=~\"$module\"}) == 1",
+          "expr": "sum by (cluster, module, state) (kube_res_foresight_scaling_degrade_state{module=~\"$module\"}) == 1",
           "legendFormat": "",
           "refId": "A",
           "format": "table",
@@ -2062,7 +2062,7 @@
             "type": "prometheus",
             "uid": "${datasource}"
           },
-          "expr": "sum by (module) (kube_res_foresight_scaling_last_report_age_seconds{module=~\"$module\"})",
+          "expr": "sum by (cluster, module) (kube_res_foresight_scaling_last_report_age_seconds{module=~\"$module\"})",
           "legendFormat": "",
           "refId": "B",
           "format": "table",

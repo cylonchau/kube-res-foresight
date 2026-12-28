@@ -144,7 +144,7 @@ func (h *AuthRouter) Login(c *gin.Context) {
 		query.InternalError(c, query.ErrTokenFailed)
 		return
 	}
-	h.recordLoginAudit(c, req.Username, true, loginMethod, loginReasonOK)
+	h.recordLoginAudit(c, user.Username, true, loginMethod, loginReasonOK)
 	query.SuccessResponse(c, nil, tokens)
 }
 

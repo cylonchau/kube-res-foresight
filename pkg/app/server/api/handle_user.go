@@ -117,6 +117,14 @@ func (h *UserRouter) List(c *gin.Context) {
 	}
 
 	items := userDTOs(users)
+	var active map[uint][]model.RefreshTokenSession
+	if h.RefreshDAO != nil {
+		ids := make([]uint, 0, len(users))
+		for _, u := range users {
+			ids = append(ids, u.ID)
+		}
+		active, _ = h.RefreshDAO.ListActiveByUsers(c.Request.Context(), ids)
+	}
 	now := time.Now()
 	for i, u := range users {
 		if h.LoginAuditDAO != nil {
@@ -125,13 +133,10 @@ func (h *UserRouter) List(c *gin.Context) {
 				items[i].LastLoginIP = last.ClientIP
 			}
 		}
-		if h.RefreshDAO == nil {
+		if active == nil {
 			continue
 		}
-		sessions, err := h.RefreshDAO.ListActiveByUser(c.Request.Context(), u.ID)
-		if err != nil {
-			continue
-		}
+		sessions := active[u.ID]
 		items[i].ActiveSessions = make([]apis.UserActiveSessionItem, 0, len(sessions))
 		for _, s := range sessions {
 			items[i].ActiveSessions = append(items[i].ActiveSessions, apis.UserActiveSessionItem{

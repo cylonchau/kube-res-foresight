@@ -155,7 +155,7 @@ func (s *Service) Login(ctx context.Context, username, password string) (*model.
 	}
 	var existing model.User
 	found := true
-	if err := s.DB.WithContext(ctx).Where("username = ?", username).First(&existing).Error; err != nil {
+	if err := model.FindLoginUser(s.DB.WithContext(ctx), username, &existing); err != nil {
 		if !errors.Is(err, gorm.ErrRecordNotFound) {
 			return nil, err
 		}
@@ -168,6 +168,11 @@ func (s *Service) Login(ctx context.Context, username, password string) (*model.
 		return nil, ErrAccountDisabled
 	}
 
+	if found {
+		username = existing.Username
+	} else {
+		username = strings.ToLower(username)
+	}
 	id, err := s.Dir.Authenticate(ctx, rt, username, password)
 	if err != nil {
 		return nil, err

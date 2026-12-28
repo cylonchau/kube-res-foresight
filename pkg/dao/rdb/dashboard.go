@@ -56,3 +56,37 @@ func (dao *PredictionDAO) CountFailedTrainings(ctx context.Context, since time.T
 	err := dao.db.WithContext(ctx).Model(&model.TrainingRun{}).Where("status = ? AND created_at >= ?", "failed", since).Count(&n).Error
 	return n, err
 }
+
+// WalkScaling streams only the columns used for the dashboard and scrape. No per-module query or list page limit.
+func (dao *PredictionDAO) WalkScaling(ctx context.Context, from, to time.Time, applied bool, visit func(*model.ScalingExecution)) error {
+	q := dao.db.WithContext(ctx).Model(&model.ScalingExecution{}).
+		Select("id", "module_id", "current", "desired", "created_at", "action", "result", "degrade_state").
+		Where("created_at >= ? AND created_at <= ? AND source <> ?", from, to, model.ScalingSourceHPA)
+	if applied {
+		q = q.Where("result = ?", model.ExecApplied)
+	}
+	rows, err := q.Order("created_at ASC, id ASC").Rows()
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var e model.ScalingExecution
+		if err := rows.Scan(&e.ID, &e.ModuleID, &e.Current, &e.Desired, &e.CreatedAt, &e.Action, &e.Result, &e.DegradeState); err != nil {
+			return err
+		}
+		visit(&e)
+	}
+	return rows.Err()
+}
+
+// ImpactModules omits the training, prediction and policy fields from dashboard reads.
+func (dao *ModuleDAO) ImpactModules(ctx context.Context, summary bool) ([]*model.ForecastModule, error) {
+	columns := []string{"id"}
+	if !summary {
+		columns = append(columns, "cluster", "name", "namespace", "workload_kind", "workload", "pod_cpu_request_milli", "pod_memory_request_bytes")
+	}
+	var rows []*model.ForecastModule
+	err := dao.db.WithContext(ctx).Select(columns).Find(&rows).Error
+	return rows, err
+}

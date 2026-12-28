@@ -13,6 +13,7 @@ import (
 	"github.com/cylonchau/kube-res-foresight/pkg/dao/rdb"
 	"github.com/cylonchau/kube-res-foresight/pkg/decision"
 	"github.com/cylonchau/kube-res-foresight/pkg/model"
+	"github.com/cylonchau/kube-res-foresight/pkg/overprovision"
 )
 
 // ruleFixture is opFixture with the table of the calculations and a module the formula can read: 4 Pods, each asking 4 cores and 16 GiB.
@@ -186,6 +187,14 @@ func TestTheBasisOfTheModuleDecidesWhichPercentileTheCalculationRestsOn(t *testi
 		require.NoError(t, err)
 		assert.Equal(t, basis, row.Caliber)
 		assert.Contains(t, row.Formula, basis+": use")
+		var steps map[string][]overprovision.Candidate
+		require.NoError(t, json.Unmarshal([]byte(row.ResourceSteps), &steps))
+		for _, key := range []string{"cpu", "memory"} {
+			require.Len(t, steps[key], 1)
+			part := steps[key][0]
+			assert.Equal(t, basis, part.Name)
+			assert.InDelta(t, part.Use/part.Target, part.Needed, 1e-5)
+		}
 		byBasis[basis] = row
 		// the replicas rest on that percentile alone, and the calculation kept for the explanation says so
 		if row.ReplicasSet {

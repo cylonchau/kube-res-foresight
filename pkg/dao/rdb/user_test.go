@@ -27,6 +27,10 @@ func TestUserDAO(t *testing.T) {
 	}
 	require.NoError(t, dao.Create(ctx, user))
 	assert.NotZero(t, user.ID)
+	same, err := dao.GetByUsername(ctx, "TeStUser")
+	require.NoError(t, err)
+	assert.Equal(t, user.ID, same.ID)
+	require.ErrorIs(t, dao.Create(ctx, &model.User{Username: "TESTUSER"}), gorm.ErrDuplicatedKey)
 
 	// 2. GetByID
 	fetched, err := dao.GetByID(ctx, user.ID)
@@ -79,4 +83,14 @@ func TestDeletingAUserRemovesItFromTheDatabase(t *testing.T) {
 	require.NoError(t, PurgeUsers(db, func(q *gorm.DB) *gorm.DB { return q.Where("deleted_at IS NOT NULL") }))
 	require.NoError(t, db.Unscoped().Model(&model.User{}).Where("username = ?", "eve").Count(&rows).Error)
 	assert.Zero(t, rows)
+}
+
+func TestLegacyCaseCollisionDoesNotChooseAnAccount(t *testing.T) {
+	db, err := gorm.Open(sqlite.Open(":memory:"), &gorm.Config{})
+	require.NoError(t, err)
+	require.NoError(t, db.AutoMigrate(&model.User{}, &model.Role{}, &model.UserContact{}))
+	require.NoError(t, db.Create(&model.User{Username: "Alice", PasswordHash: "x"}).Error)
+	require.NoError(t, db.Create(&model.User{Username: "alice", PasswordHash: "y"}).Error)
+	_, err = NewUserDAO(db).GetByUsername(context.Background(), "ALICE")
+	require.ErrorContains(t, err, "ambiguous username")
 }

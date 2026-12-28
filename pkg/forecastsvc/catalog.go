@@ -389,7 +389,7 @@ func LookupMetric(name string) (MetricDef, bool) {
 // exportLabels are the label names of an exported metric: the module, the catalog labels
 // without the optional quantile, then the fixed ones in a stable order.
 func (e *Export) labelNames(d MetricDef) []string {
-	names := []string{"module"}
+	names := []string{"cluster", "module"}
 	for _, l := range d.Labels {
 		if l != "quantile" {
 			names = append(names, l)

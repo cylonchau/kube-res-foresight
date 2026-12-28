@@ -51,6 +51,7 @@ func ruleRowOf(m *model.ForecastModule, d *DetailOverprovision, at time.Time) *m
 	}
 	row.Period, row.Partial, row.Caliber = rec.Label, d.Partial, m.RecCaliber
 	var formulas []string
+	steps := map[string][]overprovision.Candidate{}
 	certain, read, used := true, false, false
 	// provisional: a resource whose figure rests on less of the window than the platform asks for, only because the module asked for less (see overprovision.Result.Provisional)
 	provisional, share, accepted := false, 0.0, 0.0
@@ -63,6 +64,11 @@ func ruleRowOf(m *model.ForecastModule, d *DetailOverprovision, at time.Time) *m
 		// A calculation can be acted on when the use gave a figure at the basis of the module. A resource whose Requests are not known has no verdict (over or under), and its
 		// figure is worked out of the use all the same; a window shorter than the platform's is the module's own choice.
 		suggested, suggestedLimit, formula := atCaliber(r, m.RecCaliber)
+		for _, candidate := range r.Candidates {
+			if m.RecCaliber == "" || candidate.Name == m.RecCaliber {
+				steps[r.Resource] = append(steps[r.Resource], candidate)
+			}
+		}
 		if suggested > 0 && r.Provisional {
 			// too little of the window to lower anything on: the figure may be raised, never lowered below what runs now
 			provisional, share, accepted = true, r.Coverage, r.CoverageNeeded
@@ -165,6 +171,11 @@ func ruleRowOf(m *model.ForecastModule, d *DetailOverprovision, at time.Time) *m
 	}
 	row.Certain = certain
 	row.Reasons = clip(overprovision.JoinReasons(reasons), 400)
+	if len(steps) > 0 {
+		if data, err := json.Marshal(steps); err == nil {
+			row.ResourceSteps = string(data)
+		}
+	}
 	row.Formula = clip(strings.Join(formulas, "\n"), 1200)
 	return row
 }
@@ -389,7 +400,7 @@ func (s *Service) RefreshRule(ctx context.Context, moduleID uint) error {
 
 // sameRule says a calculation came out as the one before it: nothing a decision is made of changed.
 func sameRule(a, b *model.RuleDecision) bool {
-	return a.ReplicasSet == b.ReplicasSet && a.CurrentReplicas == b.CurrentReplicas && a.RecommendedReplicas == b.RecommendedReplicas &&
+	return a.CPULimitMilli == b.CPULimitMilli && a.MemoryLimitBytes == b.MemoryLimitBytes && a.ReplicasSet == b.ReplicasSet && a.CurrentReplicas == b.CurrentReplicas && a.RecommendedReplicas == b.RecommendedReplicas &&
 		a.CPUSet == b.CPUSet && a.CPURecommendedMilli == b.CPURecommendedMilli && a.CPUCurrentMilli == b.CPUCurrentMilli &&
 		a.MemorySet == b.MemorySet && a.MemoryRecommendedBytes == b.MemoryRecommendedBytes && a.MemoryCurrentBytes == b.MemoryCurrentBytes &&
 		a.Certain == b.Certain && a.NoData == b.NoData && a.Mode == b.Mode && a.Caliber == b.Caliber && a.Period == b.Period
@@ -422,6 +433,7 @@ func (s *Service) RuleDecide(ctx context.Context, moduleID uint) (*model.RuleDec
 	}
 	if last != nil && sameRule(last, row) {
 		// the use may have moved without moving a figure the decision is made of: the percentiles kept are the ones of now
+		last.ResourceSteps, last.ReplicasPlan, last.Formula, last.ReplicasFormula = row.ResourceSteps, row.ReplicasPlan, row.Formula, row.ReplicasFormula
 		last.CheckedAt, last.Caution = row.CheckedAt, row.Caution
 		last.CPUP90, last.CPUP95, last.CPUP99, last.MemoryP90, last.MemoryP95, last.MemoryP99 = row.CPUP90, row.CPUP95, row.CPUP99, row.MemoryP90, row.MemoryP95, row.MemoryP99
 		last.GPUP90, last.GPUP95, last.GPUP99 = row.GPUP90, row.GPUP95, row.GPUP99

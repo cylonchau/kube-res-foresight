@@ -15,22 +15,22 @@ import (
 // Label cardinality is bounded by the number of modules, the three forecast metrics and the registered
 // algorithms; nothing is labelled by pod, time or request.
 var (
-	descModuleEnabled   = prometheus.NewDesc("kube_res_foresight_module_enabled", "1 when the module is enabled.", []string{"module", "mode"}, nil)
-	descModuleBypass    = prometheus.NewDesc("kube_res_foresight_module_bypass", "1 when the module keeps every original value.", []string{"module"}, nil)
-	descRecSource       = prometheus.NewDesc("kube_res_foresight_recommendation_source", "1 for the source that decided each resource of the latest recommendation.", []string{"module", "resource", "source"}, nil)
-	descRecAge          = prometheus.NewDesc("kube_res_foresight_recommendation_age_seconds", "Age of the latest recommendation.", []string{"module"}, nil)
-	descRecValid        = prometheus.NewDesc("kube_res_foresight_recommendation_valid", "1 while the latest recommendation has not expired.", []string{"module"}, nil)
-	descSampleAge       = prometheus.NewDesc("kube_res_foresight_series_latest_sample_age_seconds", "Age of the newest stored sample.", []string{"module", "metric"}, nil)
-	descPredictionAge   = prometheus.NewDesc("kube_res_foresight_prediction_age_seconds", "Age of the newest prediction run.", []string{"module", "metric", "algorithm"}, nil)
+	descModuleEnabled   = prometheus.NewDesc("kube_res_foresight_module_enabled", "1 when the module is enabled.", []string{"cluster", "module", "mode"}, nil)
+	descModuleBypass    = prometheus.NewDesc("kube_res_foresight_module_bypass", "1 when the module keeps every original value.", []string{"cluster", "module"}, nil)
+	descRecSource       = prometheus.NewDesc("kube_res_foresight_recommendation_source", "1 for the source that decided each resource of the latest recommendation.", []string{"cluster", "module", "resource", "source"}, nil)
+	descRecAge          = prometheus.NewDesc("kube_res_foresight_recommendation_age_seconds", "Age of the latest recommendation.", []string{"cluster", "module"}, nil)
+	descRecValid        = prometheus.NewDesc("kube_res_foresight_recommendation_valid", "1 while the latest recommendation has not expired.", []string{"cluster", "module"}, nil)
+	descSampleAge       = prometheus.NewDesc("kube_res_foresight_series_latest_sample_age_seconds", "Age of the newest stored sample.", []string{"cluster", "module", "metric"}, nil)
+	descPredictionAge   = prometheus.NewDesc("kube_res_foresight_prediction_age_seconds", "Age of the newest prediction run.", []string{"cluster", "module", "metric", "algorithm"}, nil)
 	descDatasourceUp    = prometheus.NewDesc("kube_res_foresight_datasource_up", "1 when the last probe of the datasource succeeded.", []string{"datasource"}, nil)
 	descDatasourceDelay = prometheus.NewDesc("kube_res_foresight_datasource_latency_seconds", "Latency of the last probe of the datasource.", []string{"datasource"}, nil)
-	descAlgoScore       = prometheus.NewDesc("kube_res_foresight_algorithm_score", "Latest composite score (0-100) of an algorithm instance.", []string{"module", "algorithm"}, nil)
-	descAlgoSelected    = prometheus.NewDesc("kube_res_foresight_algorithm_selected", "1 for the algorithm instance in use.", []string{"module", "algorithm"}, nil)
-	descEffectiveMax    = prometheus.NewDesc("kube_res_foresight_effective_max_replicas", "Replica ceiling in force (the fixed maximum, or the dynamically expanded one).", []string{"module"}, nil)
-	descConsecutiveFail = prometheus.NewDesc("kube_res_foresight_consecutive_failures", "Pipeline cycles in a row that failed.", []string{"module"}, nil)
-	descScalingActions  = prometheus.NewDesc("kube_res_foresight_scaling_actions_24h", "Scaling actions the operator reported in the last 24 hours, by action (ScaleUp, ScaleDown, None) and result.", []string{"module", "action", "result"}, nil)
-	descScalingLastAge  = prometheus.NewDesc("kube_res_foresight_scaling_last_report_age_seconds", "Age of the newest scaling report of the module.", []string{"module"}, nil)
-	descScalingState    = prometheus.NewDesc("kube_res_foresight_scaling_degrade_state", "1 for the state the module was in at its newest scaling report (normal, cached, holding, degraded, recovering).", []string{"module", "state"}, nil)
+	descAlgoScore       = prometheus.NewDesc("kube_res_foresight_algorithm_score", "Latest composite score (0-100) of an algorithm instance.", []string{"cluster", "module", "algorithm"}, nil)
+	descAlgoSelected    = prometheus.NewDesc("kube_res_foresight_algorithm_selected", "1 for the algorithm instance in use.", []string{"cluster", "module", "algorithm"}, nil)
+	descEffectiveMax    = prometheus.NewDesc("kube_res_foresight_effective_max_replicas", "Replica ceiling in force (the fixed maximum, or the dynamically expanded one).", []string{"cluster", "module"}, nil)
+	descConsecutiveFail = prometheus.NewDesc("kube_res_foresight_consecutive_failures", "Pipeline cycles in a row that failed.", []string{"cluster", "module"}, nil)
+	descScalingActions  = prometheus.NewDesc("kube_res_foresight_scaling_actions_24h", "Scaling actions the operator reported in the last 24 hours, by action (ScaleUp, ScaleDown, None) and result.", []string{"cluster", "module", "action", "result"}, nil)
+	descScalingLastAge  = prometheus.NewDesc("kube_res_foresight_scaling_last_report_age_seconds", "Age of the newest scaling report of the module.", []string{"cluster", "module"}, nil)
+	descScalingState    = prometheus.NewDesc("kube_res_foresight_scaling_degrade_state", "1 for the state the module was in at its newest scaling report (normal, cached, holding, degraded, recovering).", []string{"cluster", "module", "state"}, nil)
 	descJobs            = prometheus.NewDesc("kube_res_foresight_jobs", "Jobs of the task center created in the last 24 hours, by type and status.", []string{"type", "status"}, nil)
 	descCollectorError  = prometheus.NewDesc("kube_res_foresight_forecast_metrics_error", "1 when the last scrape of forecast state failed.", nil, nil)
 )
@@ -109,9 +109,21 @@ func (c *Collector) build(ctx context.Context) ([]prometheus.Metric, error) {
 			gauge(descDatasourceDelay, float64(ds.LastLatencyMs)/1000, ds.Name)
 		}
 	}
+	actions := map[uint]map[[2]string]int{}
+	latest := map[uint]*model.ScalingExecution{}
+	err = c.svc.Predictions.WalkScaling(ctx, now.Add(-24*time.Hour), now, false, func(e *model.ScalingExecution) {
+		if actions[e.ModuleID] == nil {
+			actions[e.ModuleID] = map[[2]string]int{}
+		}
+		actions[e.ModuleID][[2]string{e.Action, e.Result}]++
+		latest[e.ModuleID] = e
+	})
+	if err != nil {
+		return nil, err
+	}
 	for _, m := range modules {
-		gauge(descModuleEnabled, boolFloat(m.Enabled), m.Name, m.Mode)
-		gauge(descModuleBypass, boolFloat(m.Bypass), m.Name)
+		gauge(descModuleEnabled, boolFloat(m.Enabled), m.Cluster, m.Name, m.Mode)
+		gauge(descModuleBypass, boolFloat(m.Bypass), m.Cluster, m.Name)
 
 		if rec, err := c.svc.Predictions.LatestRecommendation(ctx, m.ID); err != nil {
 			return nil, err
@@ -128,10 +140,10 @@ func (c *Collector) build(ctx context.Context) ([]prometheus.Metric, error) {
 				{"gpu", rec.GPUSet, float64(rec.GPU), rec.GPUSource},
 			}
 			for _, f := range fields {
-				gauge(descRecSource, 1, m.Name, f.resource, f.source)
+				gauge(descRecSource, 1, m.Cluster, m.Name, f.resource, f.source)
 			}
-			gauge(descRecAge, now.Sub(rec.CreatedAt).Seconds(), m.Name)
-			gauge(descRecValid, boolFloat(now.Before(rec.ValidUntil)), m.Name)
+			gauge(descRecAge, now.Sub(rec.CreatedAt).Seconds(), m.Cluster, m.Name)
+			gauge(descRecValid, boolFloat(now.Before(rec.ValidUntil)), m.Cluster, m.Name)
 		}
 
 		scores, err := c.svc.Predictions.LatestScores(ctx, m.ID)
@@ -143,11 +155,11 @@ func (c *Collector) build(ctx context.Context) ([]prometheus.Metric, error) {
 			return nil, err
 		}
 		for name, sc := range scores {
-			gauge(descAlgoScore, sc.Score, m.Name, name)
-			gauge(descAlgoSelected, boolFloat(name == state.Selected), m.Name, name)
+			gauge(descAlgoScore, sc.Score, m.Cluster, m.Name, name)
+			gauge(descAlgoSelected, boolFloat(name == state.Selected), m.Cluster, m.Name, name)
 		}
-		gauge(descEffectiveMax, float64(m.MaxReplicas), m.Name)
-		gauge(descConsecutiveFail, float64(state.ConsecutiveFailures), m.Name)
+		gauge(descEffectiveMax, float64(m.MaxReplicas), m.Cluster, m.Name)
+		gauge(descConsecutiveFail, float64(state.ConsecutiveFailures), m.Cluster, m.Name)
 
 		// what the module reads and forecasts, and what it executes
 		for _, metric := range configuredMetrics(dataOf(m)) {
@@ -155,7 +167,7 @@ func (c *Collector) build(ctx context.Context) ([]prometheus.Metric, error) {
 				if latest, ok, err := c.svc.Samples.Latest(ctx, series.ID); err != nil {
 					return nil, err
 				} else if ok {
-					gauge(descSampleAge, now.Sub(latest).Seconds(), m.Name, metric)
+					gauge(descSampleAge, now.Sub(latest).Seconds(), m.Cluster, m.Name, metric)
 				}
 			}
 			algos, err := c.svc.Predictions.AlgorithmsWithPredictions(ctx, m.ID, metric)
@@ -166,35 +178,36 @@ func (c *Collector) build(ctx context.Context) ([]prometheus.Metric, error) {
 				if rows, err := c.svc.Predictions.LatestRun(ctx, m.ID, metric, algo); err != nil {
 					return nil, err
 				} else if len(rows) > 0 {
-					gauge(descPredictionAge, now.Sub(rows[0].PredictionTime).Seconds(), m.Name, metric, algo)
+					gauge(descPredictionAge, now.Sub(rows[0].PredictionTime).Seconds(), m.Cluster, m.Name, metric, algo)
 				}
 			}
 		}
-		if err := c.exportCatalog(ctx, now, m.ID, m.Name, gauge); err != nil {
+		if err := c.exportCatalog(ctx, now, m.ID, m.Cluster, m.Name, gauge); err != nil {
 			return nil, err
 		}
 
 		// what the operator did in the last day
-		reports, _, err := c.svc.Predictions.ExecutionsBetween(ctx, m.ID, now.Add(-24*time.Hour), now)
-		if err != nil {
-			return nil, err
+		counts := actions[m.ID]
+		if counts == nil {
+			counts = map[[2]string]int{}
 		}
-		counts := map[[2]string]int{}
-		for _, r := range reports {
-			counts[[2]string{r.Action, r.Result}]++
+		for _, action := range []string{"ScaleUp", "ScaleDown"} {
+			key := [2]string{action, model.ExecApplied}
+			if _, ok := counts[key]; !ok {
+				counts[key] = 0
+			}
 		}
 		for key, n := range counts {
-			gauge(descScalingActions, float64(n), m.Name, key[0], key[1])
+			gauge(descScalingActions, float64(n), m.Cluster, m.Name, key[0], key[1])
 		}
-		if len(reports) > 0 {
-			last := reports[len(reports)-1]
-			gauge(descScalingLastAge, now.Sub(last.CreatedAt).Seconds(), m.Name)
+		if last := latest[m.ID]; last != nil {
+			gauge(descScalingLastAge, now.Sub(last.CreatedAt).Seconds(), m.Cluster, m.Name)
 			for _, state := range []string{"normal", "cached", "holding", "degraded", "recovering"} {
 				current := last.DegradeState
 				if current == "" {
 					current = "normal"
 				}
-				gauge(descScalingState, boolFloat(current == state), m.Name, state)
+				gauge(descScalingState, boolFloat(current == state), m.Cluster, m.Name, state)
 			}
 		}
 	}
@@ -247,7 +260,7 @@ func (s *Service) Ready(ctx context.Context) error {
 
 // exportCatalog exports the newest value of every series of the catalog metrics of one module, under the names the
 // catalog declares.
-func (c *Collector) exportCatalog(ctx context.Context, now time.Time, ownerID uint, ownerName string, gauge func(*prometheus.Desc, float64, ...string)) error {
+func (c *Collector) exportCatalog(ctx context.Context, now time.Time, ownerID uint, cluster, ownerName string, gauge func(*prometheus.Desc, float64, ...string)) error {
 	for _, def := range Catalog() {
 		if def.Export == nil {
 			continue
@@ -261,7 +274,7 @@ func (c *Collector) exportCatalog(ctx context.Context, now time.Time, ownerID ui
 			if p.labels["quantile"] != "" {
 				continue // quantile forecasts would collide with the point forecast of the same algorithm
 			}
-			values := []string{ownerName}
+			values := []string{cluster, ownerName}
 			for _, l := range def.Labels {
 				if l != "quantile" {
 					values = append(values, p.labels[l])

@@ -126,7 +126,7 @@ func TestCatalogMetricsAndQueryAgree(t *testing.T) {
 			latest, err := f.svc.latest(ctx, def, o.id, f.svc.now())
 			require.NoError(t, err, def.Name)
 			for _, p := range latest {
-				labels := map[string]string{"module": o.name}
+				labels := map[string]string{"cluster": f.module.Cluster, "module": o.name}
 				for _, l := range def.Labels {
 					if l != "quantile" {
 						labels[l] = p.labels[l]
@@ -183,7 +183,7 @@ func TestCatalogMetricsAndQueryAgree(t *testing.T) {
 	for _, mf := range families {
 		for _, m := range mf.GetMetric() {
 			for _, l := range m.GetLabel() {
-				assert.Contains(t, []string{"module", "instance", "mode", "resource", "source", "metric", "algorithm", "state", "datasource", "action", "result", "type", "status"}, l.GetName(), "no unbounded label on %s", mf.GetName())
+				assert.Contains(t, []string{"cluster", "module", "instance", "mode", "resource", "source", "metric", "algorithm", "state", "datasource", "action", "result", "type", "status"}, l.GetName(), "no unbounded label on %s", mf.GetName())
 			}
 		}
 	}

@@ -114,7 +114,7 @@ var menuAPIs = map[string][]string{
 	"node-pool_pools":     apiList2(both("/api/v1/node-pools", writeMethods...), get("/api/v1/clusters")),
 	// a directory holds no API of its own: these two were pages once and held theirs
 	"node-pool": {},
-	"resource-analysis_cluster-dashboard": apiList2(get("/api/v1/overprovision/cluster", "/api/v1/overprovision/clusters", "/api/v1/grafana/settings", "/api/v1/grafana/dashboard"),
+	"resource-analysis_cluster-dashboard": apiList2(get("/api/v1/clusters", "/api/v1/overprovision/impact", "/api/v1/overprovision/cluster", "/api/v1/overprovision/clusters", "/api/v1/grafana/settings", "/api/v1/grafana/dashboard"),
 		both("/api/v1/inventory", readMethods...)),
 	"forecast-results_algorithm-runs":  apiList2(moduleReads(), both("/api/v1/training-runs", readMethods...), both("/api/v1/algorithms", readMethods...)),
 	"recommendation-mode":              {},

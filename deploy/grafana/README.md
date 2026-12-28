@@ -37,10 +37,19 @@ On top of the series that already existed (`kube_res_foresight_usage_value`, `_p
 
 | Series | Labels | Meaning |
 |---|---|---|
-| `kube_res_foresight_scaling_actions_24h` | module, action, result | Scaling reports of the last 24 h, counted by action (ScaleUp, ScaleDown, None) and result. |
-| `kube_res_foresight_scaling_last_report_age_seconds` | module | Age of the newest report. |
-| `kube_res_foresight_scaling_degrade_state` | module, state | 1 for the state of the module at its newest report. |
+| `kube_res_foresight_scaling_actions_24h` | cluster, module, action, result | Scaling reports of the last 24 h, counted by action (ScaleUp, ScaleDown, None) and result. |
+| `kube_res_foresight_scaling_last_report_age_seconds` | cluster, module | Age of the newest report. |
+| `kube_res_foresight_scaling_degrade_state` | cluster, module, state | 1 for the state of the module at its newest report. |
 | `kube_res_foresight_jobs` | type, status | Jobs of the task center created in the last 24 h. |
+
+Module series include the cluster name. An empty cluster label identifies legacy default-cluster modules.
+For successful Operator writes, query the rolling gauge directly. Both directions are exported even when zero.
+
+```promql
+kube_res_foresight_scaling_actions_24h{action=~"ScaleUp|ScaleDown",result="applied"}
+```
+
+Each event counts once regardless of the replica delta. A successful write does not confirm Pod readiness.
 
 ## What was checked, and what was not
 

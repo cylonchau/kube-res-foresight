@@ -204,3 +204,17 @@ func (dao *InventoryDAO) NodeLabels(ctx context.Context, clusters []string) ([]m
 	err := dao.db.WithContext(ctx).Where("cluster IN ?", clusters).Find(&rows).Error
 	return rows, err
 }
+
+// LatestNodeCapacities reads each cluster at its own latest observation. Reports are asynchronous.
+func (dao *InventoryDAO) LatestNodeCapacities(ctx context.Context, clusters []string) ([]model.ClusterNodeSnapshot, error) {
+	db := dao.db.WithContext(ctx)
+	latest := db.Model(&model.ClusterNodeSnapshot{}).Select("cluster, MAX(observed_at) AS at_time").Group("cluster")
+	if clusters != nil {
+		latest = latest.Where("cluster IN ?", clusters)
+	}
+	var rows []model.ClusterNodeSnapshot
+	err := db.Table("cluster_node_snapshot AS n").
+		Select("n.cluster, n.observed_at, n.ready, n.alloc_cpu_milli, n.alloc_memory_bytes, n.req_cpu_milli, n.req_memory_bytes").
+		Joins("JOIN (?) AS latest ON n.cluster = latest.cluster AND n.observed_at = latest.at_time", latest).Find(&rows).Error
+	return rows, err
+}

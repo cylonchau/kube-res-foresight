@@ -89,3 +89,34 @@ func TestTheSustainedSeriesNeedsAWindowTheStepCanFill(t *testing.T) {
 	// the mean of the three newest points (a 15 minute window at a 5 minute step reaches back to the point 15 minutes before, not including it)
 	assert.InDelta(t, 1.0, held[5].V, 1e-9)
 }
+
+func TestFiveMinuteMemoryBurstAtEndOfWindow(t *testing.T) {
+	for _, minutes := range []int{60, 7 * 24 * 60} {
+		points := make([]Point, minutes)
+		for i := range points {
+			points[i] = Point{TS: int64(i) * 60, V: 1}
+			if i >= minutes-5 {
+				points[i].V = 4
+			}
+		}
+		raw, held := UsageOf(points), UsageOf(Sustained(points, 30))
+		assert.InDelta(t, 1.5, held.Max, 1e-9)
+		p := DefaultParams()
+		p.P95.Target = .85
+		p.PeakNearLimit = .9
+		r := &Result{Resource: Memory, Request: 2, Limit: 8, Total: &raw, TotalSustained: &held}
+		if minutes == 60 {
+			assert.Equal(t, 4.0, raw.P95)
+			assert.InDelta(t, 1.2, held.P95, 1e-9)
+			assert.Equal(t, 1, replicasFor(r, p, "P95").Needed)
+			r.Limit = 3
+			assert.Equal(t, 2, replicasFor(r, p, "P95").Needed)
+			r.TotalSustained = nil
+			assert.Equal(t, 3, replicasFor(r, p, "P95").Needed)
+		} else {
+			assert.Equal(t, 1.0, raw.P99)
+			assert.Equal(t, 1.0, held.P95)
+			assert.Equal(t, 1, replicasFor(r, p, "P95").Needed)
+		}
+	}
+}

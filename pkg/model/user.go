@@ -1,7 +1,9 @@
 package model
 
 import (
+	"errors"
 	"gorm.io/gorm"
+	"strings"
 	"time"
 )
 
@@ -58,3 +60,20 @@ const (
 	UserSourceLocal = "local"
 	UserSourceLDAP  = "ldap"
 )
+
+// FindLoginUser refuses ambiguous legacy accounts so one identity cannot inherit another's roles.
+func FindLoginUser(db *gorm.DB, name string, user *User) error {
+	var matches []User
+	if err := db.Where("LOWER(username) = ?", strings.ToLower(strings.TrimSpace(name))).Limit(2).Find(&matches).Error; err != nil {
+		return err
+	}
+	switch len(matches) {
+	case 0:
+		return gorm.ErrRecordNotFound
+	case 1:
+		*user = matches[0]
+		return nil
+	default:
+		return errors.New("ambiguous username: review duplicate accounts")
+	}
+}

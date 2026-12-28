@@ -134,7 +134,7 @@ func TestForecastCollectorExportsBoundedLabelsAndFreshness(t *testing.T) {
 		names[mf.GetName()] = len(mf.GetMetric())
 		for _, m := range mf.GetMetric() {
 			for _, l := range m.GetLabel() {
-				assert.Contains(t, []string{"module", "instance", "mode", "resource", "source", "metric", "algorithm", "state", "datasource"}, l.GetName(), "no unbounded label")
+				assert.Contains(t, []string{"action", "result", "cluster", "module", "instance", "mode", "resource", "source", "metric", "algorithm", "state", "datasource"}, l.GetName(), "no unbounded label")
 			}
 		}
 	}
@@ -243,6 +243,9 @@ func TestCollectorExportsTheScalingReportsAndTheJobsOfTheLastDay(t *testing.T) {
 	require.NoError(t, f.db.AutoMigrate(&model.Job{}))
 	now := f.svc.now()
 	rid := func(s string) *string { return &s }
+	other := model.ForecastModule{Name: f.module.Name, Cluster: "east", Namespace: "prod", Workload: "api", WorkloadKind: "Deployment"}
+	require.NoError(t, f.db.Create(&other).Error)
+	require.NoError(t, f.db.Create(&model.ScalingExecution{ModuleID: other.ID, Action: "ScaleDown", Result: model.ExecApplied, CreatedAt: now.Add(-time.Minute)}).Error)
 	for i, r := range []model.ScalingExecution{
 		{Action: "ScaleUp", Result: "applied", DegradeState: "normal", RecordID: rid("a")},
 		{Action: "ScaleUp", Result: "applied", DegradeState: "normal", RecordID: rid("b")},
@@ -277,7 +280,9 @@ func TestCollectorExportsTheScalingReportsAndTheJobsOfTheLastDay(t *testing.T) {
 			got[key] = m.GetGauge().GetValue()
 		}
 	}
-	mod := f.module.Name
+	assert.Equal(t, 1.0, got["kube_res_foresight_scaling_actions_24h|ScaleDown|east|"+f.module.Name+"|applied"])
+	assert.Contains(t, got, "kube_res_foresight_scaling_actions_24h|ScaleUp|east|"+f.module.Name+"|applied")
+	mod := f.module.Cluster + "|" + f.module.Name
 	assert.Equal(t, 2.0, got["kube_res_foresight_scaling_actions_24h|ScaleUp|"+mod+"|applied"], "the report of two days ago is not counted")
 	assert.Equal(t, 1.0, got["kube_res_foresight_scaling_actions_24h|ScaleDown|"+mod+"|failed"])
 	assert.Equal(t, 1.0, got["kube_res_foresight_scaling_degrade_state|"+mod+"|cached"], "the state of the newest report")

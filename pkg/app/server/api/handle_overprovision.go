@@ -210,10 +210,17 @@ func (r *ForecastRouter) OverprovisionResources(c *gin.Context) {
 // and estimated equivalent host reduction over the selected window.
 // @Summary Resource dashboard scaling impact and host reduction
 // @Tags Forecast
+// @Param days query int false "Trailing days, default 7, maximum 90"
+// @Param cluster query string false "Registered cluster name"
+// @Param summary query bool false "Only capacity and scaling counts, no module breakdown"
 // @Router /api/v1/overprovision/impact [get]
 func (r *ForecastRouter) OverprovisionImpact(c *gin.Context) {
 	days, _ := strconv.Atoi(c.Query("days"))
-	out, err := r.Service.ResourceImpact(c.Request.Context(), days, c.Query("cluster"))
+	load := r.Service.ResourceImpact
+	if c.Query("summary") == "true" {
+		load = r.Service.ClusterImpact
+	}
+	out, err := load(c.Request.Context(), days, c.Query("cluster"))
 	if err != nil {
 		r.writeError(c, err)
 		return
