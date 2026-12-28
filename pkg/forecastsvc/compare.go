@@ -192,10 +192,19 @@ type CompareAlgorithm struct {
 	Points      []ComparePoint `json:"points"`
 }
 
-// Compare puts the actual values of a metric next to the forecasts of every algorithm, on one time grid.
+// ConfigHistory preserves the original basis of a Prometheus Requests or Limits series.
+type ConfigHistory struct {
+	Per    string      `json:"per"`
+	Series *LiveSeries `json:"series,omitempty"`
+	Error  string      `json:"error,omitempty"`
+}
+
+// Compare puts observations and forecasts on a common time grid.
 type Compare struct {
-	Metric string `json:"metric"`
-	Unit   string `json:"unit"`
+	Requests *ConfigHistory `json:"requests,omitempty"`
+	Limits   *ConfigHistory `json:"limits,omitempty"`
+	Metric   string         `json:"metric"`
+	Unit     string         `json:"unit"`
 	// Per is what the actual values are: the sum over the Pods of the workload ("total") or one Pod ("pod"). The figures of the recommendation mode are drawn in the same terms.
 	Per string `json:"per,omitempty"`
 	// Actual and ActualReplicas are read from Prometheus through the mappings of the same module (the same namespace and
@@ -229,6 +238,7 @@ type CompareOptions struct {
 	MaxPoints  int
 	// WithPredictions false returns the actual values only (the metric curve page).
 	WithPredictions bool
+	WithConfig      bool
 	// SkipActual true returns the forecasts only: Prometheus is not read. The chart asks for the actual values first and for the forecasts apart,
 	// so what is read first is drawn at once and a slow database does not hold back the line that was fast. BucketSeconds is the bucket the
 	// first answer gave, so the forecasts fall on the same grid (0 works it out from the window).
@@ -275,8 +285,45 @@ func (s *Service) Compare(ctx context.Context, moduleID uint, o CompareOptions) 
 		aerr, rerr, perr error
 		rows             []model.Prediction
 	)
+	if o.WithConfig {
+		m.AllSources = true
+	}
 	rs := m.FirstOfKind("replicas")
 	if !o.SkipActual {
+		kind := m.KindOf(o.Metric)
+		if o.WithConfig && (kind == "cpu" || kind == "memory") {
+			// Display mappings may report workload totals or individual Pods.
+			// Keep their basis with the series so the chart can align each sample.
+			prefix := "k8s_cpu_"
+			if kind == "memory" {
+				prefix = "k8s_mem_"
+			}
+			sources := &model.AlgorithmRun{AllSources: true, Sources: s.withStandIns(ctx, mod.Sources)}
+			readConfig := func(key string) *ConfigHistory {
+				src := sources.FirstOfKind(prefix + key)
+				if src == nil || src.Key == o.Metric {
+					return nil
+				}
+				line := &ConfigHistory{}
+				wg.Add(1)
+				go func() {
+					defer wg.Done()
+					started := time.Now()
+					defer timed(key+"_ms", started)
+					mapping, err := s.Mappings.GetByID(ctx, src.MappingID)
+					if err == nil {
+						line.Per = src.PerOf(mapping.Level)
+						line.Series, err = s.LiveHistory(ctx, moduleID, src.Key, o.From, o.To, o.MaxPoints)
+					}
+					if err != nil {
+						line.Error = err.Error()
+					}
+				}()
+				return line
+			}
+			out.Requests = readConfig("requests")
+			out.Limits = readConfig("limits")
+		}
 		wg.Add(1)
 		go func() {
 			defer wg.Done()

@@ -351,7 +351,9 @@ func (r *ForecastRouter) ModuleHistory(c *gin.Context) {
 
 // ModuleCompare serves the actual values of a metric of the module, read from Prometheus for the window (the history from
 // before the module existed included), next to the forecasts of the algorithms for the same time points and the actual
-// and forecast replica counts. @Router /api/v1/modules/{id}/compare [get]
+// and forecast replica counts.
+// @Param config query bool false "Include mapped Requests and Limits for CPU or memory"
+// @Router /api/v1/modules/{id}/compare [get]
 func (r *ForecastRouter) ModuleCompare(c *gin.Context) {
 	a, ok := r.module(c)
 	if !ok {
@@ -382,7 +384,7 @@ func (r *ForecastRouter) ModuleCompare(c *gin.Context) {
 	// the chart reads the actual values and the forecasts in two requests (predictions=false, then actual=false), so each is drawn when it arrives
 	// and one that is slow or fails does not take the other with it
 	out, err := r.Service.Compare(ctx, a.ID, forecastsvc.CompareOptions{Metric: c.Query("metric"), From: from, To: to, Algorithms: algorithms,
-		MaxPoints: maxPoints, WithPredictions: c.Query("predictions") != "false", SkipActual: c.Query("actual") == "false", BucketSeconds: bucketSeconds})
+		MaxPoints: maxPoints, WithConfig: c.Query("config") == "true", WithPredictions: c.Query("predictions") != "false", SkipActual: c.Query("actual") == "false", BucketSeconds: bucketSeconds})
 	if err != nil {
 		if errors.Is(err, gorm.ErrRecordNotFound) {
 			query.NotFound(c, query.ErrRecordNotFound)
