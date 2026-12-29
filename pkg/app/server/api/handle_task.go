@@ -12,7 +12,8 @@ import (
 )
 
 type TaskRouter struct {
-	DAO *rdb.TaskDefinitionDAO
+	DAO    *rdb.TaskDefinitionDAO
+	Config *rdb.SysConfigDAO
 }
 
 func taskDefinitionDTO(t *model.TaskDefinition) *apis.TaskDefinitionDTO {
@@ -63,10 +64,20 @@ func (tr *TaskRouter) List(c *gin.Context) {
 		query.InternalError(c, err)
 		return
 	}
+	// One schedule evaluates three rolling windows. Report the system baseline
+	// separately from scheduler state and per-module overrides.
+	var windows any
+	if tr.Config != nil {
+		if cfg, e := tr.Config.GuardSettings(c.Request.Context()); e == nil {
+			effective := cfg.Effective()
+			windows = map[string]any{"minutes": []int{cfg["fast"], cfg["medium"], cfg["slow"]}, "mode": effective["mode"], "short": effective["short"] == 1}
+		}
+	}
 	query.SuccessResponse(c, nil, map[string]interface{}{
-		"list":     taskDefinitionDTOs(tasks),
-		"defaults": taskDefinitionDTOs(model.DefaultScheduledTasks()),
-		"total":    total,
+		"replica_windows": windows,
+		"list":            taskDefinitionDTOs(tasks),
+		"defaults":        taskDefinitionDTOs(model.DefaultScheduledTasks()),
+		"total":           total,
 	})
 }
 

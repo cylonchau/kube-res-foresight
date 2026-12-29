@@ -82,13 +82,19 @@ func TestTaskCatalogDoesNotSeedMissingDefinitionsOnRead(t *testing.T) {
 	require.NoError(t, db.AutoMigrate(&model.TaskDefinition{}))
 	require.NoError(t, db.Create(&model.TaskDefinition{TaskType: "forecast.run", CronExpr: "@every 9m"}).Error)
 	r := gin.New()
-	h := TaskRouter{DAO: rdb.NewTaskDefinitionDAO(db)}
+	require.NoError(t, db.AutoMigrate(&model.SysConfig{}))
+	require.NoError(t, db.Create(&model.SysConfig{ConfigKey: "analysis.guard_fast", ConfigValue: "3"}).Error)
+	h := TaskRouter{DAO: rdb.NewTaskDefinitionDAO(db), Config: rdb.NewSysConfigDAO(db)}
 	r.GET("/tasks", h.List)
 	w := httptest.NewRecorder()
 	r.ServeHTTP(w, httptest.NewRequest("GET", "/tasks?page=1&page_size=10", nil))
 	require.Equal(t, 200, w.Code)
 	var out struct {
 		Data struct {
+			Windows struct {
+				Minutes []int `json:"minutes"`
+				Mode    int   `json:"mode"`
+			} `json:"replica_windows"`
 			List, Defaults []struct {
 				TaskType string `json:"task_type"`
 				Cron     string `json:"cron_expr"`
@@ -96,6 +102,8 @@ func TestTaskCatalogDoesNotSeedMissingDefinitionsOnRead(t *testing.T) {
 		}
 	}
 	decode(t, w.Body.Bytes(), &out)
+	require.Equal(t, []int{3, 15, 30}, out.Data.Windows.Minutes)
+	require.Zero(t, out.Data.Windows.Mode)
 	require.Len(t, out.Data.List, 1)
 	assert.Equal(t, "@every 9m", out.Data.List[0].Cron)
 	names := map[string]string{}

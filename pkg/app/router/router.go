@@ -353,7 +353,7 @@ func RegisteredRouter(e *gin.Engine) {
 	ldapGroup.POST("/test", ldapHandler.Test)
 	ldapGroup.POST("/sync", ldapHandler.Sync)
 
-	taskHandler := &v1.TaskRouter{DAO: rdb.NewTaskDefinitionDAO(model.DB)}
+	taskHandler := &v1.TaskRouter{DAO: rdb.NewTaskDefinitionDAO(model.DB), Config: rdb.NewSysConfigDAO(model.DB)}
 	taskGroup := v1Group.Group("/tasks")
 	taskGroup.GET("", taskHandler.List)
 	taskGroup.PUT("/:id", taskHandler.Update)
