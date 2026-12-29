@@ -113,21 +113,14 @@ func computedSource(s decision.Source) bool {
 	return s == decision.SourceAlgorithm || s == decision.SourceRule
 }
 
-// specAmount writes a CPU (millicores) or memory (bytes) figure of a spec as a manifest does; no CPU figure reaches a MiB in millicores.
-func specAmount(v int64) string {
-	switch {
-	case v < mib:
-		return fmt.Sprintf("%dm", v)
-	case v%mib == 0:
-		return fmt.Sprintf("%dMi", v/mib)
-	}
-	return fmt.Sprintf("%.1fMi", float64(v)/float64(mib))
+func cpuSpecText(milli int64) string {
+	return fmt.Sprintf("%dm", milli)
 }
 
 // pinOne decides one field of the spec: take the computed value, or keep the pinned one.
 // computed is the field after rounding; prev is what the latest snapshot carried (0 = none); prevFromAlgorithm says that value
 // was itself a forecast result and not an override.
-func pinOne(f decision.Field, prev int64, prevFromAlgorithm bool, lo, hi int64, now time.Time, changedAt *time.Time, ratio float64, hold time.Duration) (decision.Field, bool, string) {
+func pinOne(specAmount func(int64) string, f decision.Field, prev int64, prevFromAlgorithm bool, lo, hi int64, now time.Time, changedAt *time.Time, ratio float64, hold time.Duration) (decision.Field, bool, string) {
 	if !f.Set {
 		return f, false, "not set: the original value is kept"
 	}
@@ -215,8 +208,8 @@ func (s *Service) pinResources(ctx context.Context, m *model.ForecastModule, now
 		}
 	}
 	var heldCPU, heldMem bool
-	rec.CPUMilli, heldCPU, detail.Reasons["cpu"] = pinOne(rec.CPUMilli, prevCPU, prevCPUAlgo, bounds.MinCPUMilli, bounds.MaxCPUMilli, now, changedAt, ratio, hold)
-	rec.MemoryBytes, heldMem, detail.Reasons["memory"] = pinOne(rec.MemoryBytes, prevMem, prevMemAlgo, bounds.MinMemoryBytes, bounds.MaxMemoryBytes, now, changedAt, ratio, hold)
+	rec.CPUMilli, heldCPU, detail.Reasons["cpu"] = pinOne(cpuSpecText, rec.CPUMilli, prevCPU, prevCPUAlgo, bounds.MinCPUMilli, bounds.MaxCPUMilli, now, changedAt, ratio, hold)
+	rec.MemoryBytes, heldMem, detail.Reasons["memory"] = pinOne(decision.MemoryText, rec.MemoryBytes, prevMem, prevMemAlgo, bounds.MinMemoryBytes, bounds.MaxMemoryBytes, now, changedAt, ratio, hold)
 	detail.Held = heldCPU || heldMem
 	if rec.CPUMilli.Set {
 		detail.Pinned.CPUMilli = rec.CPUMilli.Value

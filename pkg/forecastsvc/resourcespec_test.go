@@ -37,50 +37,50 @@ func TestThePodSpecIsKeptUntilTheForecastMovesFarEnough(t *testing.T) {
 	const ratio, hold = 0.2, 24 * time.Hour
 
 	// within the ratio: kept, whichever way it moved
-	f, held, why := pinOne(algorithmField(1100), 1000, true, 0, 0, now, &changed, ratio, hold)
+	f, held, why := pinOne(cpuSpecText, algorithmField(1100), 1000, true, 0, 0, now, &changed, ratio, hold)
 	assert.True(t, held)
 	assert.EqualValues(t, 1000, f.Value)
 	assert.Contains(t, f.Reason, "kept")
 	assert.Contains(t, why, "within 20%")
-	f, held, _ = pinOne(algorithmField(900), 1000, true, 0, 0, now, &changed, ratio, hold)
+	f, held, _ = pinOne(cpuSpecText, algorithmField(900), 1000, true, 0, 0, now, &changed, ratio, hold)
 	assert.True(t, held)
 	assert.EqualValues(t, 1000, f.Value)
 
 	// an increase past the ratio is taken at once: a workload that needs more is not made to wait
-	f, held, _ = pinOne(algorithmField(1300), 1000, true, 0, 0, now, &changed, ratio, hold)
+	f, held, _ = pinOne(cpuSpecText, algorithmField(1300), 1000, true, 0, 0, now, &changed, ratio, hold)
 	assert.False(t, held)
 	assert.EqualValues(t, 1300, f.Value)
 
 	// a decrease past the ratio waits for the spec to have stood for the hold time
-	f, held, why = pinOne(algorithmField(600), 1000, true, 0, 0, now, &changed, ratio, hold)
+	f, held, why = pinOne(cpuSpecText, algorithmField(600), 1000, true, 0, 0, now, &changed, ratio, hold)
 	assert.True(t, held)
 	assert.EqualValues(t, 1000, f.Value)
 	assert.Contains(t, why, "hold")
 	old := now.Add(-25 * time.Hour)
-	f, held, _ = pinOne(algorithmField(600), 1000, true, 0, 0, now, &old, ratio, hold)
+	f, held, _ = pinOne(cpuSpecText, algorithmField(600), 1000, true, 0, 0, now, &old, ratio, hold)
 	assert.False(t, held)
 	assert.EqualValues(t, 600, f.Value, "after the hold time the lower spec is taken")
 
 	// overrides and protection act at once, and a spec that was itself an override does not hold the forecast back
 	for _, source := range []decision.Source{decision.SourceFixedPeriod, decision.SourceBypass, decision.SourceFallback} {
-		f, held, _ = pinOne(decision.Field{Set: true, Value: 1050, Source: source}, 1000, true, 0, 0, now, &changed, ratio, hold)
+		f, held, _ = pinOne(cpuSpecText, decision.Field{Set: true, Value: 1050, Source: source}, 1000, true, 0, 0, now, &changed, ratio, hold)
 		assert.False(t, held, string(source))
 		assert.EqualValues(t, 1050, f.Value)
 	}
 	floored := algorithmField(1050)
 	floored.Floored = true
-	f, held, _ = pinOne(floored, 1000, true, 0, 0, now, &changed, ratio, hold)
+	f, held, _ = pinOne(cpuSpecText, floored, 1000, true, 0, 0, now, &changed, ratio, hold)
 	assert.False(t, held, "the OOM protection is not held back")
-	f, held, _ = pinOne(algorithmField(1050), 1000, false, 0, 0, now, &changed, ratio, hold)
+	f, held, _ = pinOne(cpuSpecText, algorithmField(1050), 1000, false, 0, 0, now, &changed, ratio, hold)
 	assert.False(t, held, "the spec in force came from a fixed period: the forecast takes over when it ends")
 	assert.EqualValues(t, 1050, f.Value)
-	f, held, _ = pinOne(algorithmField(1050), 0, true, 0, 0, now, &changed, ratio, hold)
+	f, held, _ = pinOne(cpuSpecText, algorithmField(1050), 0, true, 0, 0, now, &changed, ratio, hold)
 	assert.False(t, held, "no spec yet: the first one is taken")
-	f, held, _ = pinOne(algorithmField(1050), 1000, true, 1100, 0, now, &changed, ratio, hold)
+	f, held, _ = pinOne(cpuSpecText, algorithmField(1050), 1000, true, 1100, 0, now, &changed, ratio, hold)
 	assert.False(t, held, "a spec outside the module's bounds is not kept")
 	assert.EqualValues(t, 1050, f.Value)
 	assert.False(t, func() bool {
-		_, h, _ := pinOne(decision.Field{}, 1000, true, 0, 0, now, &changed, ratio, hold)
+		_, h, _ := pinOne(cpuSpecText, decision.Field{}, 1000, true, 0, 0, now, &changed, ratio, hold)
 		return h
 	}(), "a field that is not set is not pinned")
 }
@@ -137,7 +137,14 @@ func TestARecommendationNeverKeepsAValueAboveWhatRuns(t *testing.T) {
 
 	now := time.Date(2026, 11, 6, 12, 0, 0, 0, time.UTC)
 	changed := now.Add(-2 * time.Hour)
-	f, held, _ := pinOne(algorithmField(3000), inForce(6000, 4000), true, 3000, 6000, now, &changed, 0.2, 24*time.Hour)
+	f, held, _ := pinOne(cpuSpecText, algorithmField(3000), inForce(6000, 4000), true, 3000, 6000, now, &changed, 0.2, 24*time.Hour)
 	assert.True(t, held)
 	assert.EqualValues(t, 4000, f.Value, "a decrease from 4 to 3 waits out the hold, and the held value is the 4 that runs, not the 6")
+}
+
+func TestHeldSpecUsesResourceTypeForUnits(t *testing.T) {
+	now := time.Now()
+	f, held, _ := pinOne(decision.MemoryText, algorithmField(540000), 512<<10, true, 0, 0, now, &now, 0.2, time.Hour)
+	assert.True(t, held)
+	assert.Contains(t, f.Reason, "512 KiB")
 }

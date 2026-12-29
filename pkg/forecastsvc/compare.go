@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/cylonchau/kube-res-foresight/pkg/collector"
+	"github.com/cylonchau/kube-res-foresight/pkg/decision"
 	"github.com/cylonchau/kube-res-foresight/pkg/forecast"
 	"github.com/cylonchau/kube-res-foresight/pkg/model"
 )
@@ -528,7 +529,7 @@ func replicaCapacity(m *model.ForecastModule, metric string) (func(float64) int,
 			return nil, "the module does not state the memory capacity of one Pod (dynamic replicas with a Pod memory request)"
 		}
 		perPod = float64(m.PodMemoryRequestBytes) * target
-		what = fmt.Sprintf("Pod memory request %d bytes", m.PodMemoryRequestBytes)
+		what = "Pod memory request " + decision.MemoryText(m.PodMemoryRequestBytes)
 	default:
 		return nil, "only a CPU or memory forecast has a replica count"
 	}

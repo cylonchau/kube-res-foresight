@@ -207,7 +207,7 @@ func takeRuleResources(rec *decision.Recommendation, rd *model.RuleDecision, d *
 			d.AlgorithmMemory = rec.MemoryBytes.Value
 		}
 		rec.MemoryBytes = decision.Field{Set: true, Value: rd.MemoryRecommendedBytes, Source: decision.SourceRule, Detail: "rule#" + fmt.Sprint(rd.ID),
-			Reason: fmt.Sprintf("the fixed formula over %s at %s: %.0f MiB of one Pod", rd.Period, basisName(rd.Caliber), float64(rd.MemoryRecommendedBytes)/(1<<20))}
+			Reason: fmt.Sprintf("the fixed formula over %s at %s: %s of one Pod", rd.Period, basisName(rd.Caliber), decision.MemoryText(rd.MemoryRecommendedBytes))}
 		d.Memory = true
 	}
 }

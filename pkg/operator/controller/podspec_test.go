@@ -112,3 +112,19 @@ func TestPodSpecIsWrittenToOneContainerOnly(t *testing.T) {
 		assert.True(t, strings.HasSuffix(changed[0], leftAlone), changed[0])
 	}
 }
+
+func TestPodSpecReportUsesUnitsWithoutRoundingThePatch(t *testing.T) {
+	spec := withContainer(deployment(4, 4)).Spec.Template.Spec
+	want := &PodSpecChange{CPUMilli: 400, LimitCPUMilli: 800, MemoryBytes: 3 << 30, LimitMemoryBytes: 3498861554}
+	report := strings.Join(adjustPodSpec(&spec, want), "; ")
+	assert.Contains(t, report, "cpu limit 800m")
+	assert.Contains(t, report, "memory request 3 GiB")
+	assert.Contains(t, report, "memory limit 3.26 GiB")
+	c := spec.Containers[0].Resources
+	assert.EqualValues(t, 3498861554, c.Limits.Memory().Value())
+	assert.EqualValues(t, 800, c.Limits.Cpu().MilliValue())
+	assert.Empty(t, adjustPodSpec(&spec, want))
+	blocked := strings.Join(adjustPodSpec(&spec, &PodSpecChange{MemoryBytes: 4 << 30}), "; ")
+	assert.Contains(t, blocked, "4 GiB is above the limit 3.26 GiB")
+	assert.EqualValues(t, 3<<30, spec.Containers[0].Resources.Requests.Memory().Value())
+}

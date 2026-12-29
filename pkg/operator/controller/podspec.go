@@ -6,6 +6,8 @@ import (
 	"sort"
 	"strings"
 
+	"github.com/cylonchau/kube-res-foresight/pkg/utils"
+
 	appsv1 "k8s.io/api/apps/v1"
 	corev1 "k8s.io/api/core/v1"
 	"k8s.io/apimachinery/pkg/api/resource"
@@ -75,21 +77,29 @@ func adjustPodSpec(spec *corev1.PodSpec, want *PodSpecChange) []string {
 				}
 				return *resource.NewQuantity(v, resource.BinarySI)
 			}
+			// Keep the exact Quantity for comparisons and patches. BinarySI.String
+			// can produce an unlabelled byte count in the human-readable audit.
+			display := func(q resource.Quantity) string {
+				if w.milli {
+					return q.String()
+				}
+				return utils.MemoryText(q.Value())
+			}
 			request, limit := quantity(w.request), c.Resources.Limits[w.name]
 			if w.limit > 0 {
 				limit = quantity(w.limit)
 			}
 			if !limit.IsZero() && request.Cmp(limit) > 0 {
-				changed = append(changed, fmt.Sprintf("%s: the %s request %s is above the limit %s, %s", c.Name, w.name, request.String(), limit.String(), leftAlone))
+				changed = append(changed, fmt.Sprintf("%s: the %s request %s is above the limit %s, %s", c.Name, w.name, display(request), display(limit), leftAlone))
 				continue
 			}
 			var did1 bool
 			if c.Resources.Requests, did1 = set(c.Resources.Requests, w.name, request); did1 {
-				did = append(did, fmt.Sprintf("%s request %s", w.name, request.String()))
+				did = append(did, fmt.Sprintf("%s request %s", w.name, display(request)))
 			}
 			if w.limit > 0 {
 				if c.Resources.Limits, did1 = set(c.Resources.Limits, w.name, limit); did1 {
-					did = append(did, fmt.Sprintf("%s limit %s", w.name, limit.String()))
+					did = append(did, fmt.Sprintf("%s limit %s", w.name, display(limit)))
 				}
 			}
 		}
