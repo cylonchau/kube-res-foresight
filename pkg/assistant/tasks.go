@@ -234,11 +234,19 @@ func (s *Service) ScheduleDue(ctx context.Context, q JobQueue) (queued int, err 
 // taskQuestion is what the model is asked at a run: the prompt, with what the answer is for.
 // taskQuestion is the prompt of a task with what a scheduled run has to know, in the language of the task: it is read in the audit too.
 func taskQuestion(t *model.AssistantTask) string {
+	prompt := t.Prompt
+	if t.Source == model.AITaskFromAdvice && prompt == AdvicePrompt(t.Lang) {
+		if t.Lang == "en" {
+			prompt += "\nUse a single Markdown table with headers Module / Namespace | CPU (cores) | Memory (bytes) | Replicas | Reasons. In each resource cell use exactly currentRequest / currentLimit ; P95 ; recommendedRequest / recommendedLimit with raw tool numbers, or - for missing data. Replicas use current → needed. Omit tool names and process commentary. Retain uncertainty, estimated values and coverage gaps."
+		} else {
+			prompt += "\n模块明细统一用一张 Markdown 表格，表头为 模块 / 命名空间 | CPU（核） | 内存（字节） | 副本 | 判定与原因。两列资源值严格按 当前Request / 当前Limit；P95；推荐Request / 推荐Limit 填入工具原数，缺失写 -。副本按当前 → 需求填写。省略工具名与调用过程，保留推算标识、不确定性和数据缺失说明。"
+		}
+	}
 	if t.Lang == "en" {
 		return "This question is asked on a schedule, by the task \"" + t.Name + "\". Its answer is kept and mailed to its owner, who is not here to be asked anything: " +
-			"write the complete report in Markdown, state the figures with the time they are from, and do not ask questions back.\n\n" + t.Prompt
+			"write the complete report in Markdown, state the figures with the time they are from, and do not ask questions back.\n\n" + prompt
 	}
-	return "这个问题由定时任务「" + t.Name + "」按计划提出。回答会保存并邮件发给任务所有人，对方此刻不在，无法向其追问：请用 Markdown 写出完整的报告，数字注明数据时间，不要反问。\n\n" + t.Prompt
+	return "这个问题由定时任务「" + t.Name + "」按计划提出。回答会保存并邮件发给任务所有人，对方此刻不在，无法向其追问：请用 Markdown 写出完整的报告，数字注明数据时间，不要反问。\n\n" + prompt
 }
 
 func clipOutput(s string) string {
