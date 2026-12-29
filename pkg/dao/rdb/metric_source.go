@@ -120,15 +120,16 @@ func (dao *PredictionDAO) LatestAdmission(ctx context.Context, moduleID uint) (*
 // AdmissionFilter narrows the admission records.
 
 type AdmissionFilter struct {
-	ModuleID uint
-	Cluster  string
-	Applied  *bool
-	Origin   string
-	Keyword  string
-	Since    *time.Time
-	Until    *time.Time
-	Sort     string
-	Dir      string
+	VersionFrom, VersionUntil uint
+	ModuleID                  uint
+	Cluster                   string
+	Applied                   *bool
+	Origin                    string
+	Keyword                   string
+	Since                     *time.Time
+	Until                     *time.Time
+	Sort                      string
+	Dir                       string
 }
 
 var admissionSorts = map[string]string{"created_at": "created_at", "version": "version"}
@@ -138,6 +139,12 @@ func (dao *PredictionDAO) SearchAdmissions(ctx context.Context, f AdmissionFilte
 	q := dao.db.WithContext(ctx).Model(&model.AdmissionDecision{})
 	if f.ModuleID != 0 {
 		q = q.Where("module_id = ?", f.ModuleID)
+	}
+	if f.ModuleID > 0 && f.VersionFrom > 0 {
+		q = q.Where("version >= ?", f.VersionFrom)
+		if f.VersionUntil > 0 {
+			q = q.Where("version < ?", f.VersionUntil)
+		}
 	}
 	q = onlyCluster(q, f.Cluster)
 	if f.Applied != nil {

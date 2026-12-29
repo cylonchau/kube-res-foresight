@@ -195,3 +195,9 @@ CPU 和内存的短期目标利用率 T 分开设置，初始均为 Requests 的
 例如长期需求 2、无短期和紧急新增需求、保护采样期望 3，暂缓缩容时快照为 max(2, 3) = 3。这个 3 表示采样时维持原值。具体触发条件以当次快照为准。
 
 当保护下限抬高推荐公式的目标时，平台在 GET /operator/decisions 中增加可选整数 `demand_before_hold`，表示应用模块下限后、暂缓缩容前的需求。原有 `replicas` 保留快照目标。Operator 仅在有效保护决策同时设置 `guarded` 和 `no_scale_in` 时使用该字段，以执行时读取的期望副本数阻止缩容。上述例子中执行时为 2 就保持 2，为 3 就保持 3。真实扩容需求、模块边界、步长、冷却和过期检查继续生效。旧版本缺少该字段时沿用原逻辑，需同步升级平台与 Operator。
+
+### 采样依据与执行记录（2026-12-29）
+
+保护的期望副本数取自 Operator 上报的工作负载 spec.replicas，就绪副本数另列。长期 P90 使用量来自整个工作负载的历史序列，按时间窗口平滑后统计，不代表某一个 Pod 的实时用量。短期和紧急保护分别判定。平台 GET /operator/decisions 可返回 scale_in_hold_cause，Operator 在保护实际阻止缩容时记录原因。short、emergency、both、stable 分别表示短期需求未回落、紧急保护、两者同时生效和稳定期。采样异常沿用快照的原因码。冷却由 Operator 单独判定。
+
+快照详情 GET /snapshots/{id} 可传 include_executions=false 跳过内嵌执行记录。GET /scaling-decisions 与 GET /admissions 在 module_id 和 version_from 为正时，按 [version_from, version_until) 过滤，version_until 为 0 或未传表示开放区间。使用原有 page 和 page_size 分页。

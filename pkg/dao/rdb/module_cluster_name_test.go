@@ -87,3 +87,16 @@ func TestExecutionChangesFilterPreservesHoldsBeforePaging(t *testing.T) {
 		}
 	}
 }
+
+func TestSnapshotIncludesSpecOnlyChangesBeforePaging(t *testing.T) {
+	db := moduleTestDB(t)
+	require.NoError(t, db.AutoMigrate(&model.ScalingExecution{}))
+	for _, reason := range []string{"decision from platform:rule", "decision from platform:rule; Pod spec written (app: cpu limit 800m)"} {
+		require.NoError(t, db.Create(&model.ScalingExecution{ModuleID: 5, DecisionVersion: 3, Action: "None", Current: 3, Desired: 3, Result: model.ExecApplied, Reason: reason}).Error)
+	}
+	rows, total, err := NewPredictionDAO(db).SearchExecutions(context.Background(), ExecutionFilter{ModuleID: 5, ChangesOnly: true, VersionFrom: 3, VersionUntil: 4}, 1, 8)
+	require.NoError(t, err)
+	require.EqualValues(t, 1, total)
+	require.Len(t, rows, 1)
+	assert.Contains(t, rows[0].Reason, "Pod spec written")
+}

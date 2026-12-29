@@ -124,6 +124,7 @@ func (r *RuntimeRouter) OperatorSettings(c *gin.Context) {
 // OperatorDecision is the answer to the operator.
 type OperatorDecision struct {
 	Guarded          bool       `json:"guarded,omitempty"`
+	HoldCause        string     `json:"scale_in_hold_cause,omitempty"`
 	DemandBeforeHold int        `json:"demand_before_hold,omitempty"`
 	NoScaleIn        bool       `json:"no_scale_in,omitempty"`
 	Available        bool       `json:"available"`
@@ -320,6 +321,7 @@ func (r *RuntimeRouter) Decision(c *gin.Context) {
 			}
 			validUntil = deadline
 			out.Guarded, out.NoScaleIn = true, g.Hold
+			out.HoldCause = g.HoldCause()
 			if g.Hold && rec.ReplicasSource == string(decision.SourceRule) && rec.Replicas == g.Target && g.Current >= g.Target && g.Demand() > 0 && g.Demand() < g.Target {
 				out.DemandBeforeHold = max(m.MinReplicas, g.Demand())
 			}
@@ -517,6 +519,7 @@ func (r *RuntimeRouter) ListExecutions(c *gin.Context) {
 	page, size := pageParams(c)
 	f := executionFilter(c)
 	f.ChangesOnly = c.Query("changes_only") == "true"
+	f.VersionFrom, f.VersionUntil = uintQuery(c, "version_from"), uintQuery(c, "version_until")
 	var days int
 	f.Since, days = searchWindow(c.Request.Context(), r.Config, f.Keyword != "", f.Since)
 	list, total, err := r.Predictions.SearchExecutions(c.Request.Context(), f, page, size)

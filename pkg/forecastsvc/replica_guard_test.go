@@ -404,3 +404,52 @@ func TestConsecutiveLowNeedsAllAlignedSamples(t *testing.T) {
 	require.Nil(t, low)
 	require.Equal(t, 2, n)
 }
+
+func TestPodLimitQueryCountsPodsInsteadOfReadyReplicas(t *testing.T) {
+	selector := `kube_pod_container_resource_limits{namespace="prod",pod=~"app-.*",resource="memory"}`
+	assert.Equal(t, "avg(sum by (namespace,pod) ("+selector+"))", podLimitQuery("sum("+selector+")"))
+	for _, expr := range []string{"avg(" + selector + ")", "sum(other)", "sum(" + selector + ") / 2", "sum(" + selector + ") + sum(" + selector + ")"} {
+		assert.Empty(t, podLimitQuery(expr))
+	}
+}
+
+func TestRecentLimitsUseMatchedPodsDuringRollout(t *testing.T) {
+	f := opFixture(t)
+	f.withRequests(t, 1.5)
+	require.NoError(t, f.db.Model(&model.MetricMapping{}).Where("id = ?", f.maps["k8s_mem_limits"]).Update("query", `sum(kube_pod_container_resource_limits{resource="memory",namespace="{{namespace}}",pod=~"{{workload}}-.*"})`).Error)
+	f.querier.value = func(query string, ts time.Time) float64 {
+		if contains(query, "kube_deployment") {
+			return 2
+		}
+		if contains(query, "avg(sum by (namespace,pod)") {
+			return 3.02
+		}
+		return 9.06
+	}
+	out, err := f.svc.RecentUsage(context.Background(), f.module.ID)
+	require.NoError(t, err)
+	for _, w := range out.Windows {
+		if w.Resource == "memory" {
+			require.NotNil(t, w.LimitPod)
+			require.NotNil(t, w.LimitTotal)
+			assert.InDelta(t, 3.02, *w.LimitPod, 1e-6)
+			assert.InDelta(t, 9.06, *w.LimitTotal, 1e-6)
+		}
+	}
+}
+
+func TestRecordedHoldCause(t *testing.T) {
+	g := ReplicaGuard{Current: 3, Hold: true, Windows: []GuardWindow{{Minutes: 5, Need: 3}, {Need: 0}}}
+	assert.Equal(t, "short", g.HoldCause())
+	g.Windows[1].Need = 2
+	assert.Equal(t, "both", g.HoldCause())
+	g.Windows[0].Need = 1
+	assert.Equal(t, "emergency", g.HoldCause())
+	g.Windows[1].Issue = "coverage"
+	assert.Equal(t, "coverage", g.HoldCause())
+	g.Windows = nil
+	g.StableSince = 1
+	assert.Equal(t, "stable", g.HoldCause())
+	g.Hold = false
+	assert.Empty(t, g.HoldCause())
+}

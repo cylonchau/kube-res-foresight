@@ -156,6 +156,8 @@ func (l *opLoader) readLive() {
 		level string
 	}
 	raw := make([][]collector.Point, len(sources))
+	podLimits := make([][]overprovision.Point, len(sources))
+	directLimits := make([]bool, len(sources))
 	var jobs []job
 	var mu sync.Mutex
 	for i, src := range sources {
@@ -256,6 +258,23 @@ func (l *opLoader) readLive() {
 				return
 			}
 			raw[j.index] = kept
+			// Only the dashboard requests short-window Limits. A workload sum
+			// can include non-ready Pods, so the ready gauge is not its divisor.
+			if l.guardStep > 0 && (j.src.Kind == "k8s_cpu_limits" || j.src.Kind == "k8s_mem_limits") {
+				if expr := podLimitQuery(j.expr); expr != "" {
+					q.Per = model.PerTotal
+					directLimits[j.index] = true
+					perPod, e := collector.Fetch(askCtx, querier, expr, l.from.Add(j.step), l.to, j.step, collector.Options{Attempts: 1, Concurrency: 1})
+					if e == nil {
+						for _, p := range perPod {
+							v := p.Value * scale
+							if v >= 0 && !math.IsInf(v, 0) {
+								podLimits[j.index] = append(podLimits[j.index], overprovision.Point{TS: p.Time.Unix(), V: v})
+							}
+						}
+					}
+				}
+			}
 		}(j, querier)
 	}
 	wg.Wait()
@@ -297,6 +316,10 @@ func (l *opLoader) readLive() {
 			level = "workload"
 		}
 		series := l.build(points, level, int(step/time.Second))
+		if directLimits[i] {
+			// No fallback to the workload sum when the per-Pod read fails.
+			series.pod = podLimits[i]
+		}
 		// Short-window means keep each timestamp's replica count, without the long-period spec estimate.
 		if l.guardStep == 0 && (src.IsDisplay() || model.IsDisplayKind(src.Kind)) && l.live.queries[i].Per == model.PerTotal {
 			// the Requests and the Limits of a Pod are the same on every Pod of the workload: the total is divided by the Pods it was summed over
@@ -374,4 +397,16 @@ func (l *opLoader) liveSummary() (queries []LiveQuery, partial bool, skipped int
 		}
 	}
 	return queries, skipped > 0, skipped
+}
+
+// Only rewrite the simple kube-state-metrics aggregate. Custom expressions
+// keep their declared scope. Sum containers before averaging the matched Pods.
+var summedPodLimits = regexp.MustCompile(`(?i)^sum\s*\(\s*(kube_pod_container_resource_limits\s*\{[^\n]*\})\s*\)$`)
+
+func podLimitQuery(expr string) string {
+	match := summedPodLimits.FindStringSubmatch(strings.TrimSpace(expr))
+	if match == nil || strings.Count(match[1], "}") > 1 {
+		return ""
+	}
+	return "avg(sum by (namespace,pod) (" + match[1] + "))"
 }

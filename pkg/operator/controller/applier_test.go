@@ -231,11 +231,12 @@ func TestSampledScaleInFloorCannotRequestScaleOut(t *testing.T) {
 func TestProtectionThatCancelsChangeIsReportedButEqualTargetIsQuiet(t *testing.T) {
 	d := fresh(3)
 	d.NoScaleIn = true
+	d.HoldCause = "emergency"
 	h := newHarness(t, fakeDecider{d: d}, deployment(5, 5))
 	h.evaluate(scaler())
 	require.Len(t, h.reporter.reports, 1)
 	assert.Equal(t, "held", h.reporter.reports[0].Result)
-	assert.Contains(t, h.reporter.reports[0].Reason, "replica protection holds scale-in")
+	assert.Contains(t, h.reporter.reports[0].Reason, "replica protection holds scale-in (emergency)")
 	assert.Contains(t, h.reporter.reports[0].Reason, "5 -> 3")
 	assert.EqualValues(t, 5, h.replicas(t))
 	h = newHarness(t, fakeDecider{d: fresh(5)}, deployment(5, 5))

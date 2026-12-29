@@ -424,7 +424,7 @@ func (r *AlgorithmCenterRouter) ListScores(c *gin.Context) {
 // @Router /api/v1/admissions [get]
 func (r *AlgorithmCenterRouter) ListAdmissions(c *gin.Context) {
 	page, size := pageParams(c)
-	f := rdb.AdmissionFilter{ModuleID: uintQuery(c, "module_id"), Cluster: c.Query("cluster"), Applied: boolQuery(c, "applied"), Keyword: c.Query("keyword"), Origin: c.Query("origin"),
+	f := rdb.AdmissionFilter{VersionFrom: uintQuery(c, "version_from"), VersionUntil: uintQuery(c, "version_until"), ModuleID: uintQuery(c, "module_id"), Cluster: c.Query("cluster"), Applied: boolQuery(c, "applied"), Keyword: c.Query("keyword"), Origin: c.Query("origin"),
 		Since: timeQuery(c, "from"), Until: timeQuery(c, "to"), Sort: c.Query("sort_by"), Dir: c.Query("sort_order")}
 	var days int
 	f.Since, days = searchWindow(c.Request.Context(), r.Service.Config, f.Keyword != "", f.Since)

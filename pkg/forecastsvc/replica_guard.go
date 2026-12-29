@@ -601,3 +601,43 @@ func moduleGuardSettings(defaults timing.GuardSettings, m *model.ForecastModule)
 	}
 	return c.Effective(), nil
 }
+
+// HoldCause is retained with the execution so that later guard samples
+// cannot change the explanation of an earlier hold.
+func (g *ReplicaGuard) HoldCause() string {
+	if !g.Hold {
+		return ""
+	}
+	if g.Issue != "" {
+		return g.Issue
+	}
+	var short, alarm bool
+	issue := ""
+	for _, w := range g.Windows {
+		if w.Issue != "" {
+			if issue == "" {
+				issue = w.Issue
+			}
+			continue
+		}
+		if w.Minutes == 0 && w.Need > 0 {
+			alarm = true
+		}
+		if w.Minutes > 0 && g.Current > 0 && w.Need >= g.Current {
+			short = true
+		}
+	}
+	switch {
+	case alarm && short:
+		return "both"
+	case alarm:
+		return "emergency"
+	case short:
+		return "short"
+	case issue != "":
+		return issue
+	case g.StableSince > 0:
+		return "stable"
+	}
+	return ""
+}

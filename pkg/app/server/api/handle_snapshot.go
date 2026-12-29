@@ -147,7 +147,7 @@ func (r *ForecastRouter) GetSnapshot(c *gin.Context) {
 		query.InternalError(c, err)
 		return
 	}
-	item, err := r.snapshotRecord(c.Request.Context(), rec, time.Now(), true)
+	item, err := r.snapshotRecord(c.Request.Context(), rec, time.Now(), c.Query("include_executions") != "false")
 	if err != nil {
 		query.InternalError(c, err)
 		return

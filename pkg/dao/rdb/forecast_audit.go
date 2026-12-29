@@ -171,16 +171,17 @@ func (dao *PredictionDAO) DegradedSince(ctx context.Context, moduleID uint, vers
 
 // ExecutionFilter narrows the scaling execution reports.
 type ExecutionFilter struct {
-	ChangesOnly bool
-	ModuleID    uint
-	Cluster     string
-	Result      string
-	Action      string
-	Keyword     string
-	Since       *time.Time
-	Until       *time.Time
-	Sort        string
-	Dir         string
+	VersionFrom, VersionUntil uint
+	ChangesOnly               bool
+	ModuleID                  uint
+	Cluster                   string
+	Result                    string
+	Action                    string
+	Keyword                   string
+	Since                     *time.Time
+	Until                     *time.Time
+	Sort                      string
+	Dir                       string
 	// Source narrows to one source of change ("operator" or "hpa").
 	Source string
 }
@@ -194,10 +195,16 @@ func (dao *PredictionDAO) SearchExecutions(ctx context.Context, f ExecutionFilte
 	q := dao.db.WithContext(ctx).Model(&model.ScalingExecution{})
 	if f.ChangesOnly {
 		// Apply before counting and paging. Holds, conflicts and errors can also have equal counts.
-		q = q.Where("NOT (result IN ? AND current = desired AND LOWER(action) IN ?)", []string{model.ExecApplied, model.ExecObserved}, []string{"none", ""})
+		q = q.Where("NOT (result IN ? AND current = desired AND LOWER(action) IN ? AND COALESCE(reason, '') NOT LIKE ?)", []string{model.ExecApplied, model.ExecObserved}, []string{"none", ""}, "%Pod spec written (%")
 	}
 	if f.ModuleID != 0 {
 		q = q.Where("module_id = ?", f.ModuleID)
+	}
+	if f.ModuleID > 0 && f.VersionFrom > 0 {
+		q = q.Where("decision_version >= ?", f.VersionFrom)
+		if f.VersionUntil > 0 {
+			q = q.Where("decision_version < ?", f.VersionUntil)
+		}
 	}
 	q = onlyCluster(q, f.Cluster)
 	if f.Result != "" {

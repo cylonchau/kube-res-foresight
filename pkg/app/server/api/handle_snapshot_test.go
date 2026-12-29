@@ -83,6 +83,17 @@ func TestSnapshotsCarryWhatBecameOfThem(t *testing.T) {
 	require.Len(t, execs, 1)
 	assert.Equal(t, "forbidden", execs[0].(map[string]any)["reason"])
 
+	compact := performJSON(t, r, http.MethodGet, "/snapshots/"+itoa(int(failedID))+"?include_executions=false", "", nil)
+	assert.NotContains(t, decodeData(t, compact.Body.Bytes()), "executions")
+	span := "?module_id=" + itoa(int(a)) + "&version_from=1&version_until=3&page_size=10"
+	n, _ = get("/scaling-decisions" + span)
+	assert.Equal(t, 1, n)
+	for i := 1; i <= 103; i++ {
+		require.NoError(t, model.DB.Create(&model.AdmissionDecision{ModuleID: a, Version: 1 + i%3, Applied: true}).Error)
+	}
+	n, admissions := get("/admissions" + span + "&page=7")
+	assert.Equal(t, 69, n)
+	assert.Len(t, admissions, 9)
 	// a repeat is not a snapshot: it has no page of its own
 	require.NoError(t, model.DB.Model(&model.Recommendation{}).Where("module_id = ? AND version = ?", a, 2).Select("id").Scan(&failedID).Error)
 	assert.Equal(t, http.StatusNotFound, performJSON(t, r, http.MethodGet, "/snapshots/"+itoa(int(failedID)), "", nil).Code)
