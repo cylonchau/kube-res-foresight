@@ -571,7 +571,7 @@ func TestGuardDeadlineAndModuleVersionAtOperatorRead(t *testing.T) {
 	})
 	cfg := timing.GuardDefaults()
 	cfg["mode"] = 2
-	g := &forecastsvc.ReplicaGuard{Settings: cfg, Base: 4, Target: 7, Hold: true, ModuleVersion: m.UpdatedAt.UnixNano(), At: runtimeNow.Unix(), Until: runtimeNow.Add(time.Minute).Unix(), RuleAt: runtimeNow.Unix()}
+	g := &forecastsvc.ReplicaGuard{Settings: cfg, Base: 4, Current: 7, Target: 7, Hold: true, ModuleVersion: m.UpdatedAt.UnixNano(), At: runtimeNow.Unix(), Until: runtimeNow.Add(time.Minute).Unix(), RuleAt: runtimeNow.Unix()}
 	encoded, err := json.Marshal(forecastsvc.RecommendDetail{Guard: g})
 	require.NoError(t, err)
 	seedRecommendation(t, m, func(rec *model.Recommendation) {
@@ -585,6 +585,8 @@ func TestGuardDeadlineAndModuleVersionAtOperatorRead(t *testing.T) {
 	result := read()
 	require.Equal(t, true, result["available"], result)
 	assert.Equal(t, true, result["no_scale_in"])
+	assert.EqualValues(t, 4, result["demand_before_hold"])
+	assert.EqualValues(t, 7, result["replicas"])
 	assert.Equal(t, true, result["guarded"])
 	saved := runtimeNow
 	t.Cleanup(func() { runtimeNow = saved })

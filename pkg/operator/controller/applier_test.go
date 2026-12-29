@@ -211,6 +211,23 @@ func TestThereIsNoDecisionSourceWithoutADecider(t *testing.T) {
 	assert.EqualValues(t, 4, h.replicas(t), "nothing decides: the replicas stay")
 }
 
+func TestSampledScaleInFloorCannotRequestScaleOut(t *testing.T) {
+	d := fresh(3)
+	d.Guarded, d.NoScaleIn, d.DemandBeforeHold = true, true, 2
+	for _, count := range []int32{2, 3, 4} {
+		h := newHarness(t, fakeDecider{d: d}, deployment(count, count))
+		h.evaluate(scaler())
+		assert.EqualValues(t, count, h.replicas(t))
+		if count == 2 {
+			assert.Empty(t, h.reporter.reports)
+		}
+	}
+	d.Replicas, d.DemandBeforeHold = 4, 3
+	h := newHarness(t, fakeDecider{d: d}, deployment(2, 2))
+	h.evaluate(scaler())
+	assert.EqualValues(t, 3, h.replicas(t))
+}
+
 func TestProtectionThatCancelsChangeIsReportedButEqualTargetIsQuiet(t *testing.T) {
 	d := fresh(3)
 	d.NoScaleIn = true

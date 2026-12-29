@@ -89,7 +89,7 @@ func (g *ReplicaGuard) bind(m *model.ForecastModule, rule *model.RuleDecision) {
 	}
 	g.RuleAt = rule.CheckedAt.Unix()
 	g.Base = rule.RecommendedReplicas
-	g.Target = max(g.Base, g.Short, g.Emergency)
+	g.Target = g.Demand()
 	if g.Hold {
 		g.Target = max(g.Target, g.Current)
 	}
@@ -97,6 +97,12 @@ func (g *ReplicaGuard) bind(m *model.ForecastModule, rule *model.RuleDecision) {
 		g.Target = min(g.Target, m.MaxReplicas)
 	}
 	g.Target = max(g.Target, m.MinReplicas)
+}
+
+// Demand excludes the sampled scale-in floor. The operator enforces the
+// module bounds and the hold against the live desired count.
+func (g *ReplicaGuard) Demand() int {
+	return max(g.Base, g.Short, g.Emergency)
 }
 
 func guardNeed(value, capacity float64) int {

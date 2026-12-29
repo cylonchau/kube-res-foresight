@@ -14,6 +14,7 @@ import (
 	"github.com/cylonchau/kube-res-foresight/pkg/app/query"
 	"github.com/cylonchau/kube-res-foresight/pkg/assistant"
 	"github.com/cylonchau/kube-res-foresight/pkg/dao/rdb"
+	"github.com/cylonchau/kube-res-foresight/pkg/decision"
 	"github.com/cylonchau/kube-res-foresight/pkg/forecastsvc"
 	"github.com/cylonchau/kube-res-foresight/pkg/inventorysvc"
 	"github.com/cylonchau/kube-res-foresight/pkg/logger"
@@ -122,13 +123,14 @@ func (r *RuntimeRouter) OperatorSettings(c *gin.Context) {
 
 // OperatorDecision is the answer to the operator.
 type OperatorDecision struct {
-	Guarded    bool       `json:"guarded,omitempty"`
-	NoScaleIn  bool       `json:"no_scale_in,omitempty"`
-	Available  bool       `json:"available"`
-	Module     string     `json:"module"`
-	Version    int        `json:"version,omitempty"`
-	Replicas   int        `json:"replicas,omitempty"`
-	ValidUntil *time.Time `json:"valid_until,omitempty"`
+	Guarded          bool       `json:"guarded,omitempty"`
+	DemandBeforeHold int        `json:"demand_before_hold,omitempty"`
+	NoScaleIn        bool       `json:"no_scale_in,omitempty"`
+	Available        bool       `json:"available"`
+	Module           string     `json:"module"`
+	Version          int        `json:"version,omitempty"`
+	Replicas         int        `json:"replicas,omitempty"`
+	ValidUntil       *time.Time `json:"valid_until,omitempty"`
 	// CreatedAt is when the recommendation was made, so the operator can report the age of the decision it uses.
 	CreatedAt *time.Time `json:"created_at,omitempty"`
 	Source    string     `json:"source,omitempty"`
@@ -318,6 +320,9 @@ func (r *RuntimeRouter) Decision(c *gin.Context) {
 			}
 			validUntil = deadline
 			out.Guarded, out.NoScaleIn = true, g.Hold
+			if g.Hold && rec.ReplicasSource == string(decision.SourceRule) && rec.Replicas == g.Target && g.Current >= g.Target && g.Demand() > 0 && g.Demand() < g.Target {
+				out.DemandBeforeHold = max(m.MinReplicas, g.Demand())
+			}
 		}
 	}
 	out.Available, out.Version, out.Replicas, out.ValidUntil, out.Source = true, rec.Version, rec.Replicas, &validUntil, rec.ReplicasSource

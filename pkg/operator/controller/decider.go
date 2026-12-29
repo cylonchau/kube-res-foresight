@@ -75,23 +75,24 @@ type platformEnvelope struct {
 	Code int    `json:"code"`
 	Msg  string `json:"msg"`
 	Data struct {
-		Available   bool           `json:"available"`
-		Module      string         `json:"module"`
-		Version     int64          `json:"version"`
-		Replicas    int32          `json:"replicas"`
-		Guarded     bool           `json:"guarded"`
-		NoScaleIn   bool           `json:"no_scale_in"`
-		ValidUntil  *time.Time     `json:"valid_until"`
-		CreatedAt   *time.Time     `json:"created_at"`
-		Source      string         `json:"source"`
-		Reason      string         `json:"reason"`
-		Hold        bool           `json:"hold"`
-		Algorithm   string         `json:"algorithm"`
-		Score       float64        `json:"score"`
-		MinReplicas int32          `json:"min_replicas"`
-		MaxReplicas int32          `json:"max_replicas"`
-		Urgent      bool           `json:"urgent"`
-		PodSpec     *PodSpecChange `json:"pod_spec"`
+		Available        bool           `json:"available"`
+		Module           string         `json:"module"`
+		Version          int64          `json:"version"`
+		Replicas         int32          `json:"replicas"`
+		Guarded          bool           `json:"guarded"`
+		DemandBeforeHold int32          `json:"demand_before_hold"`
+		NoScaleIn        bool           `json:"no_scale_in"`
+		ValidUntil       *time.Time     `json:"valid_until"`
+		CreatedAt        *time.Time     `json:"created_at"`
+		Source           string         `json:"source"`
+		Reason           string         `json:"reason"`
+		Hold             bool           `json:"hold"`
+		Algorithm        string         `json:"algorithm"`
+		Score            float64        `json:"score"`
+		MinReplicas      int32          `json:"min_replicas"`
+		MaxReplicas      int32          `json:"max_replicas"`
+		Urgent           bool           `json:"urgent"`
+		PodSpec          *PodSpecChange `json:"pod_spec"`
 		// when the platform last heard of a scaling action of the module: a cooldown counts from it
 		LastScaledAt *time.Time `json:"last_scaled_at"`
 	} `json:"data"`
@@ -208,7 +209,7 @@ func (d *PlatformDecider) Decide(ctx context.Context, s *Scaler) (*Decision, err
 	if env.Data.Replicas < 0 {
 		return nil, errors.New("platform returned a negative replica count")
 	}
-	return &Decision{Replicas: env.Data.Replicas, Source: "platform:" + env.Data.Source, Version: env.Data.Version, Guarded: env.Data.Guarded, NoScaleIn: env.Data.NoScaleIn, ValidUntil: env.Data.ValidUntil, CreatedAt: env.Data.CreatedAt, Reason: env.Data.Reason,
+	return &Decision{Replicas: env.Data.Replicas, Source: "platform:" + env.Data.Source, Version: env.Data.Version, Guarded: env.Data.Guarded, NoScaleIn: env.Data.NoScaleIn, DemandBeforeHold: env.Data.DemandBeforeHold, ValidUntil: env.Data.ValidUntil, CreatedAt: env.Data.CreatedAt, Reason: env.Data.Reason,
 		Algorithm: env.Data.Algorithm, Score: env.Data.Score, MinReplicas: env.Data.MinReplicas, MaxReplicas: env.Data.MaxReplicas, Urgent: env.Data.Urgent, PodSpec: env.Data.PodSpec,
 		LastScaledAt: env.Data.LastScaledAt}, nil
 }
