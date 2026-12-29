@@ -269,6 +269,11 @@ func TestRecentUsageIndependentOfGuardAndReports(t *testing.T) {
 	out, err := f.svc.RecentUsage(context.Background(), f.module.ID)
 	require.NoError(t, err)
 	require.Len(t, out.Windows, 6)
+	require.Len(t, out.Samples, 2)
+	require.NotNil(t, out.Samples[0].Total)
+	require.Equal(t, 6.0, *out.Samples[0].Total)
+	require.NotNil(t, out.Samples[1].Total)
+	require.Zero(t, *out.Samples[1].Total)
 	require.Len(t, f.querier.queries, 3)
 	require.NotNil(t, out.Replicas)
 	require.Equal(t, 2, *out.Replicas)
@@ -387,4 +392,15 @@ func TestScaleInFloorPublishedByJob(t *testing.T) {
 		require.Equal(t, tc.target, view.Guard.Published)
 		require.False(t, view.Guard.Hold)
 	}
+}
+
+func TestConsecutiveLowNeedsAllAlignedSamples(t *testing.T) {
+	points := []overprovision.Point{{TS: 60, V: 5}, {TS: 120, V: 2}, {TS: 180, V: 6}}
+	low, n := consecutiveLow(points, 180, 60, 3)
+	require.Equal(t, 3, n)
+	require.Equal(t, 2.0, *low)
+	points[1].TS = 61
+	low, n = consecutiveLow(points, 180, 60, 3)
+	require.Nil(t, low)
+	require.Equal(t, 2, n)
 }

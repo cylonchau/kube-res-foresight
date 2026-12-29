@@ -806,12 +806,12 @@ func (r *ForecastRouter) ModuleNeed(c *gin.Context) {
 	}
 	ctx, cancel := r.stepCtx(c)
 	defer cancel()
-	rec, detail, err := r.Service.Estimate(ctx, id)
+	rec, detail, err := r.Service.DisplayNeed(ctx, id)
 	if err != nil {
 		r.writeError(c, err)
 		return
 	}
-	query.SuccessResponse(c, nil, gin.H{"need": detail.Need, "algorithm": detail.Algorithm, "score": detail.Score, "degraded": detail.Degraded,
+	query.SuccessResponse(c, nil, gin.H{"version": rec.Version, "version_label": rec.VersionLabel, "replica_guard": detail.Guard, "need": detail.Need, "algorithm": detail.Algorithm, "score": detail.Score, "degraded": detail.Degraded,
 		"degrade_notes": detail.DegradeNotes, "predict": detail.Predict, "valid_until": rec.ValidUntil})
 }
 

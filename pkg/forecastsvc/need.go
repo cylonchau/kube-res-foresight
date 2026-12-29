@@ -2,6 +2,7 @@ package forecastsvc
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"math"
 	"strings"
@@ -368,4 +369,38 @@ func (s *Service) seasonCoverage(ctx context.Context, inst *model.AlgorithmRun, 
 	}
 	return fmt.Sprintf("not eligible: its cycle is %s and the history holds %.1f of them (%s), %d are needed (%s) before it may decide",
 		span.Round(time.Minute), float64(have)/float64(span), have.Round(time.Minute), minSeasons, need.Round(time.Minute))
+}
+
+// DisplayNeed reads the same immutable decision as ReportOf. A preview is
+// explicitly unversioned, and is never used for execution or written back.
+func (s *Service) DisplayNeed(ctx context.Context, id uint) (*model.Recommendation, *RecommendDetail, error) {
+	m, err := s.Modules.Get(ctx, id)
+	if err != nil {
+		return nil, nil, err
+	}
+	rec, err := s.Predictions.LatestRecommendation(ctx, id)
+	if err != nil {
+		return nil, nil, err
+	}
+	now := s.now()
+	if rec != nil && rec.Version > 0 && rec.DecisionMode == m.DecisionMode() && rec.Mode == m.Mode && now.Before(rec.ValidUntil) {
+		var d RecommendDetail
+		if json.Unmarshal([]byte(rec.Detail), &d) == nil && d.Need != nil {
+			if m.FollowsRule() {
+				defaults, e := s.Config.GuardSettings(ctx)
+				if e != nil {
+					return nil, nil, e
+				}
+				settings, e := moduleGuardSettings(defaults, m)
+				if e != nil {
+					return nil, nil, e
+				}
+				if _, reason := GuardDeadline(m, settings, d.Guard, now, rec.ValidUntil); reason != "" {
+					return s.Estimate(ctx, id)
+				}
+			}
+			return rec, &d, nil
+		}
+	}
+	return s.Estimate(ctx, id)
 }

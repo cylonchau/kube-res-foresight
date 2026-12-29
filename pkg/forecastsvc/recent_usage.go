@@ -11,6 +11,7 @@ import (
 // RecentUsage is an observation only. No job state, inventory or recommendation
 // is consulted. A missing basis stays nil, distinct from an observed zero.
 type RecentUsage struct {
+	Samples    []UsageWindow `json:"samples"`
 	Replicas   *int          `json:"replicas,omitempty"`
 	ReplicasAt int64         `json:"replicas_at,omitempty"`
 	At         int64         `json:"at"`
@@ -27,6 +28,18 @@ type UsageWindow struct {
 	TotalPoints int      `json:"total_points"`
 	PodPoints   int      `json:"pod_points"`
 	Step        int      `json:"step"`
+}
+
+// consecutiveLow uses the same aligned minimum as the emergency guard. Never fill gaps.
+func consecutiveLow(series []overprovision.Point, at int64, step, points int) (*float64, int) {
+	if points < 2 || step <= 0 {
+		return nil, 0
+	}
+	_, low, n, last := windowStats(series, at-int64(step*points), at, step)
+	if n != points || last != at {
+		return nil, n
+	}
+	return &low, n
 }
 
 // windowStats counts each finite, aligned observation once in (start,end].
@@ -80,7 +93,7 @@ func (s *Service) RecentUsage(ctx context.Context, id uint) (*RecentUsage, error
 	defer cancel()
 	// Query each mapped series once at short-window resolution. The live loader
 	// converts each sample with its contemporaneous Prometheus replica count.
-	l := s.newLiveLoader(work, m, at.Add(-time.Duration(max(c["fast"], c["medium"], c["slow"]))*time.Minute), at)
+	l := s.newLiveLoader(work, m, at.Add(-time.Duration(max(c["fast"]*60, c["medium"]*60, c["slow"]*60, c["points"]*c["step"]))*time.Second), at)
 	l.guardStep = time.Duration(c["step"]) * time.Second
 	l.only = map[string]bool{"cpu": true, "memory": true, "replicas": true, "k8s_cpu_limits": true, "k8s_mem_limits": true}
 	l.readLive()
@@ -96,6 +109,15 @@ func (s *Service) RecentUsage(ctx context.Context, id uint) (*RecentUsage, error
 		}
 	}
 	limits := map[string]*opSeries{"cpu": l.cache["k8s_cpu_limits"], "memory": l.cache["k8s_mem_limits"]}
+	for _, kind := range []string{"cpu", "memory"} {
+		sample := UsageWindow{Resource: kind}
+		if series := l.cache[kind]; series != nil && series.step <= c["step"] {
+			sample.Step = series.step
+			sample.Total, sample.TotalPoints = consecutiveLow(series.total, out.At, series.step, c["points"])
+			sample.Pod, sample.PodPoints = consecutiveLow(series.pod, out.At, series.step, c["points"])
+		}
+		out.Samples = append(out.Samples, sample)
+	}
 	for _, minutes := range []int{c["fast"], c["medium"], c["slow"]} {
 		start := out.At - int64(minutes)*60
 		for _, kind := range []string{"cpu", "memory"} {

@@ -121,6 +121,8 @@ type ReportPace struct {
 
 // ModuleReport is the report of one module.
 type ModuleReport struct {
+	SnapshotNeed *NeedDetail   `json:"snapshot_need,omitempty"`
+	Guard        *ReplicaGuard `json:"replica_guard,omitempty"`
 	// OperatorSeenAt and OperatorOffline say when the operator of the module's cluster was last heard from (a module in auto mode only).
 	OperatorSeenAt  *time.Time `json:"operator_seen_at,omitempty"`
 	OperatorOffline bool       `json:"operator_offline,omitempty"`
@@ -282,6 +284,8 @@ func (s *Service) ReportOf(ctx context.Context, moduleID uint) (*ModuleReport, e
 		detail = now
 	}
 	if detail != nil {
+		out.Guard = detail.Guard
+		out.SnapshotNeed = detail.Need
 		for _, f := range []struct {
 			name  string
 			field decision.Field

@@ -84,8 +84,20 @@ func TestAModuleThatFollowsTheFixedFormulaTakesItsReplicasAndPodSpecFromIt(t *te
 		assert.Equal(t, string(decision.SourceRule), rec.CPUSource)
 	}
 
+	shown, frozen, err := f.svc.DisplayNeed(ctx, f.module.ID)
+	require.NoError(t, err)
+	require.Positive(t, shown.Version)
+	require.Equal(t, rec.Version, shown.Version)
+	require.Equal(t, detail.Need.Replicas, frozen.Need.Replicas)
+	report, err := f.svc.ReportOf(ctx, f.module.ID)
+	require.NoError(t, err)
+	require.Equal(t, report.Replicas.Value, frozen.Need.Replicas.Recommended)
+	require.Equal(t, report.Replicas.Needed, frozen.Need.Replicas.Needed)
 	// the module follows the forecasts again: nothing is taken from the formula
 	f.setModule(t, func(m *model.ForecastModule) { m.DecisionSource = model.DecisionAlgorithm })
+	preview, _, err := f.svc.DisplayNeed(ctx, f.module.ID)
+	require.NoError(t, err)
+	require.Zero(t, preview.Version)
 	rec, detail, err = f.svc.Recommend(ctx, f.module.ID)
 	require.NoError(t, err)
 	assert.NotEqual(t, string(decision.SourceRule), rec.ReplicasSource)
