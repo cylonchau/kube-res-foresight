@@ -117,6 +117,7 @@ func MakePlan(in PlanInput) Plan {
 	spec := in.Spec
 
 	target := in.Current
+	requested := in.Current
 	held := in.Decision != nil && (in.Decision.Hold || in.Decision.Guarded && (in.Decision.ValidUntil == nil || !in.Now.Before(*in.Decision.ValidUntil)))
 	switch {
 	case held:
@@ -150,6 +151,7 @@ func MakePlan(in PlanInput) Plan {
 		} else {
 			p.Reason += "; freezing the current replicas"
 		}
+		requested = target
 		if target < in.Current {
 			target = in.Current
 			p.Reason += "; scale-down is never done without a fresh decision"
@@ -159,6 +161,15 @@ func MakePlan(in PlanInput) Plan {
 		}
 	}
 
+	if p.DecisionValid {
+		requested = target
+	}
+	if held && in.Decision.Guarded && in.Decision.Replicas > 0 && in.Decision.Replicas != in.Current {
+		requested = in.Decision.Replicas
+		if !in.Decision.Hold {
+			p.Reason = "replica protection evidence expired"
+		}
+	}
 	if p.DecisionValid && in.Decision.NoScaleIn && target < in.Current {
 		target = in.Current
 		p.Reason += "; replica protection holds scale-in"
@@ -188,9 +199,11 @@ func MakePlan(in PlanInput) Plan {
 	// hard bounds; an out-of-range current count is corrected even without a fresh decision
 	boundsForced := false
 	if target < spec.MinReplicas {
+		p.Reason += fmt.Sprintf("; raised to the module minimum of %d replicas", spec.MinReplicas)
 		target = spec.MinReplicas
 	}
 	if target > spec.MaxReplicas {
+		p.Reason += fmt.Sprintf("; limited to the module maximum of %d replicas", spec.MaxReplicas)
 		target = spec.MaxReplicas
 	}
 	if in.Current > spec.MaxReplicas {
@@ -206,6 +219,11 @@ func MakePlan(in PlanInput) Plan {
 	case target < in.Current:
 		p.Action = ActionDown
 	default:
+		// A safety gate can bring a requested change back to the current size.
+		// Keep this distinct from a quiet evaluation with no change requested.
+		if requested != in.Current {
+			p.Blocked = fmt.Sprintf("blocked replica change %d -> %d", in.Current, requested)
+		}
 		p.Desired = in.Current
 		return p
 	}

@@ -140,6 +140,7 @@ func (a *Applier) Evaluate(ctx context.Context, s *Scaler, key string) {
 		rep.DecisionVersion = in.Decision.Version
 	}
 	if in.Conflict != "" {
+		rep.Reason += "; " + plan.Blocked
 		finish("conflict", rep)
 		return
 	}

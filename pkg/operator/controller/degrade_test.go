@@ -230,7 +230,7 @@ func TestAnOutageHoldsThenDegradesInStepsRecoversWithoutShrinkingAtOnceAndKeepsE
 	// the platform got every action, once, in the order they were taken, with the state of the module and what the replicas followed
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	require.Len(t, p.reports, 5, "three scale-ups and one held step of the outage, and the scale-down after it")
+	require.Len(t, p.reports, 6, "three scale-ups, a held step, one recovery hold and the final scale-down")
 	ids := map[string]bool{}
 	for _, rep := range p.reports {
 		require.NotEmpty(t, rep.RecordID)
@@ -253,7 +253,12 @@ func TestAnOutageHoldsThenDegradesInStepsRecoversWithoutShrinkingAtOnceAndKeepsE
 	}
 	require.Len(t, ups, 3)
 	assert.Equal(t, now.Add(15*time.Minute), ups[0].OccurredAt, "the report carries the time the operator acted, not the time the platform heard of it")
-	last := p.reports[4]
+	recovery := p.reports[4]
+	assert.Equal(t, "held", recovery.Result)
+	assert.Equal(t, StateRecovering, recovery.State)
+	assert.Contains(t, recovery.Reason, "scale-down waits until the platform has answered again")
+	assert.Contains(t, recovery.Reason, "12 -> 5")
+	last := p.reports[5]
 	assert.Equal(t, "ScaleDown", last.Action)
 	assert.EqualValues(t, 12, last.Current)
 	assert.EqualValues(t, 10, last.Desired)

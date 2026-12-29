@@ -171,15 +171,16 @@ func (dao *PredictionDAO) DegradedSince(ctx context.Context, moduleID uint, vers
 
 // ExecutionFilter narrows the scaling execution reports.
 type ExecutionFilter struct {
-	ModuleID uint
-	Cluster  string
-	Result   string
-	Action   string
-	Keyword  string
-	Since    *time.Time
-	Until    *time.Time
-	Sort     string
-	Dir      string
+	ChangesOnly bool
+	ModuleID    uint
+	Cluster     string
+	Result      string
+	Action      string
+	Keyword     string
+	Since       *time.Time
+	Until       *time.Time
+	Sort        string
+	Dir         string
 	// Source narrows to one source of change ("operator" or "hpa").
 	Source string
 }
@@ -191,6 +192,10 @@ var executionSorts = map[string]string{
 // SearchExecutions lists execution reports with filters and a whitelisted sort.
 func (dao *PredictionDAO) SearchExecutions(ctx context.Context, f ExecutionFilter, page, pageSize int) ([]*model.ScalingExecution, int64, error) {
 	q := dao.db.WithContext(ctx).Model(&model.ScalingExecution{})
+	if f.ChangesOnly {
+		// Apply before counting and paging. Holds, conflicts and errors can also have equal counts.
+		q = q.Where("NOT (result IN ? AND current = desired AND LOWER(action) IN ?)", []string{model.ExecApplied, model.ExecObserved}, []string{"none", ""})
+	}
 	if f.ModuleID != 0 {
 		q = q.Where("module_id = ?", f.ModuleID)
 	}

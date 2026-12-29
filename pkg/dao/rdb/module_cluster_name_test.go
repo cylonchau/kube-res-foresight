@@ -69,3 +69,21 @@ func TestRecordsCanBeNarrowedToTheModulesOfOneCluster(t *testing.T) {
 	require.NoError(t, err)
 	assert.EqualValues(t, 3, total, "without a cluster, all of them")
 }
+
+func TestExecutionChangesFilterPreservesHoldsBeforePaging(t *testing.T) {
+	db := moduleTestDB(t)
+	require.NoError(t, db.AutoMigrate(&model.ScalingExecution{}))
+	for _, result := range []string{model.ExecHeld, model.ExecError, model.ExecConflict, model.ExecApplied, model.ExecObserved} {
+		require.NoError(t, db.Create(&model.ScalingExecution{Action: "None", Result: result, Current: 3, Desired: 3}).Error)
+	}
+	require.NoError(t, db.Create(&model.ScalingExecution{Action: "ScaleUp", Result: model.ExecApplied, Current: 3, Desired: 4}).Error)
+	rows, total, err := NewPredictionDAO(db).SearchExecutions(context.Background(), ExecutionFilter{ChangesOnly: true}, 1, 4)
+	require.NoError(t, err)
+	require.EqualValues(t, 4, total)
+	require.Len(t, rows, 4)
+	for _, r := range rows {
+		if r.Action == "None" {
+			assert.Contains(t, []string{model.ExecHeld, model.ExecConflict, model.ExecError}, r.Result)
+		}
+	}
+}

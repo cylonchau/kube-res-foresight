@@ -511,6 +511,7 @@ func (r *RuntimeRouter) Report(c *gin.Context) {
 func (r *RuntimeRouter) ListExecutions(c *gin.Context) {
 	page, size := pageParams(c)
 	f := executionFilter(c)
+	f.ChangesOnly = c.Query("changes_only") == "true"
 	var days int
 	f.Since, days = searchWindow(c.Request.Context(), r.Config, f.Keyword != "", f.Since)
 	list, total, err := r.Predictions.SearchExecutions(c.Request.Context(), f, page, size)
